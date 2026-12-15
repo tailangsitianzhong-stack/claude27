@@ -4,7 +4,7 @@ export * from "./events";
 export { RULES_VERSION } from "./version";
 export { RULES, goldEquivalent } from "./data/rules";
 export { SHIP_CLASSES, NAMED_SHIP_IDS, getShipClass, isNamedShip } from "./data/ships";
-export type { ShipClassDef, Rarity, TraitId, HullType } from "./data/ships";
+export type { ShipClassDef, ShipHistory, Rarity, TraitId, HullType } from "./data/ships";
 export { MAP_SIZE, idx, inBounds, manhattan, neighbors4, rotate90, toQuadrant, sameCoord } from "./geometry";
 export { generateMap, MapGenError, MAP_PARAMS } from "./map/generate";
 export type { MapGenerator, MapGenInput, MapGenOutput } from "./map/types";

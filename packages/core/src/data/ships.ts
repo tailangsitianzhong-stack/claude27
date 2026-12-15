@@ -25,6 +25,21 @@ export type TraitId =
 
 export type HullType = "patrol" | "destroyer" | "cruiser" | "battleship";
 
+/** 史実の諸元(表示専用。ゲームの数値はここから計算しない。バランスは ROWS の数値で決める) */
+export interface ShipHistory {
+  /** 竣工(就役)年 */
+  year: number;
+  /** 排水量(トン)。資料により差があるため「約」。basis は計測条件 */
+  displacement: number;
+  basis: "常備" | "基準" | "満載";
+  /** 主砲(口径 × 門数) */
+  guns: { calibreCm: number; count: number };
+  /** 公称の最大速力(ノット) */
+  speedKn: number;
+  /** 速力・排水量などの補足(改装後の値、資料の食い違いなど) */
+  note?: string;
+}
+
 export interface ShipClassDef {
   id: string;
   name: string;
@@ -32,6 +47,8 @@ export interface ShipClassDef {
   nation?: "JP" | "UK" | "US" | "DE";
   /** UI 用の史実フレーバー */
   flavor?: string;
+  /** 史実の諸元(名艦のみ) */
+  history?: ShipHistory;
   cost: { iron: number; gold: number };
   buildTurns: number;
   hp: number;
@@ -68,12 +85,31 @@ const ROWS: Row[] = [
   ["hood",        "フッド",         "R",  "UK", 40, 55,  3, 50, 16, 2, 5, 5, 3, ["battlecruiser", "thin_deck"], "battleship", 0.95, 4, "1920、38.1cm 砲 8 門。31 ノットの巡洋戦艦"],
   ["nagato",      "長門",           "R",  "JP", 48, 58,  3, 58, 19, 4, 5, 3, 4, ["combined_fleet_flagship"],  "battleship", 0.9, 4, "1920、41cm 砲 8 門。連合艦隊旗艦"],
   ["bismarck",    "ビスマルク",     "R",  "DE", 50, 60,  3, 60, 18, 5, 5, 4, 4, ["precision_fire"],           "battleship", 0.95, 4, "1940、38cm 砲 8 門。フッドを撃沈"],
-  ["vanguard",    "ヴァンガード",   "SR", "UK", 58, 72,  3, 62, 19, 5, 5, 5, 4, ["all_weather"],              "battleship", 0.95, 4, "1946、最後に完成した戦艦。優れた航洋性"],
-  ["musashi",     "武蔵",           "SR", "JP", 70, 85,  4, 84, 24, 6, 6, 2, 5, ["unsinkable"],               "battleship", 1.0, 3, "1942、大和型 2 番艦。多数の被弾に耐えた"],
-  ["missouri",    "ミズーリ",       "SR", "US", 66, 85,  4, 72, 22, 5, 6, 5, 5, ["surrender_signing"],        "battleship", 1.0, 3, "1944、アイオワ級。降伏文書調印の舞台"],
+  ["vanguard",    "ヴァンガード",   "SR", "UK", 58, 72,  3, 62, 19, 5, 5, 5, 4, ["all_weather"],              "battleship", 0.95, 4, "1946、38.1cm 砲 8 門。最後に完成した戦艦。優れた航洋性"],
+  ["musashi",     "武蔵",           "SR", "JP", 70, 85,  4, 84, 24, 6, 6, 2, 5, ["unsinkable"],               "battleship", 1.0, 3, "1942、46cm 砲 9 門。大和型 2 番艦。多数の被弾に耐えた"],
+  ["missouri",    "ミズーリ",       "SR", "US", 66, 85,  4, 72, 22, 5, 6, 5, 5, ["surrender_signing"],        "battleship", 1.0, 3, "1944、40.6cm 砲 9 門。アイオワ級、降伏文書調印の舞台"],
   ["yamato",      "大和",           "LR", "JP", 85, 105, 4, 80, 28, 7, 6, 2, 6, ["main_gun_46cm"],            "battleship", 1.0, 3, "1941、史上最大の 46cm 砲 9 門"],
   ["iowa",        "アイオワ",       "LR", "US", 75, 105, 4, 74, 24, 6, 6, 6, 5, ["fast_battleship"],          "battleship", 1.0, 3, "1943、40.6cm 砲 9 門。33 ノット最速の戦艦"],
 ];
+
+
+// 史実の諸元。出典: Wikipedia、Navypedia、NavWeaps、各種解説記事など(排水量は資料ごとに数%〜1 割ほど差がある)。
+// 主砲の「門数」は搭載数で、同時に撃てる数とは限らない(ドレッドノートは舷側 8 門)。
+// prettier-ignore
+const HISTORY: Record<string, ShipHistory> = {
+  mikasa:      { year: 1902, displacement: 15140, basis: "常備", guns: { calibreCm: 30.5, count: 4 },  speedKn: 18,   note: "日露戦争の日本海海戦(1905)で連合艦隊旗艦。副砲 15.2cm 14 門" },
+  dreadnought: { year: 1906, displacement: 18100, basis: "常備", guns: { calibreCm: 30.5, count: 10 }, speedKn: 21,   note: "蒸気タービンと単一口径の主砲で戦艦の基準を変えた(資料により 17,900〜18,200t)" },
+  kongo:       { year: 1913, displacement: 26330, basis: "常備", guns: { calibreCm: 35.6, count: 8 },  speedKn: 27.5, note: "英国ヴィッカース社で建造された巡洋戦艦。2 度の改装で戦艦となり約 30 ノットに" },
+  warspite:    { year: 1915, displacement: 33000, basis: "満載", guns: { calibreCm: 38.1, count: 8 },  speedKn: 24,   note: "1940 年カラブリア沖海戦で、約 24km の距離からイタリア戦艦に命中弾" },
+  hood:        { year: 1920, displacement: 42000, basis: "常備", guns: { calibreCm: 38.1, count: 8 },  speedKn: 31,   note: "試運転で約 32 ノット。1941 年デンマーク海峡でビスマルクの砲撃により爆沈" },
+  nagato:      { year: 1920, displacement: 33800, basis: "常備", guns: { calibreCm: 41,   count: 8 },  speedKn: 26.5, note: "世界で初めて 41cm 砲を搭載。長く連合艦隊旗艦を務めた" },
+  bismarck:    { year: 1940, displacement: 41700, basis: "基準", guns: { calibreCm: 38,   count: 8 },  speedKn: 30.8, note: "1941 年デンマーク海峡海戦でフッドを撃沈。満載 50,000t 超" },
+  vanguard:    { year: 1946, displacement: 44500, basis: "基準", guns: { calibreCm: 38.1, count: 8 },  speedKn: 30,   note: "英国最後の戦艦。旧型艦の 15 インチ砲塔を流用" },
+  musashi:     { year: 1942, displacement: 64000, basis: "基準", guns: { calibreCm: 46,   count: 9 },  speedKn: 27,   note: "大和型 2 番艦。1944 年レイテ沖で魚雷・爆弾を多数受けて沈没" },
+  missouri:    { year: 1944, displacement: 45000, basis: "基準", guns: { calibreCm: 40.6, count: 9 },  speedKn: 33,   note: "1945 年 9 月 2 日、東京湾上で日本の降伏文書の調印式が行われた" },
+  yamato:      { year: 1941, displacement: 64000, basis: "基準", guns: { calibreCm: 46,   count: 9 },  speedKn: 27,   note: "史上最大の戦艦。1945 年 4 月、沖縄への出撃途中で沈没" },
+  iowa:        { year: 1943, displacement: 45000, basis: "基準", guns: { calibreCm: 40.6, count: 9 },  speedKn: 33,   note: "アイオワ級の 1 番艦。最速級の戦艦" },
+};
 
 export const SHIP_CLASSES: Readonly<Record<string, ShipClassDef>> = Object.freeze(
   Object.fromEntries(
@@ -84,6 +120,7 @@ export const SHIP_CLASSES: Readonly<Record<string, ShipClassDef>> = Object.freez
         model: { hull, length, turrets },
         ...(nation ? { nation } : {}),
         ...(flavor ? { flavor } : {}),
+        ...(HISTORY[id] ? { history: HISTORY[id] } : {}),
       } satisfies ShipClassDef,
     ]),
   ),

@@ -74,3 +74,36 @@ describe("marketLimits", () => {
     expect(l.ironSell).toBe(r.iron);
   });
 });
+
+describe("史実データ", () => {
+  const named = Object.values(SHIP_CLASSES).filter((d) => d.rarity !== "G");
+  it("名艦 12 隻すべてに諸元があり、汎用艦には無い", () => {
+    expect(named).toHaveLength(12);
+    for (const d of named) {
+      expect(d.history, d.id).toBeDefined();
+      expect(d.flavor, d.id).toBeTruthy();
+    }
+    expect(Object.values(SHIP_CLASSES).filter((d) => d.rarity === "G").every((d) => !d.history)).toBe(true);
+  });
+  it("値が史実として妥当(年代・口径・速力の範囲、フレーバーの年と一致)", () => {
+    for (const d of named) {
+      const h = d.history!;
+      expect(h.year).toBeGreaterThanOrEqual(1902);
+      expect(h.year).toBeLessThanOrEqual(1946);
+      expect(h.guns.calibreCm).toBeGreaterThanOrEqual(30.5);
+      expect(h.guns.calibreCm).toBeLessThanOrEqual(46);
+      expect(h.speedKn).toBeGreaterThanOrEqual(18);
+      expect(h.speedKn).toBeLessThanOrEqual(34);
+      expect(d.flavor!.startsWith(String(h.year)), `${d.id} のフレーバーの年`).toBe(true);
+      expect(d.flavor!.includes(`${h.guns.calibreCm}cm`), `${d.id} のフレーバーの口径`).toBe(true);
+    }
+  });
+  it("大和型が最大の砲・排水量、アイオワ級が最速", () => {
+    const by = (id: string) => SHIP_CLASSES[id]!.history!;
+    for (const d of named) {
+      expect(by("yamato").guns.calibreCm).toBeGreaterThanOrEqual(d.history!.guns.calibreCm);
+      expect(by("yamato").displacement).toBeGreaterThanOrEqual(d.history!.displacement);
+      expect(by("iowa").speedKn).toBeGreaterThanOrEqual(d.history!.speedKn);
+    }
+  });
+});

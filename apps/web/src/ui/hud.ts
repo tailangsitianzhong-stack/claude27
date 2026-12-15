@@ -192,7 +192,14 @@ function shipCard(o: BuildOption, have: Resources): string {
       <span class="${short(o.cost.gold, have.gold)}">金 ${o.cost.gold}</span><small>${d.buildTurns}T</small></span></div>
     <div class="stats"><span>HP <b>${d.hp}</b></span><span>ATK <b>${d.atk}</b></span><span>ARM <b>${d.arm}</b></span>
       <span>射程 <b>${d.rng}</b></span><span>移動 <b>${d.mov}</b></span><span>火薬 <b>${d.powder}</b></span></div>
-    ${traits}${d.flavor ? `<div class="flavor">${esc(d.flavor)}</div>` : ""}
+    ${traits}${historyHtml(d)}
     <div class="foot">${o.reason ? `<small class="why">${esc(o.reason)}</small>` : "<span></span>"}
       <button data-act="build" data-cls="${d.id}" ${o.canBuild ? "" : "disabled"}>建造</button></div></div>`;
+}
+
+function historyHtml(d: BuildOption["def"]): string {
+  const h = d.history;
+  if (!h) return "";
+  const line = `${h.year} 年 ・ ${h.displacement.toLocaleString("ja-JP")}t(${h.basis}) ・ ${h.guns.calibreCm}cm×${h.guns.count} ・ ${h.speedKn}kn`;
+  return `<div class="hist" title="${esc(h.note ?? "")}">${esc(line)}</div><div class="flavor">${esc(h.note ?? d.flavor ?? "")}</div>`;
 }
