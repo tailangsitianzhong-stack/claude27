@@ -4,6 +4,7 @@
 
 - 設計書: [docs/design.md](docs/design.md)
 - core の実装の約束事: [docs/core-architecture.md](docs/core-architecture.md)
+- M1-4 設計(戦闘・移動・特性): [docs/m1-4-traits-design.md](docs/m1-4-traits-design.md)
 
 ## 開発
 
