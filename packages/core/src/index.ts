@@ -34,3 +34,4 @@ export type { Unit } from "./traits/types";
 export { powerTable, shipPower, expectedDamage, TRAIT_ODDS } from "./balance/power";
 export type { ShipPower } from "./balance/power";
 export { effectiveStats } from "./traits/sources";
+export { getLegalActions } from "./legal";

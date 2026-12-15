@@ -13,6 +13,8 @@ export interface BuildOption {
   canBuild: boolean;
   /** canBuild が false のときの理由(UI 表示用)。handleBuild の検査と同じ順序・同じ条件 */
   reason: string | null;
+  /** 作れない原因の種類。resources = 資源だけが足りない(市場で買えば作れる)、other = ドック・艦隊上限・名艦の重複 */
+  blockedBy: "resources" | "other" | null;
 }
 
 /**
@@ -25,15 +27,24 @@ export function listBuildOptions(state: GameState, pid: PlayerId): BuildOption[]
   return defs.map((def) => {
     const cost = buildCost(state, pid, def);
     let reason: string | null = null;
+    let blockedBy: BuildOption["blockedBy"] = null;
     if (
       isNamedShip(def) &&
       (shipsOf(state, pid).some((s) => s.classId === def.id) || player.dock.queue.some((o) => o.classId === def.id))
     ) {
       reason = "同時に 1 隻まで(就役中・建造中)";
-    } else if (player.dock.queue.length >= player.dock.slots) reason = "ドックに空きがありません";
-    else if (fleetCount(state, pid) >= RULES.fleetCap) reason = `艦隊上限 ${RULES.fleetCap} 隻`;
-    else if (cost.gold > player.resources.gold || cost.iron > player.resources.iron) reason = "資源が足りません";
-    return { classId: def.id, def, cost, canBuild: reason === null, reason };
+      blockedBy = "other";
+    } else if (player.dock.queue.length >= player.dock.slots) {
+      reason = "ドックに空きがありません";
+      blockedBy = "other";
+    } else if (fleetCount(state, pid) >= RULES.fleetCap) {
+      reason = `艦隊上限 ${RULES.fleetCap} 隻`;
+      blockedBy = "other";
+    } else if (cost.gold > player.resources.gold || cost.iron > player.resources.iron) {
+      reason = "資源が足りません";
+      blockedBy = "resources";
+    }
+    return { classId: def.id, def, cost, canBuild: reason === null, reason, blockedBy };
   });
 }
 

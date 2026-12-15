@@ -2,6 +2,11 @@ import { type GameState, queries } from "@kantai/core";
 import { PLAYER_COLORS, PLAYER_SHAPES } from "../view3d/palette";
 import { esc } from "./text";
 
+export interface SetupPlayer {
+  name: string;
+  ai: boolean;
+}
+
 const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
 
 /** 全画面のオーバーレイ(開始画面・手番の交代・結果)。1 つだけ表示する */
@@ -14,13 +19,15 @@ export class Overlay {
   }
 
   /** 開始画面: 人数と名前、マップの seed */
-  showSetup(defaultSeed: number, onStart: (names: string[], seed: number) => void): void {
+  showSetup(defaultSeed: number, onStart: (players: SetupPlayer[], seed: number) => void): void {
     this.el.className = "show";
     let count = 4;
+    const ai = [false, false, false, false];
     const render = () => {
       const rows = Array.from({ length: count }, (_, i) => `
         <label class="prow"><span class="chip" style="background:${hex(PLAYER_COLORS[i]!)}">${PLAYER_SHAPES[i]}</span>
-        <input data-name="${i}" value="P${i + 1}" maxlength="10"></label>`).join("");
+        <input data-name="${i}" value="${ai[i] ? `CPU${i + 1}` : `P${i + 1}`}" maxlength="10">
+        <button data-ai="${i}" class="kind ${ai[i] ? "on" : ""}">${ai[i] ? "CPU" : "人"}</button></label>`).join("");
       this.el.innerHTML = `<div class="card">
         <h1>戦艦カードバトル</h1>
         <p class="sub">実在の戦艦で戦う、ターン制の海戦ゲーム(ホットシート)</p>
@@ -28,7 +35,18 @@ export class Overlay {
         ${rows}
         <label class="prow">マップ seed <input id="seed" type="number" value="${defaultSeed}" min="1"></label>
         <button id="start" class="big">ゲーム開始</button>
-        <p class="hint">120 秒の持ち時間。母港を最後まで守った人の勝ち。40 ラウンドで決着しなければスコア判定。</p></div>`;
+        <p class="hint">右のボタンで「人」と「CPU」を切り替え。人の持ち時間は 120 秒。母港を最後まで守った人の勝ち。40 ラウンドで決着しなければスコア判定。</p></div>`;
+      this.el.querySelectorAll<HTMLButtonElement>("[data-ai]").forEach((b) =>
+        b.addEventListener("click", () => {
+          const i = Number(b.dataset.ai);
+          const input = this.el.querySelector<HTMLInputElement>(`[data-name="${i}"]`)!;
+          const wasDefault = input.value === (ai[i] ? `CPU${i + 1}` : `P${i + 1}`);
+          ai[i] = !ai[i];
+          b.classList.toggle("on", ai[i]);
+          b.textContent = ai[i] ? "CPU" : "人";
+          if (wasDefault) input.value = ai[i] ? `CPU${i + 1}` : `P${i + 1}`; // 名前を直していないときだけ付け替える
+        }),
+      );
       this.el.querySelectorAll<HTMLButtonElement>("[data-n]").forEach((b) =>
         b.addEventListener("click", () => {
           count = Number(b.dataset.n);
@@ -40,9 +58,9 @@ export class Overlay {
         }),
       );
       this.el.querySelector("#start")!.addEventListener("click", () => {
-        const names = Array.from(this.el.querySelectorAll<HTMLInputElement>("[data-name]")).map((i, k) => i.value.trim() || `P${k + 1}`);
+        const players = Array.from(this.el.querySelectorAll<HTMLInputElement>("[data-name]")).map((i, k) => ({ name: i.value.trim() || `P${k + 1}`, ai: ai[k]! }));
         const seed = Math.max(1, Math.floor(Number((this.el.querySelector("#seed") as HTMLInputElement).value)) || 1);
-        onStart(names, seed);
+        onStart(players, seed);
       });
     };
     render();

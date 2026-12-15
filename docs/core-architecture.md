@@ -70,4 +70,4 @@ replay(record) ─→ 記録から state を再現
 |---|---|
 | カード(山札構築・使用・フィールド) | M3 |
 | 指揮官 | M4 |
-| `getLegalActions`(AI 用の合法手列挙。`reachableTiles` と `attackableTargets` が部品) | M2-1 |
+| `getLegalActions`(AI 用の合法手列挙。`reachableTiles` と `attackableTargets` が部品) | M2-1 済(`legal.ts`。市場の数量は 1/5/10/最大のみ列挙) |

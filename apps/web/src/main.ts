@@ -1,9 +1,10 @@
 import { type Action, type Coord, type GameEvent, type GameState, applyAction, createGame, getShipClass, queries } from "@kantai/core";
+import { decide } from "@kantai/ai";
 import { buildGalleryState } from "./gallery";
 import { Hud } from "./ui/hud";
 import { type Selection, key, planFor, previewAt, resolveClick } from "./ui/interaction";
 import { Log } from "./ui/log";
-import { Overlay } from "./ui/overlay";
+import { Overlay, type SetupPlayer } from "./ui/overlay";
 import { renderUnitPanel } from "./ui/unitPanel";
 import { GameView } from "./view3d/GameView";
 import { PLAYER_SHAPES } from "./view3d/palette";
@@ -18,6 +19,12 @@ const params = new URLSearchParams(location.search);
 const GALLERY = params.has("gallery");
 /** ?seed / ?debug / ?gallery のとき(?setup を付けると通常どおり)は、開始画面と手番交代の画面を省いて、すぐ遊べる状態にする(検証用) */
 const QUICK = (GALLERY || params.has("seed") || params.has("debug")) && !params.has("setup");
+
+/** ?ai=1,2,3 のとき、その番号(0 始まり)の席を CPU にする(検証用。開始画面を省く場合に使う) */
+const AI_SEATS = new Set((params.get("ai") ?? "").split(",").filter(Boolean).map(Number));
+const defaultPlayers = (): SetupPlayer[] => [0, 1, 2, 3].map((i) => ({ name: AI_SEATS.has(i) ? `CPU${i + 1}` : `P${i + 1}`, ai: AI_SEATS.has(i) }));
+/** CPU の 1 手ごとの間隔(ms)。盤面の変化が目で追えるようにする */
+const AI_STEP_MS = Number(params.get("aistep")) || 450;
 
 function seedFromUrl(): number {
   const n = Number(params.get("seed"));
@@ -34,17 +41,21 @@ let deadline: number | null = null;
 const view = new GameView(stage);
 const overlay = new Overlay(el("overlay"));
 const log = new Log(el("log"));
-const hud = new Hud(el("bar"), el("shop"), el("toast"), (a) => dispatch(a));
+const hud = new Hud(el("bar"), el("shop"), el("toast"), (a) => userDispatch(a));
 
 const currentPid = () => queries.currentPlayerId(state);
 
 // ------------------------------------------------------------ ゲームの開始・進行
 
-function startGame(names: string[], newSeed: number): void {
+/** 進行中の CPU 手番を識別する番号。ゲームを開始し直すと進み、古い CPU の続きは捨てられる */
+let aiRun = 0;
+
+function startGame(players: SetupPlayer[], newSeed: number): void {
   seed = newSeed;
+  aiRun++;
   state = GALLERY
     ? buildGalleryState()
-    : createGame({ seed, players: names.map((name) => ({ name, kind: "human" as const })) }).state;
+    : createGame({ seed, players: players.map((p) => ({ name: p.name, kind: p.ai ? ("ai" as const) : ("human" as const) })) }).state;
   sel = null;
   deadline = null;
   log.clear();
@@ -59,8 +70,43 @@ function startGame(names: string[], newSeed: number): void {
 function beginTurn(): void {
   const cur = queries.getPlayer(state, currentPid());
   if (!GALLERY) view.focusOn(cur.hq.pos);
+  if (cur.kind === "ai") return runAi();
   if (QUICK) return startClock();
   overlay.showHandoff(state, startClock);
+}
+
+const isAiTurn = () => state.status === "playing" && queries.getPlayer(state, currentPid()).kind === "ai";
+
+/** CPU の手番: 時計は止め、1 手ずつ間を置いて打つ(人が見て追えるように)。EndTurn で次の手番へ進む */
+function runAi(): void {
+  deadline = null;
+  hud.setTimer(null);
+  sel = null;
+  renderAll();
+  const run = aiRun;
+  const pid = currentPid();
+  let steps = 0;
+  const step = () => {
+    if (run !== aiRun || state.status !== "playing" || currentPid() !== pid) return;
+    let action = decide(state, pid);
+    if (++steps > 60) action = { type: "EndTurn", player: pid, reason: "manual" }; // 暴走の保険
+    const err = dispatch(action);
+    if (err) {
+      dispatch({ type: "EndTurn", player: pid, reason: "manual" });
+      return;
+    }
+    if (run === aiRun && state.status === "playing" && currentPid() === pid) {
+      if (action.type === "MoveShip") view.focusOn(action.path[action.path.length - 1]!);
+      setTimeout(step, AI_STEP_MS);
+    }
+  };
+  setTimeout(step, AI_STEP_MS);
+}
+
+/** 人の操作(クリック・ショップ)。CPU の手番中は受け付けない */
+function userDispatch(action: Action): string | null {
+  if (isAiTurn()) return "CPU の手番です";
+  return dispatch(action);
 }
 
 function startClock(): void {
@@ -180,10 +226,11 @@ view.onHover((t) => {
 
 view.onClick((t) => {
   if (state.status === "finished") return;
+  if (isAiTurn()) return;
   const pid = currentPid();
   const r = resolveClick(state, pid, sel, t);
   if (r.action) {
-    const err = dispatch(r.action);
+    const err = userDispatch(r.action);
     if (err) hud.showMessage(err);
     return;
   }
@@ -204,23 +251,23 @@ window.addEventListener("keydown", (e) => {
   } else if (e.code === "KeyN" && QUICK) {
     seed += 1;
     history.replaceState(null, "", `?seed=${seed}`);
-    startGame(["P1", "P2", "P3", "P4"], seed);
+    startGame(defaultPlayers(), seed);
   }
 });
 
 function startSetup(): void {
   deadline = null;
   hud.setTimer(null);
-  overlay.showSetup(seed, (names, s) => {
+  overlay.showSetup(seed, (players, s) => {
     overlay.hide();
-    startGame(names, s);
+    startGame(players, s);
   });
 }
 
-if (QUICK) startGame(["P1", "P2", "P3", "P4"], seed);
+if (QUICK) startGame(defaultPlayers(), seed);
 else {
   // 背景に仮のマップを出しておき、開始画面から始める
-  startGame(["P1", "P2", "P3", "P4"], seed);
+  startGame(defaultPlayers(), seed);
   startSetup();
 }
 
