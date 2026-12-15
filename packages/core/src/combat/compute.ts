@@ -107,7 +107,16 @@ export function computeAttack(
   };
 
   const mods: AttackMods = { atkFlat: [], armFlat: [], ignoreArmor: [], damageFactor: [] };
-  if (kind === "main") for (const s of unitSources(state, attacker)) s.attackerMods?.(ctx, mods); // 雷撃がタグを付ける
+  if (kind === "main") {
+    for (const s of unitSources(state, attacker)) s.attackerMods?.(ctx, mods); // 雷撃がタグを付ける
+    // 味方艦からの支援(長門の旗艦オーラ)。距離などの条件は発生源が判定する
+    if (attacker.kind === "ship") {
+      for (const ally of Object.values(state.ships)) {
+        if (ally.owner !== attacker.ship.owner || ally.id === attacker.ship.id) continue;
+        for (const s of sourcesFor(state, ally)) s.allyAttackerMods?.(ctx, ally, mods);
+      }
+    }
+  }
   for (const s of unitSources(state, target)) s.defenderMods?.(ctx, mods);
   if (target.kind === "ship") {
     // 目標に隣接する、目標の味方艦(目標自身は含まない)

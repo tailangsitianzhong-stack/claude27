@@ -191,8 +191,8 @@ interface AttackPreview {
 | 遠距離命中 (long_range_hit) | attackerMods | `distance === effectiveRange` なら ATK+5 | – |
 | 巡洋戦艦 (battlecruiser) | attackerMods | 攻撃時点で `ship.moveUsed >= 3` なら ATK+3 | – |
 | 薄い甲板 (thin_deck) | defenderMods | `distance >= 4` なら damageFactor ×1.3 | – |
-| 連合艦隊旗艦 | (M4) | 指揮官まわり。M1-4 では登録だけして効果なし | – |
-| 精密射撃 (precision_fire) | attackerMods | `traitState.attacksThisTurn === 0` なら ignoreArmor | – |
+| 連合艦隊旗艦 | allyAttackerMods | **M1-7 で変更**: 距離 2 以内の味方艦の ATK+2。指揮官まわりは M4 | – |
+| 精密射撃 (precision_fire) | attackerMods | **M1-7 で変更**: 距離 4 以上なら ignoreArmor(旧: `attacksThisTurn === 0`) | – |
 | 全天候艦 (all_weather) | moveCost | 浅瀬のコストを 1 にする。天候の免除は M3 の fieldSources 側で判定する | – |
 | 不沈艦 (unsinkable) | preventSinking | 未使用なら true を返して使用済みにする | `traitState.unsinkableUsed` |
 | 降伏調印 (surrender_signing) | attackerMods / eliminationLootRate | 目標が母港なら ATK+3。この艦のとどめで母港を破壊したら、略奪率を 1.0 にする | – |
@@ -209,7 +209,7 @@ interface AttackPreview {
 - 副次被害で沈めた艦も、大和の撃沈数に数える。
 - 副次被害からさらに副次被害は起きない(連鎖しない)。
 
-### 5.2 精密射撃のメモ(バランス)
+### 5.2 精密射撃のメモ(バランス) — M1-7 で解決済み(docs/m1-7-balance.md §4)
 
 各艦の攻撃は通常 1 ターンに 1 回なので、「毎ターン最初の攻撃は装甲無視」は事実上「常に装甲無視」になる。差が出るのは、M4 の突撃提督(再行動)と組み合わせたときだけ。M2-2 の自己対戦でビスマルクの勝率寄与を見て、強すぎれば「装甲半減」などに弱める。
 

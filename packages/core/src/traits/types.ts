@@ -63,8 +63,11 @@ export interface ModifierSource {
   /** 撃沈されるダメージを受けたとき HP 1 で残る(武蔵)。available は純粋、consume は使用済みにする */
   preventSinking?: { available(state: GameState, ship: Ship): boolean; consume(ship: Ship): void };
 
-  // 周囲の味方として(護衛)。self はこの発生源を持つ艦
+  // 周囲の味方として。self はこの発生源を持つ艦
+  /** 目標に隣接する味方が攻撃されたとき(護衛) */
   allyDefenderMods?(ctx: AttackContext, self: Ship, mods: AttackMods): void;
+  /** 味方艦が攻撃するとき(長門の旗艦オーラ)。距離の判定は発生源の側で行う */
+  allyAttackerMods?(ctx: AttackContext, self: Ship, mods: AttackMods): void;
 
   // 能力値・移動
   statMods?(state: GameState, ship: Ship, stats: MutableStats): void;

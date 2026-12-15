@@ -28,17 +28,17 @@ const expect = (name, actual, expected) => {
   // 建造: 駆逐艦
   await p.click('#shop button[data-cls="destroyer"]');
   const g1 = await res();
-  expect("駆逐艦の建造で金 −15", g0 - g1, 15);
+  expect("駆逐艦の建造で金 −18", g0 - g1, 18);
   expect("建造キューに 1 件", await p.locator("#shop .q:not(.empty)").count(), 1);
   // 空きドックなし → 他のボタンは disabled、強引にクリックしてもエラーにならないこと
   expect("ドック満杯で建造ボタンが全部無効", await p.locator('#shop button[data-act=build]:not([disabled])').count(), 0);
   await p.click('#shop button[data-act=cancel]');
-  expect("取消で 50% 返金(金 +7)", (await res()) - g1, 7);
+  expect("取消で 50% 返金(金 +9)", (await res()) - g1, 9);
   // 市場
   await p.click('#shop button[data-tab=market]');
   await p.click('#shop button[data-n="10"]');
   await p.click('#shop button[data-act=buy-powder]');
-  expect("火薬 ×10 を購入(火薬 +10、金 −20)", [await p.textContent("#bar .res.powder b"), (await res())], ["30", g1 + 7 - 20]);
+  expect("火薬 ×10 を購入(火薬 +10、金 −20)", [await p.textContent("#bar .res.powder b"), (await res())], ["30", g1 + 9 - 20]);
   await p.screenshot({ path: out + "/u2.png" });
   // 買えない数量
   await p.click('#shop button[data-n="25"]');

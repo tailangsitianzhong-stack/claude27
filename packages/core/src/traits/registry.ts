@@ -1,5 +1,6 @@
 import { TS, TRAIT_PARAMS as P } from "../data/traits";
 import { type TraitId, isNamedShip } from "../data/ships";
+import { manhattan } from "../geometry";
 import type { Ship } from "../types";
 import type { AttackContext, ModifierSource } from "./types";
 
@@ -85,14 +86,21 @@ export const TRAIT_REGISTRY: Record<TraitId, ModifierSource> = {
     },
   },
 
-  // 指揮官まわりは M4 で効果を足す
-  combined_fleet_flagship: { label: "連合艦隊旗艦" },
+  // 指揮官まわりの効果(オーラ範囲 +1、スキルの CD −1)は M4 で足す
+  combined_fleet_flagship: {
+    label: "連合艦隊旗艦",
+    allyAttackerMods(ctx, self, mods) {
+      const ship = attackerShip(ctx);
+      if (!ship || ctx.kind !== "main" || ship.id === self.id || ship.owner !== self.owner) return;
+      if (manhattan(ship.pos, self.pos) > P.combined_fleet_flagship.radius) return;
+      mods.atkFlat.push({ source: "連合艦隊旗艦", value: P.combined_fleet_flagship.atkBonus });
+    },
+  },
 
   precision_fire: {
     label: "精密射撃",
     attackerMods(ctx, mods) {
-      const ship = attackerShip(ctx);
-      if (ship && ctx.kind === "main" && num(ship, TS.attacksThisTurn) === 0) {
+      if (ctx.kind === "main" && ctx.distance >= P.precision_fire.minDistance) {
         mods.ignoreArmor.push({ source: "精密射撃", value: 1 });
       }
     },

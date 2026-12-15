@@ -12,7 +12,7 @@ export const RULES = {
   startHandSize: 3,
   handLimit: 5,
 
-  roundLimit: 25,
+  roundLimit: 40,
   turnTimeSec: 120,
   /** オンライン時、この回数連続でタイムアウトしたら AI 代行(core は回数を数えるだけ) */
   timeoutsBeforeAi: 3,

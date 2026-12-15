@@ -71,9 +71,9 @@ describe("基本ダメージ式と design.md §6.4 の撃沈発数表", () => {
   // design.md §6.4(行 = 攻撃側、列 = 防御側 + 母港)
   const table: Record<string, number[]> = {
     destroyer: [4, 6, 11, 11, 20, 28, 27, 25, 50],
-    cruiser: [3, 4, 7, 6, 12, 21, 20, 19, 25],
+    cruiser: [2, 4, 6, 6, 10, 17, 20, 15, 22],
     old_battleship: [2, 3, 4, 4, 7, 11, 12, 10, 15],
-    bismarck: [2, 2, 3, 3, 5, 7, 8, 7, 11],
+    bismarck: [2, 3, 3, 3, 5, 7, 8, 7, 11],
     yamato: [1, 2, 2, 2, 3, 4, 4, 4, 7],
   };
   it.each(attackers)("%s の撃沈発数が表どおり(素の値)", (a) => {
@@ -135,11 +135,11 @@ describe("特性", () => {
   it("弩級の祖: 就役中は汎用艦の建造費 −20%。名艦は割引なし", () => {
     const s = openSea();
     const me = cur(s);
-    expect(buildCost(s, me, SHIP_CLASSES.destroyer!)).toEqual({ iron: 10, gold: 15 });
+    expect(buildCost(s, me, SHIP_CLASSES.destroyer!)).toEqual({ iron: 12, gold: 18 });
     put(s, me, "dreadnought", { x: 5, y: 5 });
-    expect(buildCost(s, me, SHIP_CLASSES.destroyer!)).toEqual({ iron: 8, gold: 12 });
-    expect(buildCost(s, me, SHIP_CLASSES.mikasa!)).toEqual({ iron: 28, gold: 38 });
-    expect(buildCost(s, other(s), SHIP_CLASSES.destroyer!)).toEqual({ iron: 10, gold: 15 }); // 相手には無関係
+    expect(buildCost(s, me, SHIP_CLASSES.destroyer!)).toEqual({ iron: 9, gold: 14 }); // floor(12×0.8), floor(18×0.8)
+    expect(buildCost(s, me, SHIP_CLASSES.mikasa!)).toEqual({ iron: 30, gold: 42 });
+    expect(buildCost(s, other(s), SHIP_CLASSES.destroyer!)).toEqual({ iron: 12, gold: 18 }); // 相手には無関係
   });
 
   it("歴戦: 攻撃前の戦歴 2 → 素、3 → +2、6 → +4。攻撃すると戦歴が 1 増える", () => {
@@ -185,16 +185,31 @@ describe("特性", () => {
     expect(preview(s, at4, hood).breakdown.factor).toEqual([{ source: "薄い甲板", value: 1.3 }]);
   });
 
-  it("精密射撃: そのターンの 1 回目は装甲無視、2 回目は通常", () => {
+  it("精密射撃: 距離 4 以上の敵への攻撃は装甲無視、距離 3 では通常", () => {
     const s = openSea();
-    const t = put(s, 1, "musashi", { x: 8, y: 5 });
+    const far = put(s, 1, "musashi", { x: 9, y: 5 });
+    const near = put(s, 1, "musashi", { x: 5, y: 8 });
     const b = put(s, 0, "bismarck", { x: 5, y: 5 });
-    expect(dmg(s, b, t)).toBe(18);
-    b.traitState.attacksThisTurn = 1;
-    expect(dmg(s, b, t)).toBe(12);
+    expect(dmg(s, b, far)).toBe(18);
+    expect(preview(s, b, far).breakdown.ignoreArmor).toEqual([{ source: "精密射撃", value: 1 }]);
+    expect(dmg(s, b, near)).toBe(12); // 18 − 6
   });
 
-  it("精密射撃: 攻撃すると回数が増え、次の手番で戻る", () => {
+  it("連合艦隊旗艦: 長門から距離 2 以内の味方艦は ATK+2。距離 3・長門自身・敵には効かない", () => {
+    const s = openSea();
+    const t = put(s, 1, "old_battleship", { x: 9, y: 9 });
+    const n = put(s, 0, "nagato", { x: 5, y: 5 });
+    const ally = put(s, 0, "old_battleship", { x: 6, y: 6 }); // 長門まで距離 2
+    expect(dmg(s, ally, t)).toBe(13); // 14 + 2 − 3
+    expect(preview(s, ally, t).breakdown.atk).toEqual([{ source: "連合艦隊旗艦", value: 2 }]);
+    ally.pos = { x: 7, y: 6 }; // 長門まで距離 3
+    expect(dmg(s, ally, t)).toBe(11); // 14 − 3
+    expect(preview(s, n, t).breakdown.atk).toEqual([]); // 長門自身には効かない
+    const enemy = put(s, 1, "old_battleship", { x: 5, y: 6 }); // 長門の隣の敵艦
+    expect(dmg(s, enemy, n)).toBe(10); // 14 − 4、オーラなし
+  });
+
+  it("攻撃回数のカウンタ: 攻撃すると増え、次の手番で戻る", () => {
     let s = openSea();
     const t = put(s, 1, "musashi", { x: 8, y: 5 });
     const b = put(s, 0, "bismarck", { x: 5, y: 5 });
@@ -260,8 +275,8 @@ describe("特性", () => {
     expect(s.ships[weak.id]).toBeUndefined();
     expect(s.ships[m.id]!.hp).toBe(1); // 不沈艦が発動
     expect(s.ships[chain.id]!.hp).toBe(3);
-    // 沈んだのは駆逐艦 2 隻(主目標と副次被害の weak)。金換算は 1 隻 15 + 10×3 = 45
-    expect(s.players[me]!.stats.sunkValue).toBe(90);
+    // 沈んだのは駆逐艦 2 隻(主目標と副次被害の weak)。金換算は 1 隻 18 + 12×3 = 54
+    expect(s.players[me]!.stats.sunkValue).toBe(108);
   });
 
   it("降伏調印: 母港への攻撃 ATK+3。母港を壊すと脱落者の資源を 100% 得る", () => {
@@ -366,7 +381,7 @@ describe("Attack の検証", () => {
     const t = put(s, 1, "destroyer", { x: 5, y: 6 }, { hp: 5 });
     const r = act(s, { type: "Attack", player: cur(s), shipId: a.id, targetId: t.id });
     expect(r.state.ships[t.id]).toBeUndefined();
-    expect(r.state.players[cur(s)]!.stats.sunkValue).toBe(45); // 15 + 10×3
+    expect(r.state.players[cur(s)]!.stats.sunkValue).toBe(54); // 18 + 12×3
     expect(r.events.map((e) => e.type)).toEqual(["ResourcesChanged", "ShotFired", "DamageDealt", "ShipSunk"]);
   });
 
@@ -397,7 +412,7 @@ describe("Attack の検証", () => {
     const list = attackableTargets(s, shipUnit(a));
     expect(list).toHaveLength(1);
     expect(list[0]!.target.kind === "ship" && list[0]!.target.ship.id).toBe(near.id);
-    expect(list[0]!.preview.damage).toBe(10);
+    expect(list[0]!.preview.damage).toBe(11);
   });
 });
 

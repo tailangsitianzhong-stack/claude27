@@ -24,6 +24,10 @@ export const TRAIT_PARAMS = {
   battlecruiser: { minMove: 3, atkBonus: 3 },
   /** フッド(弱点): 距離 minDistance 以上から受けるダメージ ×1.3 */
   thin_deck: { minDistance: 4, factor: 1.3 },
+  /** 長門: 距離 radius 以内の味方艦(長門自身を除く)の攻撃 ATK+atkBonus */
+  combined_fleet_flagship: { radius: 2, atkBonus: 2 },
+  /** ビスマルク: 距離 minDistance 以上の敵への攻撃は装甲無視 */
+  precision_fire: { minDistance: 4 },
   /** ヴァンガード: 浅瀬の移動コスト */
   all_weather: { shoalCost: 1 },
   /** ミズーリ: 母港への攻撃 ATK+3。母港を破壊したときの略奪率 */

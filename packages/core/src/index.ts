@@ -30,3 +30,5 @@ export { shipUnit, hqUnit } from "./combat/units";
 export { reachableTiles, validateMovePath, tileCost, remainingMove } from "./movement";
 export { TRAIT_PARAMS } from "./data/traits";
 export type { Unit } from "./traits/types";
+export { powerTable, shipPower, expectedDamage, TRAIT_ODDS } from "./balance/power";
+export type { ShipPower } from "./balance/power";
