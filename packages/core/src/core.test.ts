@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  MAP_SIZE,
   type Action,
   type GameConfig,
   type GameState,
@@ -66,7 +67,7 @@ describe("geometry", () => {
   });
   it("母港は四隅に回転配置", () => {
     expect([0, 1, 2, 3].map((q) => toQuadrant({ x: 2, y: 2 }, q as 0 | 1 | 2 | 3))).toEqual([
-      { x: 2, y: 2 }, { x: 17, y: 2 }, { x: 17, y: 17 }, { x: 2, y: 17 },
+      { x: 2, y: 2 }, { x: MAP_SIZE - 3, y: 2 }, { x: MAP_SIZE - 3, y: MAP_SIZE - 3 }, { x: 2, y: MAP_SIZE - 3 },
     ]);
   });
 });
@@ -107,7 +108,7 @@ describe("createGame", () => {
       expect(s.map.terrain[idx(s.map, p.hq.pos)]).toBe("hq");
     }
     // 中立鉱山 = 全 28 − 各プレイヤーの初期 2(使わない象限の初期鉱山も中立になる)
-    expect(Object.values(s.mines).filter((m) => m.owner === null)).toHaveLength(28 - 2 * n);
+    expect(Object.values(s.mines).filter((m) => m.owner === null)).toHaveLength(44 - 2 * n);
     // 手番順 k 番目には金ボーナス(1 番手は開始フェーズの収入も入っている)
     s.turnOrder.forEach((pid, k) => {
       const expectedGold = RULES.startResources.gold + RULES.turnOrderGoldBonus[k]! + (k === 0 ? 5 + 10 : 0);

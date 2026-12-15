@@ -4,7 +4,8 @@ export const CAMERA = {
   /** 仰角(度)。design.md §12.6: 約 50° */
   elevationDeg: 50,
   minDistance: 8,
-  maxDistance: 46,
+  maxDistance: 100,
+  /** 20×20 のとき全体が収まる距離。盤面が大きいときは defaultDistanceFor を使う */
   defaultDistance: 32,
   /** 注視点が盤面の外へどれだけはみ出してよいか */
   panMargin: 2,
@@ -48,4 +49,9 @@ export function clampTarget(t: { x: number; z: number }, size: number): { x: num
 export function normalizeAngle(a: number): number {
   const twoPi = Math.PI * 2;
   return a - twoPi * Math.round(a / twoPi);
+}
+
+/** 盤面の一辺に応じた初期の距離(40×40 なら 1 辺の約 1.2 倍。全体は引いて見る) */
+export function defaultDistanceFor(size: number): number {
+  return size <= 20 ? CAMERA.defaultDistance : Math.min(CAMERA.maxDistance, Math.round(size * 1.2));
 }

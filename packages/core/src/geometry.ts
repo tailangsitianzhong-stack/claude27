@@ -1,6 +1,6 @@
 import type { Coord, MapState, Quadrant } from "./types";
 
-export const MAP_SIZE = 20;
+export const MAP_SIZE = 40;
 
 export function idx(map: Pick<MapState, "size">, c: Coord): number {
   return c.y * map.size + c.x;

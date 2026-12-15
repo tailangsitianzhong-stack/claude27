@@ -24,6 +24,7 @@ export class GameView {
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private size = 20;
+  private sun!: THREE.DirectionalLight;
   private tiles: THREE.InstancedMesh | null = null;
   private tops: Float32Array = new Float32Array(0);
   private entities: Entities | null = null;
@@ -60,6 +61,8 @@ export class GameView {
   /** 盤面を作り直して描く */
   setState(state: GameState): void {
     this.size = state.map.size;
+    this.rig.setBoardSize(this.size);
+    this.updateFog();
     for (const obj of [this.tiles, this.entities?.group, this.highlights?.group]) {
       if (obj) {
         this.scene.remove(obj);
@@ -115,6 +118,9 @@ export class GameView {
   pick(clientX: number, clientY: number): Coord | null {
     if (!this.tiles) return null;
     const rect = this.renderer.domElement.getBoundingClientRect();
+    // 辺をちょうど通ると、手前の面を外して奥の側面に当たることがある。
+    // 半ピクセルずらした光線も含めて、いちばん手前に当たったものを採る。
+    let best: { id: number; d: number } | null = null;
     for (const [dx, dy] of [[0, 0], [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]] as const) {
       this.pointer.set(
         ((clientX + dx - rect.left) / rect.width) * 2 - 1,
@@ -122,9 +128,9 @@ export class GameView {
       );
       this.raycaster.setFromCamera(this.pointer, this.rig.camera);
       const hit = this.raycaster.intersectObject(this.tiles, false)[0];
-      if (hit && hit.instanceId !== undefined) return indexToTile(hit.instanceId, this.size);
+      if (hit && hit.instanceId !== undefined && (!best || hit.distance < best.d)) best = { id: hit.instanceId, d: hit.distance };
     }
-    return null;
+    return best ? indexToTile(best.id, this.size) : null;
   }
 
   dispose(): void {
@@ -142,12 +148,13 @@ export class GameView {
   private addLights(): void {
     this.scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x1b3a52, 0.85));
     const sun = new THREE.DirectionalLight(0xfff3dc, 1.9);
+    this.sun = sun;
     sun.position.set(-8, 22, 6);
     sun.target.position.set(10, 0, 10);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     const s = sun.shadow.camera;
-    s.left = -18; s.right = 18; s.top = 18; s.bottom = -18; s.near = 1; s.far = 60;
+    s.left = -24; s.right = 24; s.top = 24; s.bottom = -24; s.near = 1; s.far = 60;
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.02;
     this.scene.add(sun, sun.target);
@@ -160,10 +167,17 @@ export class GameView {
       new THREE.MeshStandardMaterial({ color: 0x0c3556, roughness: 1 }),
     );
     ocean.rotation.x = -Math.PI / 2;
-    ocean.position.set(10, -0.46, 10);
+    ocean.position.set(20, -0.46, 20);
     ocean.receiveShadow = true;
     ocean.raycast = () => {};
     this.scene.add(ocean);
+  }
+
+  /** 霧は盤面の大きさに合わせる(遠景の端で急に消えないように) */
+  private updateFog(): void {
+    const fog = this.scene.fog as THREE.Fog;
+    fog.near = this.size * 2.2;
+    fog.far = this.size * 4.8;
   }
 
   private setHover(tile: Coord | null): void {
@@ -182,6 +196,10 @@ export class GameView {
     if (this.disposed) return;
     this.rig.update(Math.min(this.clock.getDelta(), 0.1));
     this.entities?.update(this.clock.elapsedTime);
+    // 影の範囲(光源のカメラ)は注視点に追従させる。盤面が広くても注視点まわりだけ高精細にする
+    const f = this.rig.focusPoint;
+    this.sun.position.set(f.x - 8, 22, f.z + 6);
+    this.sun.target.position.set(f.x, 0, f.z);
     this.renderer.render(this.scene, this.rig.camera);
   }
 

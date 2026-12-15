@@ -1,12 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { idx, manhattan, neighbors4, rotate90 } from "../geometry";
 import { type RngHolder, seedRng } from "../rng";
 import type { Coord, Quadrant } from "../types";
 import { generateMap } from "./generate";
 import type { MapGenOutput } from "./types";
 
-const SIZE = 20;
 const ALL: Quadrant[] = [0, 1, 2, 3];
+let SIZE = 20;
 const gen = (seed: number, active: Quadrant[] = ALL): MapGenOutput => {
   const rng: RngHolder = { rng: seedRng(seed) };
   return generateMap(rng, { size: SIZE, activeQuadrants: active });
@@ -15,9 +15,15 @@ const terrainAt = (m: MapGenOutput, c: Coord) => m.map.terrain[idx(m.map, c)];
 const isNav = (m: MapGenOutput, c: Coord) =>
   c.x >= 0 && c.y >= 0 && c.x < SIZE && c.y < SIZE && ["sea", "shoal"].includes(terrainAt(m, c)!);
 
-const SEEDS = Array.from({ length: 300 }, (_, i) => i + 1);
+let SEEDS: number[] = [];
 
-describe("generateMap", () => {
+describe.each([[20, 300], [40, 60]] as const)("generateMap(%i×%i)", (size, count) => {
+  beforeEach(() => {
+    SIZE = size;
+    SEEDS = Array.from({ length: count }, (_, i) => i + 1);
+  });
+  const k = size / 20;
+  const rot = (c: Coord) => rotate90(c, size);
   it("同じ seed なら同じマップ", () => {
     expect(gen(5)).toEqual(gen(5));
   });
@@ -27,14 +33,15 @@ describe("generateMap", () => {
     expect(set.size).toBeGreaterThan(15);
   });
 
-  it("全 seed で生成に成功し、構成数が仕様どおり(鉱山 28・宝箱 12)", () => {
+  it("全 seed で生成に成功し、構成数が仕様どおり(象限ごとに鉱山・宝箱が同数)", () => {
     for (const seed of SEEDS) {
       const m = gen(seed);
       expect(m.map.terrain).toHaveLength(SIZE * SIZE);
-      expect(m.mines).toHaveLength(28);
+      const perQ = k > 1 ? 11 : 7;
+      expect(m.mines).toHaveLength(4 * perQ);
       expect(m.mines.filter((x) => x.homeOf !== null)).toHaveLength(8);
-      expect(m.mines.filter((x) => x.kind === "gold")).toHaveLength(12);
-      expect(m.mines.filter((x) => x.kind === "iron")).toHaveLength(12);
+      expect(m.mines.filter((x) => x.kind === "gold")).toHaveLength(4 * (perQ - 3) / 2 + 4);
+      expect(m.mines.filter((x) => x.kind === "iron")).toHaveLength(4 * (perQ - 3) / 2 + 4);
       expect(m.mines.filter((x) => x.kind === "rich")).toHaveLength(4);
       expect([1, 2, 3].map((t) => m.chests.filter((c) => c.tier === t).length)).toEqual([4, 4, 4]);
     }
@@ -45,14 +52,14 @@ describe("generateMap", () => {
       const m = gen(seed);
       for (let y = 0; y < SIZE; y++) {
         for (let x = 0; x < SIZE; x++) {
-          expect(terrainAt(m, rotate90({ x, y }))).toBe(terrainAt(m, { x, y }));
+          expect(terrainAt(m, rot({ x, y }))).toBe(terrainAt(m, { x, y }));
         }
       }
       const keyOf = (kind: string, c: Coord) => `${kind}@${c.x},${c.y}`;
       const mineSet = new Set(m.mines.map((x) => keyOf(x.kind, x.pos)));
-      for (const x of m.mines) expect(mineSet.has(keyOf(x.kind, rotate90(x.pos)))).toBe(true);
+      for (const x of m.mines) expect(mineSet.has(keyOf(x.kind, rot(x.pos)))).toBe(true);
       const chestSet = new Set(m.chests.map((c) => keyOf(String(c.tier), c.pos)));
-      for (const c of m.chests) expect(chestSet.has(keyOf(String(c.tier), rotate90(c.pos)))).toBe(true);
+      for (const c of m.chests) expect(chestSet.has(keyOf(String(c.tier), rot(c.pos)))).toBe(true);
     }
   });
 
@@ -88,7 +95,8 @@ describe("generateMap", () => {
   });
 
   it("宝箱は島マスにあり、隣に航行できるマスがある。距離でティアが決まる", () => {
-    const ranges = { 1: [5, 8], 2: [9, 12], 3: [13, 99] } as const;
+    const sc = (v: number) => (v >= 99 ? v : Math.round(v * k));
+    const ranges = { 1: [sc(5), sc(8)], 2: [sc(9), sc(12)], 3: [sc(13), 99] } as const;
     for (const seed of SEEDS) {
       const m = gen(seed);
       for (const c of m.chests) {
@@ -96,7 +104,7 @@ describe("generateMap", () => {
         expect(neighbors4(c.pos).some((n) => isNav(m, n))).toBe(true);
         // 象限 0 に戻して距離を測る
         let p = c.pos;
-        while (p.x >= 10 || p.y >= 10) p = rotate90(rotate90(rotate90(p)));
+        while (p.x >= size / 2 || p.y >= size / 2) p = rot(rot(rot(p)));
         const d = manhattan(p, { x: 2, y: 2 });
         expect(d).toBeGreaterThanOrEqual(ranges[c.tier][0]);
         expect(d).toBeLessThanOrEqual(ranges[c.tier][1]);
@@ -134,7 +142,7 @@ describe("generateMap", () => {
     let total = 0;
     for (const seed of SEEDS) total += gen(seed).map.terrain.filter((t) => t === "island").length;
     const avg = total / SEEDS.length;
-    expect(avg).toBeGreaterThan(30);
-    expect(avg).toBeLessThan(100);
+    expect(avg).toBeGreaterThan(30 * k * k);
+    expect(avg).toBeLessThan(100 * k * k);
   });
 });

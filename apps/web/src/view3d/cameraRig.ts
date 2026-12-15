@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { CAMERA, cameraPosition, clamp, clampTarget, normalizeAngle, panDelta } from "./cameraMath";
+import { CAMERA, cameraPosition, clamp, clampTarget, defaultDistanceFor, normalizeAngle, panDelta } from "./cameraMath";
 
 /**
  * 俯瞰カメラの操作。
@@ -27,6 +27,20 @@ export class CameraRig {
     this.target = { x: size / 2, z: size / 2 };
     this.targetGoal = { ...this.target };
     this.apply();
+  }
+
+  /** 注視点(ワールド XZ)。影の範囲を追従させる用 */
+  get focusPoint(): { x: number; z: number } {
+    return this.target;
+  }
+
+  /** 盤面の大きさが変わったとき: 中央を向き、距離を初期値に戻す */
+  setBoardSize(size: number): void {
+    if (size === this.size) return;
+    this.size = size;
+    this.targetGoal = { x: size / 2, z: size / 2 };
+    this.distanceGoal = defaultDistanceFor(size);
+    this.snap();
   }
 
   setAspect(aspect: number): void {

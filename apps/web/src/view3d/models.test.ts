@@ -171,7 +171,7 @@ describe("盤面全体", () => {
   it("ギャラリーの偽の盤面から全部作れる(艦 16 + 鉱山 7 + 宝箱 6 + 母港 4 + 島)", () => {
     const state = buildGalleryState();
     expect(Object.keys(state.ships)).toHaveLength(16);
-    const e = buildEntities(state, new Float32Array(400));
+    const e = buildEntities(state, new Float32Array(state.map.size * state.map.size));
     expect(e.group.children.length).toBe(16 + 7 + 6 + 4 + 1);
     expect(noNaN(e.group)).toBe(true);
   });

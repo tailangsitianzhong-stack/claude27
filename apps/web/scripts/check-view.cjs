@@ -32,7 +32,12 @@ const URL = process.env.VIEW_URL || "http://localhost:5199/?seed=3&debug";
       const { view, state } = window.__kantai;
       const size = state.map.size;
       const terrain = (x, y) => state.map.terrain[y * size + x];
-      let ok = 0, occluded = 0;
+      const rank = (t) => ({ sea: 0, shoal: 1, hq: 2, island: 3 })[t];
+      const tiny = (x, y) => {
+        const a = view.tileToScreen({ x, y }), b = view.tileToScreen({ x: x + 1, y }), c = view.tileToScreen({ x, y: y + 1 });
+        return !a || !b || !c || Math.min(Math.hypot(a.x - b.x, a.y - b.y), Math.hypot(a.x - c.x, a.y - c.y)) < 7;
+      };
+      let ok = 0, occluded = 0, small = 0;
       const unexplained = [];
       for (let y = 0; y < size; y++)
         for (let x = 0; x < size; x++) {
@@ -40,17 +45,20 @@ const URL = process.env.VIEW_URL || "http://localhost:5199/?seed=3&debug";
           if (!s || s.x < 0 || s.y < 0 || s.x > innerWidth || s.y > innerHeight) continue;
           const hit = view.pick(s.x, s.y);
           if (hit && hit.x === x && hit.y === y) ok++;
-          // 手前の島(高さがある)に隠れて見えないマスは、見えている島が選ばれるのが正しい
-          else if (hit && terrain(hit.x, hit.y) === "island" && Math.abs(hit.x - x) + Math.abs(hit.y - y) <= 2) occluded++;
+          // 手前の高い地形(島・母港・浅瀬)に隠れて見えないマスは、見えている島が選ばれるのが正しい
+          else if (hit && rank(terrain(hit.x, hit.y)) > rank(terrain(x, y)) && Math.abs(hit.x - x) + Math.abs(hit.y - y) <= 2) occluded++;
+          // 遠景で 1 マスが数ピクセルしかない所は、画面の画素の粒度で隣が選ばれることがある
+          else if (hit && Math.abs(hit.x - x) + Math.abs(hit.y - y) === 1 && tiny(x, y)) small++;
           else unexplained.push([x, y, hit && [hit.x, hit.y]]);
         }
-      return { ok, occluded, unexplained };
+      return { ok, occluded, small, unexplained };
     });
-    console.log(`回転 ${rot}°: 一致 ${r.ok}、島に隠れて別のマス ${r.occluded}、説明できないずれ ${r.unexplained.length}`);
+    console.log(`回転 ${rot}°: 一致 ${r.ok}、高い地形に隠れて別のマス ${r.occluded}、遠景で隣のマス ${r.small}、説明できないずれ ${r.unexplained.length}`);
     if (r.unexplained.length > 0) { failed = true; console.log("  例:", JSON.stringify(r.unexplained.slice(0, 5))); }
     if (rot === 90) await page.screenshot({ path: path.join(OUT, "view-rotated-90.png") });
     await page.keyboard.press("KeyE");
-    await page.waitForTimeout(900);
+    await page.evaluate(() => window.__kantai.view.rig.snap());
+    await page.waitForTimeout(300);
   }
 
   const t = await page.evaluate(() => {

@@ -1,6 +1,6 @@
 # claude27 — 戦艦カードバトル
 
-20×20 マップで最大 4 人が戦う、ターン制の戦艦戦略カードゲーム(Web)。
+40×40 マップで最大 4 人が戦う、ターン制の戦艦戦略カードゲーム(Web)。
 
 - 設計書: [docs/design.md](docs/design.md)
 - core の実装の約束事: [docs/core-architecture.md](docs/core-architecture.md)

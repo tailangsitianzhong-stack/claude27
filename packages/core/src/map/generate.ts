@@ -10,6 +10,24 @@ import { type RngHolder, chance, nextInt, pick } from "../rng";
 import type { Coord, Quadrant, Terrain } from "../types";
 import type { MapGenerator, MapGenMine, MapGenOutput } from "./types";
 
+/** MAP_PARAMS は 20×20 を基準にした値。それより大きい盤面では距離や島の数を面積に合わせて広げる(40×40 なら距離 ×2、島 ×4) */
+export const BASE_SIZE = 20;
+
+export function scaledParams(size: number) {
+  const k = size / BASE_SIZE;
+  const sc = (v: number) => (v >= 99 ? v : Math.round(v * k));
+  const rings: [number, number][] = MAP_PARAMS.neutralRings.map(([a, b]) => [a, b]);
+  if (k > 1) rings.push([sc(7), sc(9)], [sc(10), sc(13)]); // 遠方にも中立鉱山のリングを足す
+  return {
+    islandCount: [Math.round(MAP_PARAMS.islandCount[0] * k * k), Math.round(MAP_PARAMS.islandCount[1] * k * k)] as const,
+    islandSize: MAP_PARAMS.islandSize,
+    richRange: [sc(MAP_PARAMS.richRange[0]), sc(MAP_PARAMS.richRange[1])] as const,
+    richMinCoord: sc(MAP_PARAMS.richMinCoord),
+    neutralRings: rings,
+    tierRanges: MAP_PARAMS.tierRanges.map(([a, b]) => [sc(a), sc(b)] as const),
+  };
+}
+
 export class MapGenError extends Error {}
 
 const HQ0: Coord = { x: 2, y: 2 };
@@ -52,6 +70,7 @@ export const generateMap: MapGenerator = (rng, input) => {
 
 function attempt(rng: RngHolder, size: number, activeQuadrants: Quadrant[]): MapGenOutput | null {
   const half = size / 2;
+  const P = scaledParams(size);
   const inQ0 = (c: Coord) => c.x >= 0 && c.y >= 0 && c.x < half && c.y < half;
   const key = (c: Coord) => c.y * half + c.x;
   const dist = (c: Coord) => manhattan(c, HQ0);
@@ -74,10 +93,10 @@ function attempt(rng: RngHolder, size: number, activeQuadrants: Quadrant[]): Map
   // 大鉱脈
   const richCandidates = q0Cells.filter(
     (c) =>
-      dist(c) >= MAP_PARAMS.richRange[0] &&
-      dist(c) <= MAP_PARAMS.richRange[1] &&
-      c.x >= MAP_PARAMS.richMinCoord &&
-      c.y >= MAP_PARAMS.richMinCoord &&
+      dist(c) >= P.richRange[0] &&
+      dist(c) <= P.richRange[1] &&
+      c.x >= P.richMinCoord &&
+      c.y >= P.richMinCoord &&
       !taken.has(key(c)),
   );
   const rich = pick(rng, richCandidates);
@@ -86,13 +105,13 @@ function attempt(rng: RngHolder, size: number, activeQuadrants: Quadrant[]): Map
 
   // 島(ランダムウォークで成長)
   const canIsland = (c: Coord) => inQ0(c) && dist(c) > SAFE_RADIUS && !taken.has(key(c)) && !islands.has(key(c));
-  const islandCount = nextInt(rng, MAP_PARAMS.islandCount[0], MAP_PARAMS.islandCount[1]);
+  const islandCount = nextInt(rng, P.islandCount[0], P.islandCount[1]);
   for (let i = 0; i < islandCount; i++) {
     const seeds = q0Cells.filter(canIsland);
     if (seeds.length === 0) break;
     const blob = [pick(rng, seeds)];
     islands.add(key(blob[0]!));
-    const target = nextInt(rng, MAP_PARAMS.islandSize[0], MAP_PARAMS.islandSize[1]);
+    const target = nextInt(rng, P.islandSize[0], P.islandSize[1]);
     while (blob.length < target) {
       const options = blob.flatMap((c) => neighbors4(c).filter(canIsland));
       if (options.length === 0) break;
@@ -103,7 +122,7 @@ function attempt(rng: RngHolder, size: number, activeQuadrants: Quadrant[]): Map
   }
 
   // 各ティアの宝箱を置ける島マスが無ければ、1 マスの島を足す
-  for (const [lo, hi] of MAP_PARAMS.tierRanges) {
+  for (const [lo, hi] of P.tierRanges) {
     const inRange = (c: Coord) => dist(c) >= lo && dist(c) <= hi;
     if ([...islands].some((k) => inRange(at(k)))) continue;
     const options = q0Cells.filter((c) => canIsland(c) && inRange(c));
@@ -118,7 +137,7 @@ function attempt(rng: RngHolder, size: number, activeQuadrants: Quadrant[]): Map
   }
 
   // 中立鉱山(島に隣接する海マスを優先)
-  for (const [lo, hi] of MAP_PARAMS.neutralRings) {
+  for (const [lo, hi] of P.neutralRings) {
     for (const kind of ["gold", "iron"] as const) {
       const candidates = q0Cells.filter(
         (c) => dist(c) >= lo && dist(c) <= hi && !islands.has(key(c)) && !shoals.has(key(c)) && !taken.has(key(c)),
@@ -147,7 +166,7 @@ function attempt(rng: RngHolder, size: number, activeQuadrants: Quadrant[]): Map
   // 宝箱: ティアごとに 1 つ。隣に航行できるマスがある島マスだけを候補にする
   const chests: MapGenOutput["chests"] = [];
   const sortedIslands = [...islands].sort((a, b) => a - b).map(at);
-  for (const [i, [lo, hi]] of MAP_PARAMS.tierRanges.entries()) {
+  for (const [i, [lo, hi]] of P.tierRanges.entries()) {
     const candidates = sortedIslands.filter(
       (c) => dist(c) >= lo && dist(c) <= hi && neighbors4(c).some(isNav),
     );
