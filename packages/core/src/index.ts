@@ -1,13 +1,19 @@
-export const MAP_SIZE = 20;
-
-/** 決定論的 PRNG (mulberry32)。Math.random は core では使わない。 */
-export function createRng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+export * from "./types";
+export * from "./actions";
+export * from "./events";
+export { RULES_VERSION } from "./version";
+export { RULES, goldEquivalent } from "./data/rules";
+export { SHIP_CLASSES, NAMED_SHIP_IDS, getShipClass, isNamedShip } from "./data/ships";
+export type { ShipClassDef, Rarity, TraitId, HullType } from "./data/ships";
+export { MAP_SIZE, idx, inBounds, manhattan, neighbors4, rotate90, toQuadrant, sameCoord } from "./geometry";
+export type { MapGenerator, MapGenInput, MapGenOutput } from "./map/types";
+export { createGame, ConfigError } from "./setup";
+export { applyAction } from "./engine";
+export type { ApplyResult } from "./engine";
+export type { ErrorCode } from "./context";
+export { incomeOf, isUnderdog } from "./turn";
+export { buildCost, marketPrice } from "./handlers/economy";
+export * as queries from "./queries";
+export { viewFor, HIDDEN } from "./view";
+export { replay, Recorder, ReplayError } from "./replay";
+export type { GameRecord } from "./replay";

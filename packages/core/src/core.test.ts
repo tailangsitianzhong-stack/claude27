@@ -1,0 +1,296 @@
+import { describe, expect, it } from "vitest";
+import {
+  type Action,
+  type GameConfig,
+  type GameState,
+  HIDDEN,
+  NAMED_SHIP_IDS,
+  RULES,
+  Recorder,
+  ReplayError,
+  SHIP_CLASSES,
+  applyAction,
+  createGame,
+  idx,
+  manhattan,
+  queries,
+  replay,
+  rotate90,
+  toQuadrant,
+  viewFor,
+} from "./index";
+import { nextU32, pickWeighted, seedRng, shuffle } from "./rng";
+
+const cfg = (n = 4, seed = 42, extra: Partial<GameConfig> = {}): GameConfig => ({
+  players: Array.from({ length: n }, (_, i) => ({ name: `P${i}`, kind: "human" as const })),
+  seed,
+  ...extra,
+});
+
+/** 成功を前提にアクションを適用する */
+function act(state: GameState, action: Action): GameState {
+  const r = applyAction(state, action);
+  if (!r.ok) throw new Error(`${action.type} failed: ${r.error.code} ${r.error.message}`);
+  return r.state;
+}
+const cur = (s: GameState) => queries.currentPlayerId(s);
+const endTurn = (s: GameState) => act(s, { type: "EndTurn", player: cur(s) });
+/** 現在のプレイヤーに次の手番が来るまで回す */
+function fullRound(s: GameState): GameState {
+  for (let i = 0; i < s.turnOrder.length; i++) s = endTurn(s);
+  return s;
+}
+
+describe("rng", () => {
+  it("同じ seed から同じ列", () => {
+    const a = { rng: seedRng(7) }, b = { rng: seedRng(7) };
+    expect([nextU32(a), nextU32(a)]).toEqual([nextU32(b), nextU32(b)]);
+  });
+  it("shuffle は並べ替えのみ", () => {
+    const h = { rng: seedRng(1) };
+    expect(shuffle(h, [1, 2, 3, 4, 5]).sort()).toEqual([1, 2, 3, 4, 5]);
+  });
+  it("pickWeighted は重み 0 を選ばない", () => {
+    const h = { rng: seedRng(3) };
+    for (let i = 0; i < 200; i++) {
+      expect(pickWeighted(h, [{ item: "a", weight: 0 }, { item: "b", weight: 1 }])).toBe("b");
+    }
+  });
+});
+
+describe("geometry", () => {
+  it("90° 回転 4 回で元に戻る", () => {
+    let c = { x: 3, y: 7 };
+    for (let i = 0; i < 4; i++) c = rotate90(c);
+    expect(c).toEqual({ x: 3, y: 7 });
+  });
+  it("母港は四隅に回転配置", () => {
+    expect([0, 1, 2, 3].map((q) => toQuadrant({ x: 2, y: 2 }, q as 0 | 1 | 2 | 3))).toEqual([
+      { x: 2, y: 2 }, { x: 17, y: 2 }, { x: 17, y: 17 }, { x: 2, y: 17 },
+    ]);
+  });
+});
+
+describe("data", () => {
+  it("艦船データは design.md の 16 艦(名艦 12)", () => {
+    expect(Object.keys(SHIP_CLASSES)).toHaveLength(16);
+    expect(NAMED_SHIP_IDS).toHaveLength(12);
+    expect(SHIP_CLASSES.yamato).toMatchObject({ hp: 80, atk: 28, arm: 7, rng: 6, mov: 2, powder: 6 });
+  });
+});
+
+describe("createGame", () => {
+  it("同じ config なら同じ state(決定論)", () => {
+    expect(createGame(cfg()).state).toEqual(createGame(cfg()).state);
+  });
+  it("seed が違えば手番順などが変わりうる", () => {
+    const orders = new Set([1, 2, 3, 4, 5, 6, 7, 8].map((s) => createGame(cfg(4, s)).state.turnOrder.join()));
+    expect(orders.size).toBeGreaterThan(1);
+  });
+  it("JSON 往復で壊れない", () => {
+    const s = createGame(cfg()).state;
+    expect(JSON.parse(JSON.stringify(s))).toEqual(s);
+  });
+  it("人数外は例外", () => {
+    expect(() => createGame(cfg(1))).toThrow();
+    expect(() => createGame(cfg(5))).toThrow();
+  });
+  it.each([2, 3, 4])("%i 人: 初期艦 2 隻・初期鉱山・先手補正", (n) => {
+    const s = createGame(cfg(n)).state;
+    expect(s.players).toHaveLength(n);
+    for (const p of s.players) {
+      const ships = queries.shipsOf(s, p.id);
+      expect(ships.map((x) => x.classId).sort()).toEqual(["destroyer", "patrol"]);
+      for (const sh of ships) expect(manhattan(sh.pos, p.hq.pos)).toBeLessThanOrEqual(2);
+      const owned = Object.values(s.mines).filter((m) => m.owner === p.id);
+      expect(owned.map((m) => m.kind).sort()).toEqual(["gold", "iron"]);
+      expect(s.map.terrain[idx(s.map, p.hq.pos)]).toBe("hq");
+    }
+    // 使わない象限の初期鉱山は中立
+    expect(Object.values(s.mines).filter((m) => m.owner === null)).toHaveLength((4 - n) * 2);
+    // 手番順 k 番目には金ボーナス(1 番手は開始フェーズの収入も入っている)
+    s.turnOrder.forEach((pid, k) => {
+      const expectedGold = RULES.startResources.gold + RULES.turnOrderGoldBonus[k]! + (k === 0 ? 5 + 10 : 0);
+      expect(queries.getPlayer(s, pid).resources.gold).toBe(expectedGold);
+    });
+  });
+});
+
+describe("手番の進行", () => {
+  it("手番以外のアクションは拒否され、元の state は不変", () => {
+    const s = createGame(cfg()).state;
+    const before = structuredClone(s);
+    const other = s.turnOrder[1]!;
+    const r = applyAction(s, { type: "EndTurn", player: other });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.code).toBe("NOT_YOUR_TURN");
+    expect(s).toEqual(before);
+  });
+  it("一巡でラウンドが進み、開始フェーズで収入が入る", () => {
+    let s = createGame(cfg()).state;
+    const p = cur(s);
+    const gold = queries.getPlayer(s, p).resources.gold;
+    const iron = queries.getPlayer(s, p).resources.iron;
+    s = fullRound(s);
+    expect(s.round).toBe(2);
+    expect(cur(s)).toBe(p);
+    expect(queries.getPlayer(s, p).resources.gold).toBe(gold + 15);
+    expect(queries.getPlayer(s, p).resources.iron).toBe(iron + 4);
+  });
+  it("ラウンド上限で判定勝利して終了、以後のアクションは GAME_OVER", () => {
+    let s = createGame(cfg(2, 1, { roundLimit: 2 })).state;
+    s = fullRound(fullRound(s));
+    expect(s.status).toBe("finished");
+    expect(s.winner).not.toBeNull();
+    const r = applyAction(s, { type: "EndTurn", player: cur(s) });
+    expect(r.ok === false && r.error.code).toBe("GAME_OVER");
+  });
+  it("タイムアウトは連続回数を数え、手動終了でリセット", () => {
+    let s = createGame(cfg(2)).state;
+    const p = cur(s);
+    s = act(s, { type: "EndTurn", player: p, reason: "timeout" });
+    s = endTurn(s);
+    expect(queries.getPlayer(s, p).consecutiveTimeouts).toBe(1);
+    s = act(s, { type: "EndTurn", player: p, reason: "manual" });
+    expect(queries.getPlayer(s, p).consecutiveTimeouts).toBe(0);
+  });
+});
+
+describe("経済", () => {
+  it("購入と売却", () => {
+    let s = createGame(cfg()).state;
+    const p = cur(s);
+    const r0 = { ...queries.getPlayer(s, p).resources };
+    s = act(s, { type: "Buy", player: p, item: "iron", qty: 5 });
+    s = act(s, { type: "Buy", player: p, item: "powder", qty: 10 });
+    s = act(s, { type: "Sell", player: p, qty: 2 });
+    expect(queries.getPlayer(s, p).resources).toEqual({
+      gold: r0.gold - 15 - 20 + 2,
+      iron: r0.iron + 5 - 2,
+      powder: r0.powder + 10,
+    });
+  });
+  it("資源不足・不正な数量は拒否", () => {
+    const s = createGame(cfg()).state;
+    const p = cur(s);
+    const r1 = applyAction(s, { type: "Buy", player: p, item: "powder", qty: 1000 });
+    expect(r1.ok === false && r1.error.code).toBe("INSUFFICIENT_RESOURCES");
+    const r2 = applyAction(s, { type: "Buy", player: p, item: "iron", qty: 1.5 });
+    expect(r2.ok === false && r2.error.code).toBe("INVALID_ACTION");
+  });
+  it("鉱山強化で収入が増える", () => {
+    let s = createGame(cfg()).state;
+    const p = cur(s);
+    const gold = Object.values(s.mines).find((m) => m.owner === p && m.kind === "gold")!;
+    s = act(s, { type: "UpgradeMine", player: p, mineId: gold.id });
+    expect(s.mines[gold.id]!.level).toBe(2);
+    const g = queries.getPlayer(s, p).resources.gold;
+    s = fullRound(s);
+    expect(queries.getPlayer(s, p).resources.gold).toBe(g + 5 + 15);
+  });
+});
+
+describe("建造", () => {
+  it("建造ターン経過後、母港の近くに出撃する", () => {
+    let s = createGame(cfg()).state;
+    const p = cur(s);
+    s = act(s, { type: "Build", player: p, classId: "cruiser" }); // 2 ターン
+    expect(queries.getPlayer(s, p).dock.queue).toHaveLength(1);
+    s = fullRound(s);
+    expect(queries.shipsOf(s, p)).toHaveLength(2);
+    s = fullRound(s);
+    const ships = queries.shipsOf(s, p);
+    expect(ships.map((x) => x.classId)).toContain("cruiser");
+    const cruiser = ships.find((x) => x.classId === "cruiser")!;
+    expect(cruiser.hp).toBe(SHIP_CLASSES.cruiser!.hp);
+    expect(queries.getPlayer(s, p).dock.queue).toHaveLength(0);
+  });
+  it("ドック 1 枠・設計図なしの名艦・艦隊上限", () => {
+    let s = createGame(cfg()).state;
+    const p = cur(s);
+    const named = applyAction(s, { type: "Build", player: p, classId: "yamato" });
+    expect(named.ok === false && named.error.code).toBe("INVALID_ACTION");
+    s = act(s, { type: "Build", player: p, classId: "patrol" });
+    const second = applyAction(s, { type: "Build", player: p, classId: "patrol" });
+    expect(second.ok === false && second.error.code).toBe("LIMIT_REACHED");
+  });
+  it("設計図があれば名艦を建造でき、同時に 1 隻まで", () => {
+    let s = createGame(cfg()).state;
+    const p = cur(s);
+    const pl = queries.getPlayer(s, p);
+    pl.blueprints.push("mikasa");
+    pl.dock.slots = 2;
+    pl.resources.iron = 200;
+    s = act(s, { type: "Build", player: p, classId: "mikasa" });
+    const dup = applyAction(s, { type: "Build", player: p, classId: "mikasa" });
+    expect(dup.ok === false && dup.error.code).toBe("LIMIT_REACHED");
+  });
+  it("取り消しは 50% 返金", () => {
+    let s = createGame(cfg()).state;
+    const p = cur(s);
+    const r0 = { ...queries.getPlayer(s, p).resources };
+    s = act(s, { type: "Build", player: p, classId: "cruiser" });
+    s = act(s, { type: "CancelBuild", player: p, index: 0 });
+    expect(queries.getPlayer(s, p).resources.gold).toBe(r0.gold - 25 + 12);
+    expect(queries.getPlayer(s, p).resources.iron).toBe(r0.iron - 18 + 9);
+  });
+});
+
+describe("占領", () => {
+  it("鉱山上で手番を終え、次の自分の開始フェーズで確定", () => {
+    let s = createGame(cfg(2)).state;
+    const p = cur(s);
+    const enemyMine = Object.values(s.mines).find((m) => m.owner !== null && m.owner !== p)!;
+    // M1-4 の移動実装前なので、テストでは直接配置する
+    const ship = queries.shipsOf(s, p)[0]!;
+    ship.pos = { ...enemyMine.pos };
+    s = endTurn(s);
+    expect(s.mines[enemyMine.id]!.capture).toEqual({ by: p, shipId: ship.id });
+    s = endTurn(s);
+    expect(s.mines[enemyMine.id]!.owner).toBe(p);
+    expect(s.mines[enemyMine.id]!.capture).toBeNull();
+  });
+  it("確定前に艦が離れていれば占領は取り消し", () => {
+    let s = createGame(cfg(2)).state;
+    const p = cur(s);
+    const mine = Object.values(s.mines).find((m) => m.owner !== p)!;
+    const ship = queries.shipsOf(s, p)[0]!;
+    ship.pos = { ...mine.pos };
+    s = endTurn(s);
+    s.ships[ship.id]!.pos = { x: 10, y: 10 };
+    s = endTurn(s);
+    expect(s.mines[mine.id]!.owner).not.toBe(p);
+  });
+});
+
+describe("リプレイと隠し情報", () => {
+  it("記録を再生すると同じ state になる", () => {
+    const rec = new Recorder(cfg(3, 99));
+    const p = () => queries.currentPlayerId(rec.state);
+    rec.apply({ type: "Buy", player: p(), item: "powder", qty: 3 });
+    rec.apply({ type: "Build", player: p(), classId: "destroyer" });
+    rec.apply({ type: "Build", player: p(), classId: "destroyer" }); // 失敗 → 記録されない
+    for (let i = 0; i < 7; i++) rec.apply({ type: "EndTurn", player: p() });
+    expect(rec.record.actions).toHaveLength(9);
+    const json = JSON.parse(JSON.stringify(rec.record));
+    expect(replay(json).state).toEqual(rec.state);
+  });
+  it("バージョン違いの記録は再生しない", () => {
+    expect(() => replay({ rulesVersion: -1, config: cfg(), actions: [] })).toThrow(ReplayError);
+  });
+  it("viewFor は乱数状態・seed・他人の手札を伏せる", () => {
+    const s = createGame(cfg()).state;
+    s.cards = { k1: { id: "k1", defId: "x" }, k2: { id: "k2", defId: "y" } };
+    s.players[0]!.hand = ["k1"];
+    s.players[1]!.hand = ["k2"];
+    s.traps = { t1: { id: "t1", owner: 1, pos: { x: 5, y: 5 } } };
+    const v = viewFor(s, 0);
+    expect(v.rng).toBe(0);
+    expect(v.config.seed).toBe(0);
+    expect(v.players[0]!.hand).toEqual(["k1"]);
+    expect(v.players[1]!.hand).toEqual([HIDDEN]);
+    expect(Object.keys(v.cards)).toEqual(["k1"]);
+    expect(v.traps).toEqual({});
+    expect(s.players[1]!.hand).toEqual(["k2"]); // 元は不変
+  });
+});

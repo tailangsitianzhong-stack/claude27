@@ -1,0 +1,183 @@
+/**
+ * ゲーム状態の型定義。
+ *
+ * 原則:
+ * - GameState はプレーンな JSON にシリアライズ可能であること(クラス・Map・Set・関数・undefined を入れない)。
+ * - 乱数状態 (rng) と ID 採番 (nextId) も state に含め、同じ seed とアクション列から完全に同じ状態が再現できること。
+ */
+
+/** config.players の添字(0..3)。手番順とは別。 */
+export type PlayerId = number;
+/** 象限 0..3。象限 k は象限 0 を 90° × k 回転した位置。 */
+export type Quadrant = 0 | 1 | 2 | 3;
+export type ShipId = string;
+export type MineId = string;
+export type ChestId = string;
+export type CardInstanceId = string;
+export type TrapId = string;
+
+/** data/ships.ts のキー */
+export type ShipClassId = string;
+/** M3 で定義するカード定義 ID */
+export type CardDefId = string;
+/** M4 で定義する指揮官定義 ID */
+export type CommanderDefId = string;
+
+export interface Coord {
+  x: number;
+  y: number;
+}
+
+export type Terrain = "sea" | "shoal" | "island" | "hq";
+
+export interface Resources {
+  gold: number;
+  iron: number;
+  powder: number;
+}
+export type ResourceKind = keyof Resources;
+
+export interface MapState {
+  size: number;
+  /** index = y * size + x */
+  terrain: Terrain[];
+}
+
+export type MineKind = "gold" | "iron" | "rich";
+
+export interface Mine {
+  id: MineId;
+  kind: MineKind;
+  pos: Coord;
+  level: 1 | 2 | 3;
+  owner: PlayerId | null;
+  /** 終了フェーズに鉱山上にいた艦。次のその艦の持ち主の開始フェーズで確定判定する。 */
+  capture: { by: PlayerId; shipId: ShipId } | null;
+}
+
+export interface Chest {
+  id: ChestId;
+  tier: 1 | 2 | 3;
+  /** 島マス上の座標 */
+  pos: Coord;
+  opened: boolean;
+}
+
+export interface Ship {
+  id: ShipId;
+  owner: PlayerId;
+  classId: ShipClassId;
+  pos: Coord;
+  hp: number;
+  /** このターンに消費した移動力 */
+  moveUsed: number;
+  /** このターンに行動(攻撃・探索)したか */
+  acted: boolean;
+  /** 固有特性の内部カウンタ(金剛の戦歴、武蔵の不沈艦使用済みなど) */
+  traitState: Record<string, number>;
+}
+
+export interface BuildOrder {
+  classId: ShipClassId;
+  /** 残りターン。開始フェーズで 1 減り、0 で出撃(空きマスが無ければ待機)。 */
+  remaining: number;
+  /** 取り消し時の返金計算用に、実際に支払った額を記録 */
+  paid: { iron: number; gold: number };
+}
+
+export interface CommanderState {
+  defId: CommanderDefId;
+  shipId: ShipId | null;
+  injuredTurns: number;
+  cooldown: number;
+  kills: number;
+}
+
+export interface PlayerStats {
+  /** 撃沈した敵艦の金換算合計(スコア用) */
+  sunkValue: number;
+}
+
+export interface PlayerState {
+  id: PlayerId;
+  name: string;
+  kind: "human" | "ai";
+  quadrant: Quadrant;
+  alive: boolean;
+  resources: Resources;
+  hq: { pos: Coord; hp: number; firedThisTurn: boolean };
+  dock: { slots: number; queue: BuildOrder[] };
+  hand: CardInstanceId[];
+  /** 入手済みの名艦設計図 */
+  blueprints: ShipClassId[];
+  commander: CommanderState | null;
+  /** 宝箱の救済ボーナス(%) */
+  pityBonus: number;
+  /** 連続タイムアウト回数 */
+  consecutiveTimeouts: number;
+  stats: PlayerStats;
+}
+
+export interface CardInstance {
+  id: CardInstanceId;
+  defId: CardDefId;
+}
+
+export interface ActiveField {
+  defId: CardDefId;
+  owner: PlayerId;
+  /** 出したプレイヤーの手番があと何回来たら消えるか */
+  remainingOwnerTurns: number;
+}
+
+/** 機雷(鉱山 mine と区別するため trap と呼ぶ) */
+export interface Trap {
+  id: TrapId;
+  owner: PlayerId;
+  pos: Coord;
+}
+
+export interface PlayerConfig {
+  name: string;
+  kind: "human" | "ai";
+}
+
+export interface GameConfig {
+  /** 2〜4 人 */
+  players: PlayerConfig[];
+  seed: number;
+  roundLimit?: number;
+  turnTimeSec?: number;
+}
+
+export type GameStatus = "playing" | "finished";
+
+export interface GameState {
+  rulesVersion: number;
+  config: Required<GameConfig>;
+  /** PRNG の内部状態(uint32)。viewFor では伏せる。 */
+  rng: number;
+  /** ID 採番カウンタ */
+  nextId: number;
+  /** 1 始まり */
+  round: number;
+  /** 通算ターン数(1 始まり)。持続効果の基準に使う */
+  turn: number;
+  turnOrder: PlayerId[];
+  /** turnOrder 内の現在位置 */
+  turnIndex: number;
+  status: GameStatus;
+  winner: PlayerId | null;
+  map: MapState;
+  players: PlayerState[];
+  ships: Record<ShipId, Ship>;
+  mines: Record<MineId, Mine>;
+  chests: Record<ChestId, Chest>;
+  cards: Record<CardInstanceId, CardInstance>;
+  deck: CardInstanceId[];
+  discard: CardInstanceId[];
+  field: ActiveField | null;
+  traps: Record<TrapId, Trap>;
+  /** まだ誰も入手していない名艦設計図(試合内で唯一) */
+  blueprintPool: ShipClassId[];
+}

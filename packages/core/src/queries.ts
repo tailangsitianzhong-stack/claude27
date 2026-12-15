@@ -1,0 +1,104 @@
+/**
+ * state を読むだけのヘルパー(副作用なし)。UI・AI からも使ってよい。
+ */
+import { RULES, goldEquivalent } from "./data/rules";
+import { getShipClass } from "./data/ships";
+import { idx, inBounds, manhattan, neighbors4, sameCoord } from "./geometry";
+import type { Coord, GameState, Mine, PlayerId, Ship } from "./types";
+
+export function currentPlayerId(state: GameState): PlayerId {
+  const id = state.turnOrder[state.turnIndex];
+  if (id === undefined) throw new Error("turnIndex out of range");
+  return id;
+}
+
+export function getPlayer(state: GameState, id: PlayerId) {
+  const p = state.players[id];
+  if (!p) throw new Error(`unknown player ${id}`);
+  return p;
+}
+
+export function shipsOf(state: GameState, owner: PlayerId): Ship[] {
+  return Object.values(state.ships).filter((s) => s.owner === owner);
+}
+
+export function shipAt(state: GameState, c: Coord): Ship | undefined {
+  return Object.values(state.ships).find((s) => sameCoord(s.pos, c));
+}
+
+export function mineAt(state: GameState, c: Coord): Mine | undefined {
+  return Object.values(state.mines).find((m) => sameCoord(m.pos, c));
+}
+
+export function terrainAt(state: GameState, c: Coord) {
+  return state.map.terrain[idx(state.map, c)];
+}
+
+/** 艦が入れる地形か(艦の有無は見ない) */
+export function isNavigable(state: GameState, c: Coord): boolean {
+  if (!inBounds(state.map, c)) return false;
+  const t = terrainAt(state, c);
+  return t === "sea" || t === "shoal";
+}
+
+/** 艦が止まれるマスか(地形 + 他艦なし) */
+export function isFreeTile(state: GameState, c: Coord): boolean {
+  return isNavigable(state, c) && !shipAt(state, c);
+}
+
+/**
+ * 母港から最も近い空きマス(出撃位置)。BFS で探索し、近い順・neighbors4 の順で決定論的に選ぶ。
+ * 見つからなければ null。
+ */
+export function findLaunchTile(state: GameState, from: Coord): Coord | null {
+  const seen = new Set<number>([idx(state.map, from)]);
+  let frontier: Coord[] = [from];
+  while (frontier.length > 0) {
+    const next: Coord[] = [];
+    for (const c of frontier) {
+      for (const n of neighbors4(c)) {
+        if (!inBounds(state.map, n)) continue;
+        const k = idx(state.map, n);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        if (isFreeTile(state, n)) return n;
+        if (isNavigable(state, n)) next.push(n);
+      }
+    }
+    frontier = next;
+  }
+  return null;
+}
+
+/** 艦隊上限の判定用: 就役中 + 建造中 */
+export function fleetCount(state: GameState, owner: PlayerId): number {
+  return shipsOf(state, owner).length + getPlayer(state, owner).dock.queue.length;
+}
+
+export function alivePlayers(state: GameState): PlayerId[] {
+  return state.players.filter((p) => p.alive).map((p) => p.id);
+}
+
+/** スコア(design.md §11) */
+export function score(state: GameState, id: PlayerId): number {
+  const p = getPlayer(state, id);
+  if (!p.alive) return 0;
+  const w = RULES.score;
+  const mineLevels = Object.values(state.mines)
+    .filter((m) => m.owner === id)
+    .reduce((s, m) => s + m.level, 0);
+  const fleetValue = shipsOf(state, id).reduce((s, sh) => {
+    const def = getShipClass(sh.classId);
+    return s + (def ? goldEquivalent(def.cost) : 0);
+  }, 0);
+  return (
+    mineLevels * w.mineLevel +
+    fleetValue * w.fleetValue +
+    p.stats.sunkValue * w.sunkValue +
+    p.hq.hp * w.hqHp
+  );
+}
+
+export function isAdjacentToHq(state: GameState, ship: Ship): boolean {
+  return manhattan(ship.pos, getPlayer(state, ship.owner).hq.pos) === 1;
+}
