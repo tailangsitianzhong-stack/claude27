@@ -1,0 +1,64 @@
+import * as THREE from "three";
+import { type Coord, type GameState } from "@kantai/core";
+import { hash01 } from "../coords";
+import { buildIslands } from "./island";
+import { buildChest, buildHQ, buildMine, type Animated } from "./props";
+import { buildShip, type Heading } from "./ship";
+
+/** 艦の向き: 最寄りの敵の母港の方向(縦横のうち遠い方の軸)。敵がいなければ盤面の中心 */
+export function headingFor(state: GameState, owner: number, pos: Coord): Heading {
+  let best: Coord | null = null;
+  let bestD = Infinity;
+  for (const p of state.players) {
+    if (p.id === owner || !p.alive) continue;
+    const d = Math.abs(p.hq.pos.x - pos.x) + Math.abs(p.hq.pos.y - pos.y);
+    if (d < bestD) {
+      bestD = d;
+      best = p.hq.pos;
+    }
+  }
+  const c = state.map.size / 2 - 0.5;
+  const tx = (best?.x ?? c) - pos.x;
+  const ty = (best?.y ?? c) - pos.y;
+  if (tx === 0 && ty === 0) return { dx: 1, dz: 0 };
+  return Math.abs(tx) >= Math.abs(ty) ? { dx: Math.sign(tx), dz: 0 } : { dx: 0, dz: Math.sign(ty) };
+}
+
+export interface Entities {
+  group: THREE.Group;
+  /** 毎フレーム呼ぶ(t は秒) */
+  update(t: number): void;
+}
+
+/**
+ * 盤面の上のものを全部まとめて作る: 島の装飾・鉱山・宝箱・母港・艦。
+ * tops = マスの上面の高さ。ユニットはその高さに置く。
+ */
+export function buildEntities(state: GameState, tops: Float32Array): Entities {
+  const group = new THREE.Group();
+  const anims: Animated[] = [];
+  const size = state.map.size;
+  const top = (c: Coord) => tops[c.y * size + c.x]!;
+  const place = (a: Animated, c: Coord, lift = 0) => {
+    a.object.position.set(c.x + 0.5, top(c) + lift, c.y + 0.5);
+    group.add(a.object);
+    anims.push(a);
+  };
+
+  // 島: 鉱山・宝箱の載るマスは盛り上げない
+  const occupied = new Set<number>();
+  for (const m of Object.values(state.mines)) occupied.add(m.pos.y * size + m.pos.x);
+  for (const c of Object.values(state.chests)) occupied.add(c.pos.y * size + c.pos.x);
+  const islands = buildIslands(state.map, occupied);
+  if (islands) group.add(islands);
+
+  for (const p of state.players) place(buildHQ(p.id, hash01(p.id, 0, 40) * 6), p.hq.pos);
+  for (const m of Object.values(state.mines)) place(buildMine(m, hash01(m.pos.x, m.pos.y, 41) * 6), m.pos);
+  for (const c of Object.values(state.chests)) place(buildChest(c, hash01(c.pos.x, c.pos.y, 42) * 6), c.pos);
+  for (const s of Object.values(state.ships)) {
+    const phase = hash01(s.pos.x, s.pos.y, 43) * 6;
+    const ship = buildShip(s.classId, s.owner, headingFor(state, s.owner, s.pos), phase);
+    place({ object: ship.object, update: ship.update }, s.pos);
+  }
+  return { group, update: (t) => anims.forEach((a) => a.update(t)) };
+}

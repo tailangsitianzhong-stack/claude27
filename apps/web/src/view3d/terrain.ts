@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import type { MapState, Terrain } from "@kantai/core";
 import { TERRAIN_COLORS } from "./palette";
-import { hash01, indexToTile } from "./coords";
+import { indexToTile, hash01 } from "./coords";
+import { ISLAND_TOP } from "./models/island";
 
 /** 地形ごとの上面の高さ。海面 = 0 */
 export function topHeight(terrain: Terrain, x: number, y: number): number {
@@ -9,7 +10,7 @@ export function topHeight(terrain: Terrain, x: number, y: number): number {
     case "sea": return 0;
     case "shoal": return 0.06;
     case "hq": return 0.18;
-    case "island": return 0.45 + hash01(x, y, 1) * 0.35;
+    case "island": return ISLAND_TOP;
   }
 }
 
@@ -43,7 +44,7 @@ export function buildTiles(map: MapState): { mesh: THREE.InstancedMesh; tops: Fl
     mesh.setMatrixAt(i, m);
     // 色: 地形色 + 位置による微妙な明るさのばらつき(海は市松で読みやすく)
     color.setHex(TERRAIN_COLORS[terrain]);
-    const jitter = terrain === "sea" ? ((x + y) % 2 === 0 ? 0.03 : -0.03) : (hash01(x, y, 2) - 0.5) * 0.12;
+    const jitter = terrain === "sea" ? ((x + y) % 2 === 0 ? 0.03 : -0.03) : (hash01(x, y, 2) - 0.5) * 0.06;
     color.offsetHSL(0, 0, jitter);
     mesh.setColorAt(i, color);
   }

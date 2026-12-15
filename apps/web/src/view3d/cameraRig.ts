@@ -83,6 +83,14 @@ export class CameraRig {
     this.apply();
   }
 
+  /** 注視点と距離を指定して即座に移す(ギャラリーの接写・スクリーンショット用) */
+  focus(x: number, z: number, distance: number, azimuthDeg = 0): void {
+    this.targetGoal = { x, z };
+    this.distanceGoal = clamp(distance, CAMERA.minDistance * 0.25, CAMERA.maxDistance);
+    this.azimuthGoal = (azimuthDeg * Math.PI) / 180;
+    this.snap();
+  }
+
   /** テスト・スクリーンショット用: 補間を待たずに目標へ移す */
   snap(): void {
     this.azimuth = this.azimuthGoal;

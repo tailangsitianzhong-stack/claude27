@@ -9,6 +9,7 @@ import {
   shipUnit,
 } from "@kantai/core";
 import { GameView } from "./view3d/GameView";
+import { buildGalleryState } from "./gallery";
 import { PLAYER_SHAPES } from "./view3d/palette";
 
 const stage = document.getElementById("stage")!;
@@ -20,13 +21,16 @@ function seedFromUrl(): number {
   return Number.isInteger(n) && n > 0 ? n : 1;
 }
 
+const GALLERY = new URLSearchParams(location.search).has("gallery");
 let seed = seedFromUrl();
 let state: GameState;
 let selected: Coord | null = null;
 const view = new GameView(stage);
 
 function newGame(): void {
-  state = createGame({ seed, players: [0, 1, 2, 3].map((i) => ({ name: `P${i + 1}`, kind: "human" as const })) }).state;
+  state = GALLERY
+    ? buildGalleryState()
+    : createGame({ seed, players: [0, 1, 2, 3].map((i) => ({ name: `P${i + 1}`, kind: "human" as const })) }).state;
   selected = null;
   view.setState(state);
   renderInfo();

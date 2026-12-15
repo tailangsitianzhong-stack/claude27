@@ -24,3 +24,6 @@ npm run build
 (艦を選ぶと、移動できるマスがミント色、撃てる相手が赤でハイライトされる)。
 
 3D 表示の検証(全マスの選択・回転・エラー確認)は `apps/web/scripts/check-view.cjs`(Playwright)。
+
+3D モデル(艦 16 種・鉱山・宝箱・母港・島)の見た目は、URL に `?gallery` を付けると全部を並べたギャラリーで確認できる(`?gallery&debug` なら `__kantai.view.rig.focus(x, z, 距離, 方位角°)` で接写できる)。
+モデルは手続き的に生成する低ポリで、外部のモデルファイルは使わない(`apps/web/src/view3d/models/`)。

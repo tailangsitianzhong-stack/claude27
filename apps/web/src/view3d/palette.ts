@@ -5,7 +5,7 @@ export const PLAYER_SHAPES = ["○", "△", "□", "◇"] as const;
 export const TERRAIN_COLORS = {
   sea: 0x1f6fa8,
   shoal: 0x59b3c9,
-  island: 0x8c7b52,
+  island: 0xd9c48a,
   hq: 0x3f4a5a,
 } as const;
 

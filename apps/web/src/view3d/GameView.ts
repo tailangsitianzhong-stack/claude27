@@ -3,7 +3,8 @@ import type { Coord, GameState } from "@kantai/core";
 import { CameraRig } from "./cameraRig";
 import { tileToWorld, indexToTile } from "./coords";
 import { Highlights } from "./highlights";
-import { buildMarkers, disposeGroup } from "./markers";
+import { buildEntities, type Entities } from "./models/entities";
+import { disposeGroup } from "./dispose";
 import type { HighlightLayerName } from "./palette";
 import { buildTiles } from "./terrain";
 
@@ -25,7 +26,7 @@ export class GameView {
   private size = 20;
   private tiles: THREE.InstancedMesh | null = null;
   private tops: Float32Array = new Float32Array(0);
-  private markers: THREE.Group | null = null;
+  private entities: Entities | null = null;
   private highlights: Highlights | null = null;
   private hoverCb: TileCallback = () => {};
   private clickCb: TileCallback = () => {};
@@ -59,7 +60,7 @@ export class GameView {
   /** 盤面を作り直して描く */
   setState(state: GameState): void {
     this.size = state.map.size;
-    for (const obj of [this.tiles, this.markers, this.highlights?.group]) {
+    for (const obj of [this.tiles, this.entities?.group, this.highlights?.group]) {
       if (obj) {
         this.scene.remove(obj);
         disposeGroup(obj);
@@ -70,8 +71,8 @@ export class GameView {
     this.tiles = mesh;
     this.tops = tops;
     this.scene.add(mesh);
-    this.markers = buildMarkers(state, tops);
-    this.scene.add(this.markers);
+    this.entities = buildEntities(state, tops);
+    this.scene.add(this.entities.group);
     this.highlights = new Highlights(this.size, tops);
     this.scene.add(this.highlights.group);
     this.setHover(null);
@@ -130,7 +131,7 @@ export class GameView {
     this.disposed = true;
     this.renderer.setAnimationLoop(null);
     this.cleanups.forEach((f) => f());
-    for (const obj of [this.tiles, this.markers, this.highlights?.group]) if (obj) disposeGroup(obj);
+    for (const obj of [this.tiles, this.entities?.group, this.highlights?.group]) if (obj) disposeGroup(obj);
     this.highlights?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -180,6 +181,7 @@ export class GameView {
   private frame(): void {
     if (this.disposed) return;
     this.rig.update(Math.min(this.clock.getDelta(), 0.1));
+    this.entities?.update(this.clock.elapsedTime);
     this.renderer.render(this.scene, this.rig.camera);
   }
 
