@@ -1,80 +1,156 @@
-import {
-  type Action,
-  type Coord,
-  type GameState,
-  applyAction,
-  attackableTargets,
-  createGame,
-  getShipClass,
-  queries,
-  reachableTiles,
-  shipUnit,
-} from "@kantai/core";
-import { Hud } from "./ui/hud";
-import { GameView } from "./view3d/GameView";
+import { type Action, type Coord, type GameEvent, type GameState, applyAction, createGame, getShipClass, queries } from "@kantai/core";
 import { buildGalleryState } from "./gallery";
+import { Hud } from "./ui/hud";
+import { type Selection, key, planFor, previewAt, resolveClick } from "./ui/interaction";
+import { Log } from "./ui/log";
+import { Overlay } from "./ui/overlay";
+import { renderUnitPanel } from "./ui/unitPanel";
+import { GameView } from "./view3d/GameView";
 import { PLAYER_SHAPES } from "./view3d/palette";
 
-const stage = document.getElementById("stage")!;
-const infoEl = document.getElementById("info")!;
-const hoverEl = document.getElementById("hover")!;
+const el = (id: string) => document.getElementById(id)!;
+const stage = el("stage");
+const infoEl = el("info");
+const hoverEl = el("hover");
+const unitEl = el("unit");
+
+const params = new URLSearchParams(location.search);
+const GALLERY = params.has("gallery");
+/** ?seed / ?debug / ?gallery のとき(?setup を付けると通常どおり)は、開始画面と手番交代の画面を省いて、すぐ遊べる状態にする(検証用) */
+const QUICK = (GALLERY || params.has("seed") || params.has("debug")) && !params.has("setup");
 
 function seedFromUrl(): number {
-  const n = Number(new URLSearchParams(location.search).get("seed"));
-  return Number.isInteger(n) && n > 0 ? n : 1;
+  const n = Number(params.get("seed"));
+  return Number.isInteger(n) && n > 0 ? n : Math.floor(Math.random() * 9000) + 1;
 }
 
-const GALLERY = new URLSearchParams(location.search).has("gallery");
 let seed = seedFromUrl();
 let state: GameState;
-let selected: Coord | null = null;
-const view = new GameView(stage);
-const hud = new Hud(
-  document.getElementById("bar")!,
-  document.getElementById("shop")!,
-  document.getElementById("toast")!,
-  (a) => dispatch(a),
-);
+let sel: Selection = null;
+let hoverTile: Coord | null = null;
+/** 手番の持ち時間の締め切り(ms)。null = 時計は止まっている */
+let deadline: number | null = null;
 
-/** HUD からの操作を core に渡す。失敗したら理由の文字列を返す */
+const view = new GameView(stage);
+const overlay = new Overlay(el("overlay"));
+const log = new Log(el("log"));
+const hud = new Hud(el("bar"), el("shop"), el("toast"), (a) => dispatch(a));
+
+const currentPid = () => queries.currentPlayerId(state);
+
+// ------------------------------------------------------------ ゲームの開始・進行
+
+function startGame(names: string[], newSeed: number): void {
+  seed = newSeed;
+  state = GALLERY
+    ? buildGalleryState()
+    : createGame({ seed, players: names.map((name) => ({ name, kind: "human" as const })) }).state;
+  sel = null;
+  deadline = null;
+  log.clear();
+  view.setState(state);
+  hud.setTimer(null);
+  hoverEl.style.display = "none";
+  renderAll();
+  beginTurn();
+}
+
+/** 手番の開始: 母港へカメラを寄せ、(ホットシートなら)交代画面を出してから時計を動かす */
+function beginTurn(): void {
+  const cur = queries.getPlayer(state, currentPid());
+  if (!GALLERY) view.focusOn(cur.hq.pos);
+  if (QUICK) return startClock();
+  overlay.showHandoff(state, startClock);
+}
+
+function startClock(): void {
+  deadline = performance.now() + state.config.turnTimeSec * 1000;
+}
+
+setInterval(() => {
+  if (deadline === null || state.status === "finished") return;
+  const left = (deadline - performance.now()) / 1000;
+  hud.setTimer(left);
+  if (left <= 0) {
+    deadline = null;
+    hud.showMessage("時間切れ。手番を終了します", "error");
+    dispatch({ type: "EndTurn", player: currentPid(), reason: "timeout" });
+  }
+}, 200);
+
+/** 盤面(艦・鉱山・宝箱)が変わりうる行動か */
+const CHANGES_BOARD = new Set<Action["type"]>(["MoveShip", "Attack", "Explore", "HQFire", "EndTurn", "UpgradeMine"]);
+
+/** 行動を core に渡す。失敗したら理由の文字列を返す */
 function dispatch(action: Action): string | null {
+  const before = state;
   const r = applyAction(state, action);
   if (!r.ok) return r.error.message;
   state = r.state;
-  if (action.type === "EndTurn" || action.type === "UpgradeMine") view.updateEntities(state);
+  log.addEvents(r.events, before, state);
+  if (CHANGES_BOARD.has(action.type)) view.updateEntities(state);
+
+  if (state.status === "finished") return finish(r.events);
   if (action.type === "EndTurn") {
-    selected = null;
-    view.clearHighlights();
-    hud.setSelectedMine(null);
-    const cur = queries.getPlayer(state, queries.currentPlayerId(state));
-    hud.showMessage(`${PLAYER_SHAPES[cur.id]} ${cur.name} の手番`, "ok");
-    view.focusOn(cur.hq.pos);
-  }
-  renderInfo();
-  hud.render(state);
+    sel = null;
+    beginTurn();
+  } else if (sel?.kind === "ship" && !state.ships[sel.shipId]) sel = null; // 選択中の艦が沈んだ
+  renderAll();
   return null;
 }
 
-function newGame(): void {
-  state = GALLERY
-    ? buildGalleryState()
-    : createGame({ seed, players: [0, 1, 2, 3].map((i) => ({ name: `P${i + 1}`, kind: "human" as const })) }).state;
-  selected = null;
-  view.setState(state);
-  if (!GALLERY) view.focusOn(queries.getPlayer(state, queries.currentPlayerId(state)).hq.pos);
+function finish(events: GameEvent[]): null {
+  deadline = null;
+  hud.setTimer(null);
+  sel = null;
+  renderAll();
+  const over = events.find((e) => e.type === "GameOver");
+  overlay.showResult(state, over && over.type === "GameOver" ? over.reason : null, startSetup);
+  return null;
+}
+
+// ------------------------------------------------------------ 表示の更新
+
+function renderAll(): void {
   renderInfo();
-  hud.setSelectedMine(null);
   hud.render(state);
-  hoverEl.textContent = "";
-  hoverEl.style.display = "none";
+  refreshHighlights();
+  renderUnit();
 }
 
 function renderInfo(): void {
-  const cur = queries.getPlayer(state, queries.currentPlayerId(state));
+  const cur = queries.getPlayer(state, currentPid());
   infoEl.innerHTML = `<h1>戦艦カードバトル</h1>
     <div class="row">マップ seed <b>${seed}</b>(${state.players.length} 人)</div>
     <div class="row">手番 <b>${PLAYER_SHAPES[cur.id]} ${cur.name}</b></div>`;
 }
+
+/** 選択に応じたハイライト: 選択=黄、移動=青緑、攻撃=赤、探索=橙 */
+function refreshHighlights(): void {
+  view.clearHighlights();
+  if (!sel) return;
+  const pid = currentPid();
+  const pos = sel.kind === "ship" ? state.ships[sel.shipId]?.pos : sel.kind === "hq" ? queries.getPlayer(state, pid).hq.pos : sel.tile;
+  if (pos) view.setHighlight("select", [pos]);
+  const plan = planFor(state, pid, sel);
+  const toCoords = (keys: Iterable<string>) => [...keys].map((k) => ({ x: Number(k.split(",")[0]), y: Number(k.split(",")[1]) }));
+  view.setHighlight("move", [...plan.moves.values()].map((m) => m.pos));
+  view.setHighlight("attack", toCoords(plan.attacks.keys()));
+  view.setHighlight("explore", toCoords(plan.explores.keys()));
+}
+
+function renderUnit(): void {
+  const pid = currentPid();
+  const preview = previewAt(state, pid, sel, hoverTile);
+  let name: string | null = null;
+  if (preview && hoverTile) {
+    const t = planFor(state, pid, sel).attacks.get(key(hoverTile))?.target;
+    if (t) name = t.kind === "ship" ? (getShipClass(t.ship.classId)?.name ?? null) : `${state.players[t.owner]!.name}の母港`;
+  }
+  renderUnitPanel(unitEl, state, pid, sel, preview, name);
+}
+
+// ------------------------------------------------------------ マスの情報(ホバー)
 
 const TERRAIN_NAMES = { sea: "海", shoal: "浅瀬", island: "島", hq: "母港" } as const;
 const KIND_NAMES = { gold: "金鉱山", iron: "鉄鉱山", rich: "大鉱脈" } as const;
@@ -83,7 +159,7 @@ function describeTile(t: Coord): string {
   const lines = [`(${t.x}, ${t.y}) ${TERRAIN_NAMES[state.map.terrain[t.y * state.map.size + t.x]!]}`];
   const owner = (id: number | null) => (id === null ? "中立" : `${PLAYER_SHAPES[id]} ${state.players[id]!.name}`);
   const mine = queries.mineAt(state, t);
-  if (mine) lines.push(`${KIND_NAMES[mine.kind]} Lv${mine.level}・${owner(mine.owner)}`);
+  if (mine) lines.push(`${KIND_NAMES[mine.kind]} Lv${mine.level}・${owner(mine.owner)}${mine.capture ? `(${owner(mine.capture.by)}が占領中)` : ""}`);
   const chest = Object.values(state.chests).find((c) => c.pos.x === t.x && c.pos.y === t.y);
   if (chest) lines.push(`宝箱 T${chest.tier}${chest.opened ? "(開封済み)" : ""}`);
   const ship = queries.shipAt(state, t);
@@ -94,39 +170,61 @@ function describeTile(t: Coord): string {
 }
 
 view.onHover((t) => {
+  hoverTile = t;
   hoverEl.innerHTML = t ? describeTile(t) : "";
   hoverEl.style.display = t ? "" : "none";
+  renderUnit();
 });
 
-/** クリックで選択。艦を選ぶと、移動できるマス(青)と撃てる相手(赤)を見せる(ハイライト層の動作確認を兼ねる) */
+// ------------------------------------------------------------ クリック・キー操作
+
 view.onClick((t) => {
-  view.clearHighlights();
-  hud.setSelectedMine(null);
-  selected = t && !(selected && selected.x === t.x && selected.y === t.y) ? t : null;
-  if (!selected) return;
-  view.setHighlight("select", [selected]);
-  const mineHere = queries.mineAt(state, selected);
-  hud.setSelectedMine(mineHere?.id ?? null);
-  const ship = queries.shipAt(state, selected);
-  if (ship) {
-    view.setHighlight("move", reachableTiles(state, ship.id).map((r) => r.pos));
-    view.setHighlight(
-      "attack",
-      attackableTargets(state, shipUnit(ship)).map((x) => (x.target.kind === "ship" ? x.target.ship.pos : state.players[x.target.owner]!.hq.pos)),
-    );
+  if (state.status === "finished") return;
+  const pid = currentPid();
+  const r = resolveClick(state, pid, sel, t);
+  if (r.action) {
+    const err = dispatch(r.action);
+    if (err) hud.showMessage(err);
+    return;
   }
+  sel = r.selection;
+  const mine = sel?.kind === "tile" ? queries.mineAt(state, sel.tile) : undefined;
+  hud.setSelectedMine(mine ? mine.id : null);
+  refreshHighlights();
+  renderUnit();
 });
 
 window.addEventListener("keydown", (e) => {
-  if (e.code !== "KeyN" || e.repeat) return;
-  seed += 1;
-  history.replaceState(null, "", `?seed=${seed}`);
-  newGame();
+  if (e.repeat) return;
+  if (e.code === "Escape") {
+    sel = null;
+    hud.setSelectedMine(null);
+    refreshHighlights();
+    renderUnit();
+  } else if (e.code === "KeyN" && QUICK) {
+    seed += 1;
+    history.replaceState(null, "", `?seed=${seed}`);
+    startGame(["P1", "P2", "P3", "P4"], seed);
+  }
 });
 
-newGame();
+function startSetup(): void {
+  deadline = null;
+  hud.setTimer(null);
+  overlay.showSetup(seed, (names, s) => {
+    overlay.hide();
+    startGame(names, s);
+  });
+}
+
+if (QUICK) startGame(["P1", "P2", "P3", "P4"], seed);
+else {
+  // 背景に仮のマップを出しておき、開始画面から始める
+  startGame(["P1", "P2", "P3", "P4"], seed);
+  startSetup();
+}
 
 // URL に ?debug を付けたときだけ、検証用にビューを公開する(ブラウザでの自動検証が使う)
-if (new URLSearchParams(location.search).has("debug")) {
-  (window as unknown as { __kantai: unknown }).__kantai = { view, hud, get state() { return state; } };
+if (params.has("debug")) {
+  (window as unknown as { __kantai: unknown }).__kantai = { view, hud, get state() { return state; }, dispatch };
 }

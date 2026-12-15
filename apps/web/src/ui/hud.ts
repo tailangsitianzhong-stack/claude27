@@ -30,6 +30,8 @@ export class Hud {
   private toastTimer = 0;
   /** 選択中の自分の鉱山(強化ボタン用) */
   private selectedMineId: string | null = null;
+  private timerText = "";
+  private timerLow = false;
 
   constructor(
     private bar: HTMLElement,
@@ -49,6 +51,24 @@ export class Hud {
   setSelectedMine(id: string | null): void {
     this.selectedMineId = id;
     if (this.state) this.render(this.state);
+  }
+
+  /** 残り時間の表示(再描画なしで更新する) */
+  setTimer(sec: number | null): void {
+    if (sec === null) this.timerText = "";
+    else {
+      const t = Math.max(0, Math.ceil(sec));
+      this.timerText = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+    }
+    this.timerLow = sec !== null && sec <= 15;
+    this.paintTimer();
+  }
+  private paintTimer(): void {
+    const el = this.bar.querySelector<HTMLElement>(".timer");
+    if (!el) return;
+    el.textContent = this.timerText;
+    el.classList.toggle("low", this.timerLow);
+    el.style.display = this.timerText ? "" : "none";
   }
 
   showMessage(text: string, kind: "ok" | "error" = "error"): void {
@@ -77,10 +97,12 @@ export class Hud {
     const fleet = queries.fleetCount(state, pid);
     this.bar.innerHTML = `
       <span class="who" style="--pc:${hex(PLAYER_COLORS[pid]!)}"><span class="shape">${PLAYER_SHAPES[pid]}</span>${esc(p.name)}</span>
+      <span class="timer" title="持ち時間"></span>
       <span class="round">ラウンド <b>${state.round}</b>/${state.config.roundLimit}</span>
       ${res("gold", "金", "gold")}${res("iron", "鉄", "iron")}${res("powder", "火薬", "powder")}
       <span class="fleet" title="艦隊(建造中を含む)">艦隊 <b>${fleet}</b>/${RULES.fleetCap}</span>
       <button class="end" data-act="end">ターン終了</button>`;
+    this.paintTimer();
   }
 
   private renderShop(state: GameState, pid: PlayerId): void {

@@ -28,7 +28,9 @@ export { computeAttack, checkAttackLegal, attackableTargets, baseDamage } from "
 export type { AttackPreview } from "./combat/compute";
 export { shipUnit, hqUnit } from "./combat/units";
 export { reachableTiles, validateMovePath, tileCost, remainingMove } from "./movement";
+export type { Reachable } from "./movement";
 export { TRAIT_PARAMS } from "./data/traits";
 export type { Unit } from "./traits/types";
 export { powerTable, shipPower, expectedDamage, TRAIT_ODDS } from "./balance/power";
 export type { ShipPower } from "./balance/power";
+export { effectiveStats } from "./traits/sources";

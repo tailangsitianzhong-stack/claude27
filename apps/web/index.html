@@ -58,6 +58,31 @@
       #shop .note { color: #8aa9c4; font-size: 12px; }
       .toast { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); padding: 7px 16px; border-radius: 8px; background: #7f1d1d; border: 1px solid #f87171; opacity: 0; transition: opacity .2s; pointer-events: none; }
       .toast.ok { background: #14532d; border-color: #4ade80; } .toast.show { opacity: 1; }
+      #bar .timer { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 17px; padding: 1px 9px; border-radius: 6px; background: rgba(255,255,255,.1); }
+      #bar .timer.low { background: #b91c1c; animation: blink 1s infinite; }
+      @keyframes blink { 50% { opacity: .55; } }
+      #unit { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); min-width: 380px; background: rgba(8,24,40,.88); border: 1px solid rgba(160,200,235,.3); border-radius: 10px; padding: 8px 14px; font-size: 13px; pointer-events: none; }
+      #unit .uh { font-size: 15px; } #unit .st { margin-left: 8px; font-size: 12px; color: #8fd0a0; }
+      #unit .ub { display: flex; gap: 12px; color: #b7cfe4; margin: 3px 0; } #unit .ub b { color: #fff; }
+      #unit .t { color: #ffd166; font-size: 12px; }
+      #unit .pv { margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(160,200,235,.2); } #unit .pv b { color: #ff8a80; font-size: 15px; } #unit .pv em { color: #ff5252; font-style: normal; font-weight: 700; }
+      #unit .pv small { color: #b7cfe4; margin-left: 6px; } #unit .pv.hint { color: #8aa9c4; font-size: 12px; }
+      #log { position: fixed; top: 116px; left: 12px; width: 270px; max-height: 260px; overflow: hidden; font-size: 12px; line-height: 1.45; color: #cfe0ef; background: rgba(8,24,40,.6); border-radius: 8px; padding: 6px 10px; pointer-events: none; }
+      #log:empty { display: none; } #log div { margin: 1px 0; }
+      #overlay { position: fixed; inset: 0; display: none; place-items: center; z-index: 50; background: rgba(5,15,28,.82); }
+      #overlay.show { display: grid; } #overlay.dim { background: rgba(5,15,28,.9); }
+      #overlay .card { background: #0f2a45; border: 1px solid rgba(160,200,235,.4); border-radius: 14px; padding: 26px 34px; min-width: 360px; max-width: 520px; text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+      #overlay .card.small { min-width: 300px; }
+      #overlay h1 { margin: 0 0 4px; font-size: 26px; letter-spacing: .06em; } #overlay h2 { margin: 8px 0 2px; font-size: 22px; }
+      #overlay .sub { color: #9bb8d0; margin: 2px 0 14px; } #overlay .hint { color: #7f9db6; font-size: 12px; margin: 14px 0 0; }
+      #overlay .seg { margin: 6px 0 12px; display: flex; gap: 6px; align-items: center; justify-content: center; }
+      #overlay .prow { display: flex; gap: 10px; align-items: center; justify-content: center; margin: 7px 0; }
+      #overlay input { font: inherit; color: #fff; background: rgba(255,255,255,.08); border: 1px solid rgba(160,200,235,.35); border-radius: 6px; padding: 5px 9px; width: 150px; }
+      #overlay .chip { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: #0a2038; font-weight: 700; } #overlay .chip.s { width: 20px; height: 20px; font-size: 12px; }
+      #overlay .big-chip { display: inline-grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; color: #0a2038; font-size: 34px; font-weight: 700; }
+      #overlay button.big { margin-top: 16px; padding: 10px 26px; font-size: 16px; background: #2f7fc0; border-color: #9fd0f5; font-weight: 600; }
+      #overlay .rank { width: 100%; border-collapse: collapse; margin: 8px 0; } #overlay .rank td, #overlay .rank th { padding: 5px 8px; border-bottom: 1px solid rgba(160,200,235,.2); text-align: left; }
+      #overlay .rank tr.win td { color: #ffd166; font-weight: 700; }
     </style>
   </head>
   <body>
@@ -66,6 +91,9 @@
     <div id="bar"></div>
     <div id="shop"></div>
     <div id="toast" class="toast"></div>
+    <div id="unit" style="display:none"></div>
+    <div id="log"></div>
+    <div id="overlay"></div>
     <div id="hover" class="panel"></div>
     <div id="help" class="panel">
       <kbd>Q</kbd> <kbd>E</kbd> 90°回転<br />

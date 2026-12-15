@@ -23,7 +23,9 @@ const URL = process.env.VIEW_URL || "http://localhost:5199/?seed=3&debug";
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(URL);
   await page.waitForFunction(() => window.__kantai);
-  await page.waitForTimeout(1000);
+  // 手番の母港へ寄っているので、全体が見える初期位置に戻す
+  await page.evaluate(() => window.__kantai.view.rig.focus(20, 20, 48));
+  await page.waitForTimeout(500);
   await page.screenshot({ path: path.join(OUT, "view-default.png") });
 
   let failed = false;
@@ -64,6 +66,7 @@ const URL = process.env.VIEW_URL || "http://localhost:5199/?seed=3&debug";
   const t = await page.evaluate(() => {
     const { view, state } = window.__kantai;
     const m = Object.values(state.mines)[0];
+    view.rig.focus(m.pos.x + 0.5, m.pos.y + 0.5, 20);
     return { pos: m.pos, screen: view.tileToScreen(m.pos) };
   });
   await page.mouse.move(t.screen.x, t.screen.y);

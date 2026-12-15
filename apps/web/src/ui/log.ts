@@ -1,0 +1,65 @@
+import { type GameEvent, type GameState, getShipClass } from "@kantai/core";
+import { PLAYER_SHAPES } from "../view3d/palette";
+
+/**
+ * イベント → ログの 1 行(日本語)。ログに出さないものは null。
+ * before = 行動前の state(撃沈された艦の名前を引くため)、after = 行動後。
+ */
+export function describeEvent(e: GameEvent, before: GameState, after: GameState): string | null {
+  const who = (id: number) => {
+    const p = after.players[id] ?? before.players[id];
+    return `${PLAYER_SHAPES[id]}${p?.name ?? id}`;
+  };
+  const ship = (id: string) => {
+    const s = after.ships[id] ?? before.ships[id];
+    return s ? `${who(s.owner)}の${getShipClass(s.classId)?.name ?? s.classId}` : "艦";
+  };
+  const target = (t: string | { hq: number }) => (typeof t === "string" ? ship(t) : `${who(t.hq)}の母港`);
+  const source = (t: string | { hq: number }) => (typeof t === "string" ? ship(t) : `${who(t.hq)}の母港`);
+  switch (e.type) {
+    case "TurnStarted": return `── ${who(e.player)} の手番(ラウンド ${e.round})──`;
+    case "ShipMoved": return `${ship(e.shipId)}が移動`;
+    case "DamageDealt":
+      return `${target(e.to)}に ${e.amount} ダメージ${e.kind === "splash" ? "(副次被害)" : ""}(残 ${e.hpAfter})`;
+    case "ShipSurvived": return `${ship(e.shipId)}は不沈艦の力で HP 1 で残った!`;
+    case "ShipSunk": return `${ship(e.shipId)}が撃沈!`;
+    case "CaptureStarted": return `${who(e.player)}が鉱山の占領を開始`;
+    case "MineCaptured": return `${who(e.player)}が鉱山を占領`;
+    case "ChestOpened": {
+      const r = { resources: "資源", card: "カード", blueprint: "設計図" }[e.result];
+      return `${who(e.player)}が宝箱(T${e.tier})を開けた → ${r}`;
+    }
+    case "BlueprintAcquired": return `★ ${who(e.player)}が設計図「${getShipClass(e.classId)?.name}」を入手!`;
+    case "ShipLaunched": return `${who(e.player)}の${getShipClass(e.classId)?.name}が就役`;
+    case "PlayerEliminated": return `☠ ${who(e.player)}が脱落${e.by !== null ? `(${who(e.by)}が撃破)` : ""}`;
+    case "GameOver": return e.winner === null ? "ゲーム終了(勝者なし)" : `ゲーム終了: ${who(e.winner)}の勝ち`;
+    case "ShotFired": return `${source(e.from)}が砲撃 → ${target(e.to)}`;
+    default: return null;
+  }
+}
+
+export class Log {
+  private lines: string[] = [];
+  constructor(private el: HTMLElement) {}
+  add(line: string): void {
+    this.lines.push(line);
+    if (this.lines.length > 60) this.lines.shift();
+    this.render();
+  }
+  addEvents(events: GameEvent[], before: GameState, after: GameState): void {
+    for (const e of events) {
+      const t = describeEvent(e, before, after);
+      if (t) this.lines.push(t);
+    }
+    if (this.lines.length > 60) this.lines.splice(0, this.lines.length - 60);
+    this.render();
+  }
+  clear(): void {
+    this.lines = [];
+    this.render();
+  }
+  private render(): void {
+    this.el.innerHTML = this.lines.slice(-14).map((l) => `<div>${l.replace(/[<>&]/g, "")}</div>`).join("");
+    this.el.scrollTop = this.el.scrollHeight;
+  }
+}
