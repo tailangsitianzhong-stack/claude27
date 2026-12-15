@@ -97,6 +97,11 @@ export class CameraRig {
     this.apply();
   }
 
+  /** 注視点だけをなめらかに移す(手番の母港へ寄る用) */
+  panTo(x: number, z: number): void {
+    this.targetGoal = clampTarget({ x, z }, this.size);
+  }
+
   /** 注視点と距離を指定して即座に移す(ギャラリーの接写・スクリーンショット用) */
   focus(x: number, z: number, distance: number, azimuthDeg = 0): void {
     this.targetGoal = { x, z };

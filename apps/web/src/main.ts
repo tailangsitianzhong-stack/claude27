@@ -1,6 +1,8 @@
 import {
+  type Action,
   type Coord,
   type GameState,
+  applyAction,
   attackableTargets,
   createGame,
   getShipClass,
@@ -8,6 +10,7 @@ import {
   reachableTiles,
   shipUnit,
 } from "@kantai/core";
+import { Hud } from "./ui/hud";
 import { GameView } from "./view3d/GameView";
 import { buildGalleryState } from "./gallery";
 import { PLAYER_SHAPES } from "./view3d/palette";
@@ -26,6 +29,31 @@ let seed = seedFromUrl();
 let state: GameState;
 let selected: Coord | null = null;
 const view = new GameView(stage);
+const hud = new Hud(
+  document.getElementById("bar")!,
+  document.getElementById("shop")!,
+  document.getElementById("toast")!,
+  (a) => dispatch(a),
+);
+
+/** HUD からの操作を core に渡す。失敗したら理由の文字列を返す */
+function dispatch(action: Action): string | null {
+  const r = applyAction(state, action);
+  if (!r.ok) return r.error.message;
+  state = r.state;
+  if (action.type === "EndTurn" || action.type === "UpgradeMine") view.updateEntities(state);
+  if (action.type === "EndTurn") {
+    selected = null;
+    view.clearHighlights();
+    hud.setSelectedMine(null);
+    const cur = queries.getPlayer(state, queries.currentPlayerId(state));
+    hud.showMessage(`${PLAYER_SHAPES[cur.id]} ${cur.name} の手番`, "ok");
+    view.focusOn(cur.hq.pos);
+  }
+  renderInfo();
+  hud.render(state);
+  return null;
+}
 
 function newGame(): void {
   state = GALLERY
@@ -33,7 +61,10 @@ function newGame(): void {
     : createGame({ seed, players: [0, 1, 2, 3].map((i) => ({ name: `P${i + 1}`, kind: "human" as const })) }).state;
   selected = null;
   view.setState(state);
+  if (!GALLERY) view.focusOn(queries.getPlayer(state, queries.currentPlayerId(state)).hq.pos);
   renderInfo();
+  hud.setSelectedMine(null);
+  hud.render(state);
   hoverEl.textContent = "";
   hoverEl.style.display = "none";
 }
@@ -42,7 +73,6 @@ function renderInfo(): void {
   const cur = queries.getPlayer(state, queries.currentPlayerId(state));
   infoEl.innerHTML = `<h1>戦艦カードバトル</h1>
     <div class="row">マップ seed <b>${seed}</b>(${state.players.length} 人)</div>
-    <div class="row">ラウンド <b>${state.round}</b> / ${state.config.roundLimit}</div>
     <div class="row">手番 <b>${PLAYER_SHAPES[cur.id]} ${cur.name}</b></div>`;
 }
 
@@ -71,9 +101,12 @@ view.onHover((t) => {
 /** クリックで選択。艦を選ぶと、移動できるマス(青)と撃てる相手(赤)を見せる(ハイライト層の動作確認を兼ねる) */
 view.onClick((t) => {
   view.clearHighlights();
+  hud.setSelectedMine(null);
   selected = t && !(selected && selected.x === t.x && selected.y === t.y) ? t : null;
   if (!selected) return;
   view.setHighlight("select", [selected]);
+  const mineHere = queries.mineAt(state, selected);
+  hud.setSelectedMine(mineHere?.id ?? null);
   const ship = queries.shipAt(state, selected);
   if (ship) {
     view.setHighlight("move", reachableTiles(state, ship.id).map((r) => r.pos));
@@ -95,5 +128,5 @@ newGame();
 
 // URL に ?debug を付けたときだけ、検証用にビューを公開する(ブラウザでの自動検証が使う)
 if (new URLSearchParams(location.search).has("debug")) {
-  (window as unknown as { __kantai: unknown }).__kantai = { view, get state() { return state; } };
+  (window as unknown as { __kantai: unknown }).__kantai = { view, hud, get state() { return state; } };
 }

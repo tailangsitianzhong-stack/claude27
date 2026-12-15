@@ -14,6 +14,8 @@ export type { ApplyResult } from "./engine";
 export type { ErrorCode } from "./context";
 export { incomeOf, isUnderdog } from "./turn";
 export { buildCost, marketPrice } from "./handlers/economy";
+export { listBuildOptions, marketLimits } from "./shop";
+export type { BuildOption } from "./shop";
 export * as queries from "./queries";
 export { viewFor, HIDDEN } from "./view";
 export { replay, Recorder, ReplayError } from "./replay";

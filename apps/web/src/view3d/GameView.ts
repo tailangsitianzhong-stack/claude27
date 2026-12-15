@@ -81,6 +81,17 @@ export class GameView {
     this.setHover(null);
   }
 
+  /** 地形はそのままで、艦・鉱山・宝箱だけ作り直す(毎ターンの更新用。タイル全体を作り直すより軽い) */
+  updateEntities(state: GameState): void {
+    if (!this.tiles) return this.setState(state);
+    if (this.entities) {
+      this.scene.remove(this.entities.group);
+      disposeGroup(this.entities.group);
+    }
+    this.entities = buildEntities(state, this.tops);
+    this.scene.add(this.entities.group);
+  }
+
   /** ハイライト層のマスを置き換える。空配列で消す */
   setHighlight(layer: HighlightLayerName, tiles: readonly Coord[]): void {
     this.highlights?.set(layer, tiles);
@@ -95,6 +106,12 @@ export class GameView {
   }
   onClick(cb: TileCallback): void {
     this.clickCb = cb;
+  }
+
+  /** カメラの注視点をそのマスへなめらかに寄せる */
+  focusOn(t: Coord): void {
+    const w = tileToWorld(t);
+    this.rig.panTo(w.x, w.z);
   }
 
   rotate(dir: 1 | -1): void {
