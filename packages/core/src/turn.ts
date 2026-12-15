@@ -4,6 +4,7 @@
  */
 import { type Ctx, newId } from "./context";
 import { RULES } from "./data/rules";
+import { EXPLORED_FLAG } from "./handlers/explore";
 import { getShipClass } from "./data/ships";
 import { sameCoord } from "./geometry";
 import {
@@ -73,6 +74,7 @@ export function startTurn(state: GameState, ctx: Ctx): void {
   for (const s of shipsOf(state, pid)) {
     s.moveUsed = 0;
     s.acted = false;
+    delete s.traitState[EXPLORED_FLAG];
   }
   player.hq.firedThisTurn = false;
 }

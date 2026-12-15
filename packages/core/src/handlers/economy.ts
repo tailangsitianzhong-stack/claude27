@@ -23,7 +23,7 @@ function pay(state: GameState, pid: PlayerId, cost: Partial<Resources>, ctx: Ctx
   });
 }
 
-function gain(state: GameState, pid: PlayerId, amount: Partial<Resources>, ctx: Ctx, reason: string): void {
+export function gain(state: GameState, pid: PlayerId, amount: Partial<Resources>, ctx: Ctx, reason: string): void {
   const r = getPlayer(state, pid).resources;
   for (const k of ["gold", "iron", "powder"] as const) r[k] += amount[k] ?? 0;
   ctx.emit({ type: "ResourcesChanged", player: pid, delta: amount, reason });

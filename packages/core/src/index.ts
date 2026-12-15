@@ -18,3 +18,7 @@ export * as queries from "./queries";
 export { viewFor, HIDDEN } from "./view";
 export { replay, Recorder, ReplayError } from "./replay";
 export type { GameRecord } from "./replay";
+export { rollChest, chestProbabilities } from "./chest";
+export type { ChestOutcome, ChestTier } from "./chest";
+export { CHEST_DROP, PITY } from "./data/chests";
+export { TACTICAL_CARDS } from "./data/cards";

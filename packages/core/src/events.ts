@@ -31,7 +31,7 @@ export type GameEvent =
   | { type: "ShipSunk"; shipId: ShipId; by: PlayerId | null }
   | { type: "CaptureStarted"; mineId: MineId; player: PlayerId; shipId: ShipId }
   | { type: "MineCaptured"; mineId: MineId; player: PlayerId; previousOwner: PlayerId | null }
-  | { type: "ChestOpened"; chestId: ChestId; player: PlayerId }
+  | { type: "ChestOpened"; chestId: ChestId; player: PlayerId; tier: 1 | 2 | 3; result: "resources" | "card" | "blueprint" }
   | { type: "BlueprintAcquired"; player: PlayerId; classId: ShipClassId }
   | { type: "CardDrawn"; player: PlayerId }
   | { type: "PlayerEliminated"; player: PlayerId; by: PlayerId | null }

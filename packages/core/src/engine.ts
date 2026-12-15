@@ -9,6 +9,7 @@ import {
   handleSell,
   handleUpgradeMine,
 } from "./handlers/economy";
+import { handleExplore } from "./handlers/explore";
 import { currentPlayerId } from "./queries";
 import { endTurn } from "./turn";
 import type { GameState } from "./types";
@@ -35,7 +36,7 @@ const notYet =
 const HANDLERS: { [T in ActionType]: Handler<T> } = {
   MoveShip: notYet("M1-4"),
   Attack: notYet("M1-4"),
-  Explore: notYet("M1-2b"),
+  Explore: handleExplore,
   HQFire: notYet("M1-4"),
   Buy: handleBuy,
   Sell: handleSell,
