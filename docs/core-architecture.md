@@ -53,17 +53,21 @@ replay(record) ─→ 記録から state を再現
 
 `viewFor` が伏せるもの: 乱数状態と seed(宝箱やドローを先読みできるため)、他人の手札と山札の中身、他人の機雷。オンライン化(M5)ではサーバーが本物の state を持ち、クライアントには `viewFor` の結果だけを送る。
 
-## M1-4 への引き継ぎ
+## 戦闘・移動・特性(M1-4 で実装済み)
 
-- `Ship.acted` が立った艦は移動できない(アイオワを除く)。哨戒艇(身軽)は探索しても `acted` が立たず、代わりに `traitState.explored = 1` が立つ。`MoveShip` はどちらかが立っていれば拒否すること。`explored` は手番開始で消える(`turn.ts`)。
-- 探索の結果の抽選は `chest.ts`(state を書き換えない純粋関数)。確率・量は `data/chests.ts` だけで調整できる。
-- カードの ID と名前は `data/cards.ts` に仮置きしてある。効果は M3-1 で足す。
+設計と差分は [m1-4-traits-design.md](m1-4-traits-design.md)。
+
+- ダメージ計算は `combat/compute.ts` の `computeAttack` に一本化。実際の攻撃・UI の予告・AI の評価はすべてこれを通す。
+- 特性は `traits/registry.ts` の `ModifierSource`(フックの登録表)。数値は `data/traits.ts`。M3・M4 では `traits/sources.ts` の `sourcesFor` に発生源を足す。
+- 移動は `movement.ts`(`reachableTiles` の経路はそのまま `MoveShip` に使える)。
+- 艦の `acted` が立つと移動できない(アイオワを除く)。探索した哨戒艇は `traitState.explored` で移動不可、攻撃は可。
+- 脱落・略奪・勝利は `combat/apply.ts`。
+- カードの ID と名前は `data/cards.ts` に仮置き。効果は M3-1 で足す。
 
 ## 未実装(担当マイルストーン)
 
 | 内容 | 担当 |
 |---|---|
-| 移動・攻撃・母港砲撃・撃沈・脱落・殲滅勝利・特性効果 | M1-4 |
 | カード(山札構築・使用・フィールド) | M3 |
 | 指揮官 | M4 |
-| `getLegalActions`(AI 用の合法手列挙) | M2-1 |
+| `getLegalActions`(AI 用の合法手列挙。`reachableTiles` と `attackableTargets` が部品) | M2-1 |

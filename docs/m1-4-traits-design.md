@@ -1,5 +1,7 @@
 # M1-4 設計: 戦闘・移動と特性の組み込み
 
+> **状態: 実装済み**(M1-4)。実装時に設計から変えた点は末尾の「付録: 実装との差分」を参照。
+
 - 対象: M1-4(移動・攻撃・母港砲撃・撃沈・脱落)の実装者
 - 前提: [design.md](design.md) §6〜§7、[core-architecture.md](core-architecture.md)
 - この文書は**設計だけ**。コードは M1-4 で書く。
@@ -194,7 +196,7 @@ interface AttackPreview {
 | 全天候艦 (all_weather) | moveCost | 浅瀬のコストを 1 にする。天候の免除は M3 の fieldSources 側で判定する | – |
 | 不沈艦 (unsinkable) | preventSinking | 未使用なら true を返して使用済みにする | `traitState.unsinkableUsed` |
 | 降伏調印 (surrender_signing) | attackerMods / eliminationLootRate | 目標が母港なら ATK+3。この艦のとどめで母港を破壊したら、略奪率を 1.0 にする | – |
-| 46cm 主砲 (main_gun_46cm) | afterAttack | 目標の位置に 4 方向で隣接する**攻撃側以外の艦**それぞれに、`kind="splash"`、ATK = floor(ATK' × 0.5) で追加攻撃する。目標が母港でも、隣接する艦には当たる | – |
+| 46cm 主砲 (main_gun_46cm) | splashFactor(宣言)| 目標の位置に 4 方向で隣接する**攻撃側以外のプレイヤーの艦(敵艦)**それぞれに、`kind="splash"`、ATK = floor(ATK' × 0.5) で追加攻撃する。目標が母港でも、隣接する艦には当たる | – |
 | 高速戦艦 (fast_battleship) | canMoveAfterAction | 攻撃後も残りの移動力で移動できる | – |
 
 ### 5.1 副次被害(splash)の扱い
@@ -310,3 +312,31 @@ packages/core/src/
 ```
 
 `events.ts` への追加: `ShipSurvived`、`DamageDealt` への `kind` と `breakdown`。
+
+
+---
+
+## 付録: 実装との差分
+
+実装(M1-4)で、設計から次の点を変えた。理由とともに記す。
+
+| 項目 | 設計 | 実装 | 理由 |
+|---|---|---|---|
+| 副次被害の対象 | 「攻撃側以外の艦」 | **敵艦のみ**(攻撃側プレイヤーの艦は当たらない) | design.md の元の仕様「敵艦にも」に合わせた。味方への誤射は入れない |
+| 副次被害を起こす宣言 | `afterAttack` フック | `ModifierSource.splashFactor`(宣言的な数値) | ダメージ予告(`computeAttack`)でも副次被害の量を出す必要があり、フックだと state を書き換えずに予告できないため |
+| 不沈艦のフック | `preventSinking(state, ship): boolean` | `preventSinking: { available(state, ship), consume(ship) }` | 予告で「沈むか」を判定するのに、状態を書き換えない `available` が必要なため |
+| `afterAttack` の引数 | `(ctx, result, effects)` | `(state, ship)` | 使うのは金剛の戦歴 +1 だけで、これで足りるため。副次被害では呼ばない |
+| 脱落の判定 | `applyDamage` の中で即時 | `resolveEliminations` で攻撃の最後にまとめて | 副次被害など、同じ攻撃の残りを解決してから判定するため。イベントの順序が「ダメージ → 副次被害 → 脱落 → 勝敗」になる |
+| `computeAttack` の合法性 | 不正なら予告を返さない | **ダメージは常に計算**し、撃てるかは `legal` / `illegal` で別に返す | §6.4 の発数表の再現や、AI の評価に、射程外でも素のダメージが欲しいため |
+| 倍率の丸め | 切り捨て、最低 1 | 切り捨て、最低 1(浮動小数点の誤差を 1e-9 で吸収) | 13×1.3 のような計算で 16.999… にならないように |
+| `ShipMoved` | `{ shipId, path }` | `{ shipId, from, path }` | 3D の移動アニメーションが始点を必要とするため |
+| `DamageDealt` | `{ to, amount, hpAfter }` | `kind`(main / splash)と `breakdown`(補正の内訳)を追加 | UI のダメージ内訳表示のため |
+
+### 追加で決めたこと
+
+- 脱落者の資源は、略奪されなかった分も含めて 0 にする(とどめがいないときは、設計図だけプールに戻る)。
+- 脱落者の艦は `ShipSunk { by: null }` で沈み、撃沈数には数えない。
+- ダメージ予告の `lethal` は、不沈艦が使える間は false(撃沈ではなく HP 1 で残るため)。
+- 副次被害で沈めた艦は、大和側の撃沈数(`sunkValue`)に数える。
+- `attacksThisTurn` は攻撃の**解決後**に増やす(精密射撃の判定が「1 回目」を見られるように)。
+- 戦歴(金剛)は通常の攻撃でだけ増える。母港への攻撃でも増える。

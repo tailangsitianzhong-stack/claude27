@@ -8,6 +8,18 @@ import type {
   ShipId,
 } from "./types";
 
+/** 補正 1 件。source は UI に出す名前(「T字戦法」など) */
+export interface ModifierInfo {
+  source: string;
+  value: number;
+}
+export interface DamageBreakdown {
+  atk: ModifierInfo[];
+  arm: ModifierInfo[];
+  ignoreArmor: ModifierInfo[];
+  factor: ModifierInfo[];
+}
+
 /**
  * アクション適用の結果として発生した出来事。
  * UI(3D 演出・ログ)はこの列を順番に再生してから state と同期する。
@@ -25,9 +37,18 @@ export type GameEvent =
   | { type: "ShipRepaired"; shipId: ShipId; amount: number; ironSpent: number }
   | { type: "MineUpgraded"; mineId: MineId; level: number }
   | { type: "DockExpanded"; player: PlayerId; slots: number }
-  | { type: "ShipMoved"; shipId: ShipId; path: Coord[] }
+  | { type: "ShipMoved"; shipId: ShipId; from: Coord; path: Coord[] }
   | { type: "ShotFired"; from: ShipId | { hq: PlayerId }; to: ShipId | { hq: PlayerId } }
-  | { type: "DamageDealt"; to: ShipId | { hq: PlayerId }; amount: number; hpAfter: number }
+  | {
+      type: "DamageDealt";
+      to: ShipId | { hq: PlayerId };
+      amount: number;
+      hpAfter: number;
+      kind: "main" | "splash";
+      /** UI の内訳表示用。どの補正がいくつ効いたか */
+      breakdown?: DamageBreakdown;
+    }
+  | { type: "ShipSurvived"; shipId: ShipId }
   | { type: "ShipSunk"; shipId: ShipId; by: PlayerId | null }
   | { type: "CaptureStarted"; mineId: MineId; player: PlayerId; shipId: ShipId }
   | { type: "MineCaptured"; mineId: MineId; player: PlayerId; previousOwner: PlayerId | null }

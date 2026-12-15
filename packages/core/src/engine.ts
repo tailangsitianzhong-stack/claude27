@@ -9,7 +9,9 @@ import {
   handleSell,
   handleUpgradeMine,
 } from "./handlers/economy";
+import { handleAttack, handleHQFire } from "./handlers/attack";
 import { handleExplore } from "./handlers/explore";
+import { handleMove } from "./handlers/move";
 import { currentPlayerId } from "./queries";
 import { endTurn } from "./turn";
 import type { GameState } from "./types";
@@ -34,10 +36,10 @@ const notYet =
  * - 起きたことは ctx.emit() で通知する。
  */
 const HANDLERS: { [T in ActionType]: Handler<T> } = {
-  MoveShip: notYet("M1-4"),
-  Attack: notYet("M1-4"),
+  MoveShip: handleMove,
+  Attack: handleAttack,
   Explore: handleExplore,
-  HQFire: notYet("M1-4"),
+  HQFire: handleHQFire,
   Buy: handleBuy,
   Sell: handleSell,
   Build: handleBuild,

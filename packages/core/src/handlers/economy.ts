@@ -3,6 +3,7 @@ import { type Ctx, ensure } from "../context";
 import { RULES } from "../data/rules";
 import { type ShipClassDef, getShipClass, isNamedShip } from "../data/ships";
 import { fleetCount, getPlayer, shipsOf } from "../queries";
+import { ownerSources } from "../traits/sources";
 import type { GameState, PlayerId, Resources } from "../types";
 
 function isPositiveInt(n: unknown): n is number {
@@ -34,12 +35,9 @@ export function marketPrice(_state: GameState, item: "iron" | "powder"): number 
   return item === "iron" ? RULES.market.ironPrice : RULES.market.powderPrice;
 }
 
-/** 建造費(ドレッドノート「弩級の祖」の割引を含む) */
+/** 建造費。ドレッドノート「弩級の祖」などの割引は、就役中の艦の特性(buildCostRate)から集める */
 export function buildCost(state: GameState, pid: PlayerId, def: ShipClassDef): { iron: number; gold: number } {
-  const discounted =
-    !isNamedShip(def) &&
-    shipsOf(state, pid).some((s) => getShipClass(s.classId)?.traits.includes("dreadnought_origin"));
-  const rate = discounted ? 0.8 : 1;
+  const rate = ownerSources(state, pid).reduce((r, s) => r * (s.buildCostRate?.(state, pid, def) ?? 1), 1);
   return { iron: Math.floor(def.cost.iron * rate), gold: Math.floor(def.cost.gold * rate) };
 }
 
