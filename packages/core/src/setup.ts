@@ -4,7 +4,7 @@ import { RULES } from "./data/rules";
 import { NAMED_SHIP_IDS } from "./data/ships";
 import type { GameEvent } from "./events";
 import { MAP_SIZE, SEAT_QUADRANTS } from "./geometry";
-import { placeholderMap } from "./map/placeholder";
+import { generateMap } from "./map/generate";
 import type { MapGenerator } from "./map/types";
 import { seedRng, shuffle } from "./rng";
 import { getPlayer } from "./queries";
@@ -13,7 +13,7 @@ import type { GameConfig, GameState, PlayerState } from "./types";
 import { RULES_VERSION } from "./version";
 
 /** 現行ルールのマップ生成器。差し替えたら RULES_VERSION を上げる */
-const MAP_GENERATOR: MapGenerator = placeholderMap;
+const MAP_GENERATOR: MapGenerator = generateMap;
 
 export class ConfigError extends Error {}
 

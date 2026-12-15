@@ -106,8 +106,8 @@ describe("createGame", () => {
       expect(owned.map((m) => m.kind).sort()).toEqual(["gold", "iron"]);
       expect(s.map.terrain[idx(s.map, p.hq.pos)]).toBe("hq");
     }
-    // 使わない象限の初期鉱山は中立
-    expect(Object.values(s.mines).filter((m) => m.owner === null)).toHaveLength((4 - n) * 2);
+    // 中立鉱山 = 全 28 − 各プレイヤーの初期 2(使わない象限の初期鉱山も中立になる)
+    expect(Object.values(s.mines).filter((m) => m.owner === null)).toHaveLength(28 - 2 * n);
     // 手番順 k 番目には金ボーナス(1 番手は開始フェーズの収入も入っている)
     s.turnOrder.forEach((pid, k) => {
       const expectedGold = RULES.startResources.gold + RULES.turnOrderGoldBonus[k]! + (k === 0 ? 5 + 10 : 0);
