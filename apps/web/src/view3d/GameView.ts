@@ -1,0 +1,252 @@
+import * as THREE from "three";
+import type { Coord, GameState } from "@kantai/core";
+import { CameraRig } from "./cameraRig";
+import { tileToWorld, indexToTile } from "./coords";
+import { Highlights } from "./highlights";
+import { buildMarkers, disposeGroup } from "./markers";
+import type { HighlightLayerName } from "./palette";
+import { buildTiles } from "./terrain";
+
+type TileCallback = (tile: Coord | null) => void;
+/** ドラッグ(カメラ移動)とクリックを区別するしきい値(ピクセル) */
+const CLICK_SLOP = 5;
+
+/**
+ * 3D の盤面表示。ルール(core)の GameState を受け取って描き、マスのホバー・クリックを通知する。
+ * ゲームの状態は持たない(表示専用)。
+ */
+export class GameView {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly rig: CameraRig;
+
+  private raycaster = new THREE.Raycaster();
+  private pointer = new THREE.Vector2();
+  private size = 20;
+  private tiles: THREE.InstancedMesh | null = null;
+  private tops: Float32Array = new Float32Array(0);
+  private markers: THREE.Group | null = null;
+  private highlights: Highlights | null = null;
+  private hoverCb: TileCallback = () => {};
+  private clickCb: TileCallback = () => {};
+  private hovered: Coord | null = null;
+  private clock = new THREE.Clock();
+  private disposed = false;
+  private cleanups: (() => void)[] = [];
+  private dragging: { x: number; y: number; moved: boolean; button: number } | null = null;
+
+  constructor(private container: HTMLElement) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(this.renderer.domElement);
+
+    this.scene.background = new THREE.Color(0x0a2038);
+    this.scene.fog = new THREE.Fog(0x0a2038, 45, 95);
+    this.addLights();
+    this.addOcean();
+
+    const { clientWidth: w, clientHeight: h } = container;
+    this.rig = new CameraRig(this.size, w / Math.max(1, h));
+    this.resize();
+    this.bindInput();
+    this.renderer.setAnimationLoop(() => this.frame());
+  }
+
+  // ------------------------------------------------------------ 公開 API
+
+  /** 盤面を作り直して描く */
+  setState(state: GameState): void {
+    this.size = state.map.size;
+    for (const obj of [this.tiles, this.markers, this.highlights?.group]) {
+      if (obj) {
+        this.scene.remove(obj);
+        disposeGroup(obj);
+      }
+    }
+    this.highlights?.dispose();
+    const { mesh, tops } = buildTiles(state.map);
+    this.tiles = mesh;
+    this.tops = tops;
+    this.scene.add(mesh);
+    this.markers = buildMarkers(state, tops);
+    this.scene.add(this.markers);
+    this.highlights = new Highlights(this.size, tops);
+    this.scene.add(this.highlights.group);
+    this.setHover(null);
+  }
+
+  /** ハイライト層のマスを置き換える。空配列で消す */
+  setHighlight(layer: HighlightLayerName, tiles: readonly Coord[]): void {
+    this.highlights?.set(layer, tiles);
+  }
+  clearHighlights(): void {
+    this.highlights?.clearAll();
+    this.setHover(this.hovered);
+  }
+
+  onHover(cb: TileCallback): void {
+    this.hoverCb = cb;
+  }
+  onClick(cb: TileCallback): void {
+    this.clickCb = cb;
+  }
+
+  rotate(dir: 1 | -1): void {
+    this.rig.rotate(dir);
+  }
+
+  /** マスの上面の中心が、コンテナ内で何ピクセルの位置か(ラベルや UI の配置用)。画面外なら null */
+  tileToScreen(t: Coord): { x: number; y: number } | null {
+    const w = tileToWorld(t);
+    const top = this.tops[t.y * this.size + t.x] ?? 0;
+    const v = new THREE.Vector3(w.x, top, w.z).project(this.rig.camera);
+    if (v.z > 1) return null;
+    return { x: ((v.x + 1) / 2) * this.container.clientWidth, y: ((1 - v.y) / 2) * this.container.clientHeight };
+  }
+
+  /**
+   * 画面の座標にあるマス(なければ null)。クリック・ホバーと同じ判定。
+   * 光線が箱の上面を作る三角形の境界(辺)をちょうど通ると外れることがあるので、
+   * 外れたときは半ピクセルずらして調べ直す。
+   */
+  pick(clientX: number, clientY: number): Coord | null {
+    if (!this.tiles) return null;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    for (const [dx, dy] of [[0, 0], [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]] as const) {
+      this.pointer.set(
+        ((clientX + dx - rect.left) / rect.width) * 2 - 1,
+        -((clientY + dy - rect.top) / rect.height) * 2 + 1,
+      );
+      this.raycaster.setFromCamera(this.pointer, this.rig.camera);
+      const hit = this.raycaster.intersectObject(this.tiles, false)[0];
+      if (hit && hit.instanceId !== undefined) return indexToTile(hit.instanceId, this.size);
+    }
+    return null;
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.renderer.setAnimationLoop(null);
+    this.cleanups.forEach((f) => f());
+    for (const obj of [this.tiles, this.markers, this.highlights?.group]) if (obj) disposeGroup(obj);
+    this.highlights?.dispose();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+
+  // ------------------------------------------------------------ 内部
+
+  private addLights(): void {
+    this.scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x1b3a52, 0.85));
+    const sun = new THREE.DirectionalLight(0xfff3dc, 1.9);
+    sun.position.set(-8, 22, 6);
+    sun.target.position.set(10, 0, 10);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    const s = sun.shadow.camera;
+    s.left = -18; s.right = 18; s.top = 18; s.bottom = -18; s.near = 1; s.far = 60;
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.02;
+    this.scene.add(sun, sun.target);
+  }
+
+  /** 盤面の外まで広がる深い海(縁が宙に浮いて見えないように) */
+  private addOcean(): void {
+    const ocean = new THREE.Mesh(
+      new THREE.PlaneGeometry(400, 400),
+      new THREE.MeshStandardMaterial({ color: 0x0c3556, roughness: 1 }),
+    );
+    ocean.rotation.x = -Math.PI / 2;
+    ocean.position.set(10, -0.46, 10);
+    ocean.receiveShadow = true;
+    ocean.raycast = () => {};
+    this.scene.add(ocean);
+  }
+
+  private setHover(tile: Coord | null): void {
+    this.hovered = tile;
+    this.highlights?.set("hover", tile ? [tile] : []);
+  }
+
+  private resize(): void {
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    this.renderer.setSize(w, h);
+    this.rig.setAspect(w / h);
+  }
+
+  private frame(): void {
+    if (this.disposed) return;
+    this.rig.update(Math.min(this.clock.getDelta(), 0.1));
+    this.renderer.render(this.scene, this.rig.camera);
+  }
+
+  private bindInput(): void {
+    const el = this.renderer.domElement;
+
+    const ro = new ResizeObserver(() => this.resize());
+    ro.observe(this.container);
+    this.cleanups.push(() => ro.disconnect());
+
+    const add = (target: EventTarget, type: string, fn: (e: any) => void, opts?: AddEventListenerOptions) => {
+      target.addEventListener(type, fn, opts);
+      this.cleanups.push(() => target.removeEventListener(type, fn));
+    };
+
+    add(el, "contextmenu", (e: Event) => e.preventDefault());
+    add(el, "pointerdown", (e: PointerEvent) => {
+      this.dragging = { x: e.clientX, y: e.clientY, moved: false, button: e.button };
+      el.setPointerCapture(e.pointerId);
+    });
+    add(el, "pointermove", (e: PointerEvent) => {
+      const d = this.dragging;
+      if (d) {
+        const dx = e.clientX - d.x, dy = e.clientY - d.y;
+        if (!d.moved && Math.hypot(dx, dy) > CLICK_SLOP) d.moved = true;
+        // 右・中ボタンのドラッグでカメラを動かす(左ボタンはクリック選択用)
+        if (d.moved && d.button !== 0) {
+          this.rig.panByPixels(dx, dy, this.container.clientHeight);
+          d.x = e.clientX;
+          d.y = e.clientY;
+        }
+        return;
+      }
+      const tile = this.pick(e.clientX, e.clientY);
+      if (tile?.x !== this.hovered?.x || tile?.y !== this.hovered?.y) {
+        this.setHover(tile);
+        this.hoverCb(tile);
+      }
+    });
+    add(el, "pointerup", (e: PointerEvent) => {
+      const d = this.dragging;
+      this.dragging = null;
+      if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
+      if (d && !d.moved && d.button === 0) this.clickCb(this.pick(e.clientX, e.clientY));
+    });
+    add(el, "pointerleave", () => {
+      if (!this.dragging) {
+        this.setHover(null);
+        this.hoverCb(null);
+      }
+    });
+    add(
+      el,
+      "wheel",
+      (e: WheelEvent) => {
+        e.preventDefault();
+        this.rig.zoom(Math.exp(e.deltaY * 0.001));
+      },
+      { passive: false },
+    );
+    add(window, "keydown", (e: KeyboardEvent) => {
+      if (e.repeat || (e.target as HTMLElement | null)?.tagName === "INPUT") return;
+      if (e.code === "KeyQ") this.rotate(-1);
+      else if (e.code === "KeyE") this.rotate(1);
+      else this.rig.keyDown(e.code);
+    });
+    add(window, "keyup", (e: KeyboardEvent) => this.rig.keyUp(e.code));
+    add(window, "blur", () => ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].forEach((k) => this.rig.keyUp(k)));
+  }
+}

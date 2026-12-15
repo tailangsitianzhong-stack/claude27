@@ -1,0 +1,22 @@
+/** 色の定義(プレイヤー色は旗の形でも区別する: design.md §12.6) */
+export const PLAYER_COLORS = [0x3b82f6, 0xef4444, 0xeab308, 0xf1f5f9] as const;
+export const PLAYER_SHAPES = ["○", "△", "□", "◇"] as const;
+
+export const TERRAIN_COLORS = {
+  sea: 0x1f6fa8,
+  shoal: 0x59b3c9,
+  island: 0x8c7b52,
+  hq: 0x3f4a5a,
+} as const;
+
+export const MINE_COLORS = { gold: 0xf5c518, iron: 0x9aa4b2, rich: 0xc77dff } as const;
+export const CHEST_COLORS = { 1: 0xb08968, 2: 0x4cc9f0, 3: 0xff6b6b } as const;
+
+export const HIGHLIGHT_COLORS = {
+  hover: 0xffffff,
+  select: 0xfff176,
+  move: 0x5ff0c0, // 海の青に紛れない色
+  attack: 0xff5252,
+  explore: 0xffa94d,
+} as const;
+export type HighlightLayerName = keyof typeof HIGHLIGHT_COLORS;
