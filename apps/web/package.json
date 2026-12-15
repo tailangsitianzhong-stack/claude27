@@ -1,0 +1,6 @@
+{
+  "name": "@kantai/web", "version": "0.0.0", "private": true, "type": "module",
+  "scripts": { "dev": "vite", "build": "tsc -b && vite build", "preview": "vite preview" },
+  "dependencies": { "@kantai/core": "*", "three": "^0.170.0" },
+  "devDependencies": { "@types/three": "^0.170.0" }
+}
