@@ -39,6 +39,7 @@ import {
   marketPrice,
 } from "@kantai/core";
 import { playCard, sellCard } from "./cards";
+import { assignCommander, chooseCommander, commanderBeforeBattle, commanderEarly, commanderLate } from "./commander";
 import { distanceField, navigableNeighbors } from "./nav";
 
 /** 調整用の数字。バランスや強さを変えるときはここだけ触る */
@@ -93,6 +94,14 @@ const DEFAULT_POLICY = {
   trapEnemyRange: 14,
   /** 出さないカード(調整の実験用。自己対戦の --weak-kind ban:xxx) */
   bannedCards: [] as readonly string[],
+  /** 指揮官: "auto" = 候補から commanderRank の順に選ぶ / "none" = 選ばない / 指揮官の ID = 候補にあればそれを選ぶ(実験用) */
+  commander: "auto" as string,
+  /** 選ぶ順位(先ほど強い)。自己対戦の測定で決めた(docs/m4-2-commander-ui-ai.md) */
+  commanderRank: ["assault", "supply", "gunnery", "defense", "pirate", "intel"] as readonly string[],
+  /** 母港に隣接した艦が、今の旗艦の価値のこの倍以上なら乗せ替える */
+  flagshipSwapMul: 1.6,
+  /** 集中砲火・連続攻撃を使う、攻撃の評価(金換算)の下限 */
+  skillMinAttack: 14,
 };
 export type Policy = typeof DEFAULT_POLICY;
 export const POLICY: Readonly<Policy> = DEFAULT_POLICY;
@@ -104,9 +113,15 @@ export function decide(state: GameState, pid: PlayerId, policy: Readonly<Policy>
   const end: Action = { type: "EndTurn", player: pid, reason: "manual" };
   if (state.status !== "playing" || queries.currentPlayerId(state) !== pid) return end;
   const ctx = new Ctx(state, pid, policy);
-  // 建造 → カード(火薬の補充より先に。補給船団などは買う代わりになる)→ 補充・強化 → 戦闘 → 移動
+  // 指揮官を選ぶ・乗せる → 建造 → 指揮官の早いスキル → カード(火薬の補充より先に。補給船団などは買う代わりになる)
+  // → 補充・強化 → 戦闘(直前に集中砲火・連続攻撃)→ 移動 → 指揮官の遅いスキル(鉄壁・強奪)
   // 最後に、使わない札を売る(次の手番に引く札が手札の上限で捨てられないように)
-  return economy(ctx, true) ?? playCard(ctx) ?? economy(ctx) ?? battle(ctx) ?? movement(ctx) ?? sellCard(ctx) ?? end;
+  const early = chooseCommander(ctx) ?? assignCommander(ctx) ?? economy(ctx, true) ?? commanderEarly(ctx) ?? playCard(ctx) ?? economy(ctx);
+  if (early) return early;
+  const top = bestBattleOption(ctx);
+  const pre = commanderBeforeBattle(ctx, top?.shipId ?? null, top?.score ?? 0);
+  if (pre) return pre;
+  return top?.action ?? movement(ctx) ?? commanderLate(ctx) ?? sellCard(ctx) ?? end;
 }
 
 // ------------------------------------------------------------------ 共通の道具
@@ -245,9 +260,12 @@ interface Option {
   score: number;
   /** 同点のときの順(目標の位置。Ctx.canon) */
   key: number;
+  /** 撃つ・探索する艦(母港砲なら無し) */
+  shipId?: string;
 }
 
-function battle(c: Ctx): Action | null {
+/** いま最良の攻撃・探索(無ければ null)。母港砲も含む */
+function bestBattleOption(c: Ctx): Option | null {
   const { state, pid } = c;
   const options: Option[] = [];
 
@@ -258,6 +276,7 @@ function battle(c: Ctx): Action | null {
       if (score > 0) {
         options.push({
           score,
+          shipId: ship.id,
           key: c.canon(t.target.kind === "ship" ? t.target.ship.pos : c.state.players[t.target.owner]!.hq.pos),
           action: { type: "Attack", player: pid, shipId: ship.id, targetId: t.target.kind === "ship" ? t.target.ship.id : { hq: t.target.owner } },
         });
@@ -282,7 +301,7 @@ function battle(c: Ctx): Action | null {
   }
   if (options.length === 0) return null;
   options.sort((a, b) => b.score - a.score || a.key - b.key);
-  return options[0]!.action;
+  return options[0]!;
 }
 
 /** 攻撃の評価(金換算)。撃沈・母港の撃破を大きく評価し、火薬の費用を引く */

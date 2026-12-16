@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { type GameState, type Ship, SHIP_CLASSES, applyAction, createGame, getLegalActions, queries } from "@kantai/core";
-import { decide, playAiTurn } from "./policy";
+import { decide, playAiTurn, POLICY } from "./policy";
+
+// 指揮官の選択は commander.test.ts で見る。ここではカードだけを見たいので選ばない設定にする
+const NOCMD = { ...POLICY, commander: "none" };
 
 /** 全面が海の 2 人戦。艦は初期配置を消して、必要なものだけ置く */
 function openSea(seed = 1): GameState {
@@ -38,10 +41,10 @@ describe("AI のカード使用", () => {
     const s = openSea();
     const ship = put(s, 0, "old_battleship", 10, 10, { hp: 20 });
     give(s, 0, "emergency_repair");
-    const a = decide(s, 0);
+    const a = decide(s, 0, NOCMD);
     expect(a).toMatchObject({ type: "PlayCard", target: { shipId: ship.id } });
     s.ships[ship.id]!.hp = SHIP_CLASSES.old_battleship!.hp;
-    expect(defOf(s, decide(s, 0))).not.toBe("emergency_repair");
+    expect(defOf(s, decide(s, 0, NOCMD))).not.toBe("emergency_repair");
   });
 
   it("一斉射撃は、撃てる艦が 2 隻以上いるときだけ。出したあとは重ねて出さない", () => {
@@ -49,15 +52,15 @@ describe("AI のカード使用", () => {
     put(s, 0, "cruiser", 10, 10);
     put(s, 1, "old_battleship", 12, 10, { hp: 20 });
     give(s, 0, "salvo");
-    expect(defOf(s, decide(s, 0))).not.toBe("salvo"); // 撃てる艦が 1 隻
+    expect(defOf(s, decide(s, 0, NOCMD))).not.toBe("salvo"); // 撃てる艦が 1 隻
     put(s, 0, "cruiser", 10, 11);
-    const a = decide(s, 0);
+    const a = decide(s, 0, NOCMD);
     expect(defOf(s, a)).toBe("salvo");
     const r = applyAction(s, a);
     expect(r.ok).toBe(true);
     if (r.ok) {
       give(r.state, 0, "salvo");
-      expect(defOf(r.state, decide(r.state, 0))).not.toBe("salvo");
+      expect(defOf(r.state, decide(r.state, 0, NOCMD))).not.toBe("salvo");
     }
   });
 
@@ -66,7 +69,7 @@ describe("AI のカード使用", () => {
     const me = put(s, 0, "cruiser", 10, 10);
     put(s, 1, "musashi", 12, 10);
     give(s, 0, "armor_piercing");
-    expect(decide(s, 0)).toMatchObject({ type: "PlayCard", target: { shipId: me.id } });
+    expect(decide(s, 0, NOCMD)).toMatchObject({ type: "PlayCard", target: { shipId: me.id } });
   });
 
   it("狙われて沈みそうな艦には煙幕を出す。離れていれば出さない", () => {
@@ -74,9 +77,9 @@ describe("AI のカード使用", () => {
     const me = put(s, 0, "cruiser", 10, 10, { hp: 20 });
     put(s, 1, "old_battleship", 12, 10);
     give(s, 0, "smoke");
-    expect(decide(s, 0)).toMatchObject({ type: "PlayCard", target: { shipId: me.id } });
+    expect(decide(s, 0, NOCMD)).toMatchObject({ type: "PlayCard", target: { shipId: me.id } });
     s.ships[me.id]!.pos = { x: 30, y: 30 };
-    expect(defOf(s, decide(s, 0))).not.toBe("smoke");
+    expect(defOf(s, decide(s, 0, NOCMD))).not.toBe("smoke");
   });
 
   it("機雷は、敵の大型艦が母港へ向かう道すじに置き、上限を超えて置かない", () => {
@@ -85,10 +88,10 @@ describe("AI のカード使用", () => {
     put(s, 0, "cruiser", hq.x + 1, hq.y + 1);
     put(s, 1, "old_battleship", hq.x + 6, hq.y + 6);
     give(s, 0, "mine_laying");
-    const a = decide(s, 0);
+    const a = decide(s, 0, NOCMD);
     expect(a).toMatchObject({ type: "PlayCard", target: { tile: expect.anything() } });
     s.traps = Object.fromEntries([1, 2, 3].map((i) => [`t${i}`, { id: `t${i}`, owner: 0, pos: { x: i, y: 0 }, damage: 15 }]));
-    expect(defOf(s, decide(s, 0))).not.toBe("mine_laying");
+    expect(defOf(s, decide(s, 0, NOCMD))).not.toBe("mine_laying");
   });
 
   it("カードを使う手も getLegalActions に含まれ、AI の手番が最後まで通る", () => {
@@ -111,12 +114,12 @@ describe("AI のカード使用", () => {
     const s = openSea();
     const fog = give(s, 0, "fog");
     give(s, 0, "smoke");
-    expect(decide(s, 0)).toEqual({ type: "SellCard", player: 0, cardId: fog });
+    expect(decide(s, 0, NOCMD)).toEqual({ type: "SellCard", player: 0, cardId: fog });
     s.players[0]!.hand = [];
     const keep = ["smoke", "emergency_repair", "salvo", "boost"].map((d) => give(s, 0, d));
-    expect(decide(s, 0).type).toBe("EndTurn"); // 4 枚なら売らない
+    expect(decide(s, 0, NOCMD).type).toBe("EndTurn"); // 4 枚なら売らない
     const tidal = give(s, 0, "tidal_current");
-    expect(decide(s, 0)).toEqual({ type: "SellCard", player: 0, cardId: tidal });
+    expect(decide(s, 0, NOCMD)).toEqual({ type: "SellCard", player: 0, cardId: tidal });
     expect(keep).toHaveLength(4);
   });
 });

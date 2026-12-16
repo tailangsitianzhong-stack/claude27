@@ -8,7 +8,7 @@
  * seed は 1 から順に使う(players ごとに同じ seed 列)。結果は決定的。
  */
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
-import { type Grid, RULES, SEAT_QUADRANTS, SHIP_CLASSES, getShipClass } from "@kantai/core";
+import { type Grid, RULES, SEAT_QUADRANTS, SHIP_CLASSES, getCommanderDef, getShipClass } from "@kantai/core";
 import { POLICY, type Policy } from "../src/policy";
 import { type ClassStat, type GameResult, simulate } from "../src/sim";
 
@@ -20,6 +20,9 @@ const WEAK_KINDS: Record<string, Policy> = {
 };
 /** --weak-kind ban:salvo,smoke のように、指定したカードだけ使わない AI */
 function weakPolicy(kind: string): Policy {
+  // cmd:ID = その指揮官を選ぶ(候補にあれば)。nocmd = 指揮官を選ばない
+  if (kind.startsWith("cmd:")) return { ...POLICY, commander: kind.slice(4) };
+  if (kind === "nocmd") return { ...POLICY, commander: "none" };
   if (kind.startsWith("ban:")) return { ...POLICY, bannedCards: kind.slice(4).split(",") };
   const p = WEAK_KINDS[kind];
   if (!p) throw new Error(`unknown --weak-kind ${kind}`);
@@ -37,7 +40,10 @@ const arg = (name: string, def?: string) => {
  * 調整案を比べるための道具で、採用した変更は data/ の数値へ反映する。
  */
 let gridOverride: Grid | undefined;
+let offerAll = false;
 const VARIANTS: Record<string, () => void> = {
+  /** 指揮官の候補を全員に 6 人全部配る(--weak-kind cmd:ID と組み合わせて、指揮官ごとの強さを測る) */
+  offerall: () => void (offerAll = true),
   /** 3 人戦も正方形の盤で遊ぶ(M4-0 以前。六角の三角盤との比較用) */
   sq3: () => void (gridOverride = "square"),
   /** 2 人戦で隣どうしの象限に置く(既定は対角) */
@@ -111,7 +117,9 @@ if (argv.includes("--report")) {
       if (g % shards !== shard) continue;
       const weak = (arg("weak", "") ?? "").split(",").filter(Boolean).map(Number);
       const wp = weakPolicy(arg("weak-kind", "weak")!);
-      const r = simulate(seed0 + g, n, { policies: Array.from({ length: n }, (_, i) => (weak.includes(i) ? wp : undefined)), grid: gridOverride });
+      // --base-kind: --weak に入っていない席の方針(例: nocmd = 指揮官なし)
+      const bp = arg("base-kind") ? weakPolicy(arg("base-kind")!) : undefined;
+      const r = simulate(seed0 + g, n, { policies: Array.from({ length: n }, (_, i) => (weak.includes(i) ? wp : bp)), grid: gridOverride, offerAllCommanders: offerAll });
       results.push(r);
       if (out) appendFileSync(out, JSON.stringify(r) + "\n");
     }
@@ -202,6 +210,25 @@ function report(results: GameResult[]): string {
     }
     const sumOf = (o: Record<string, number> | undefined) => Object.values(o ?? {}).reduce((a, b) => a + b, 0);
     lines.push(`| (合計) | ${f1(mean(all.map((x) => sumOf(x.p.cardsSeen))))} | ${f1(mean(all.map((x) => sumOf(x.p.cards))))} | | | |`);
+  }
+
+  // 指揮官ごと(選んだ人の数・勝率・スキルの回数)
+  const cmdIds = [...new Set(all.map((x) => x.p.commander).filter((x): x is string => !!x))].sort();
+  if (cmdIds.length > 0) {
+    lines.push("");
+    lines.push("## 指揮官(選んだ人 1 人あたり)");
+    lines.push("");
+    lines.push("| 指揮官 | 選んだ数 | 勝率 | スキル使用 | 最終 Lv | スコア |");
+    lines.push("|---|---|---|---|---|---|");
+    const none = all.filter((x) => !x.p.commander);
+    for (const id of [...cmdIds, null]) {
+      const xs = id === null ? none : all.filter((x) => x.p.commander === id);
+      if (xs.length === 0) continue;
+      lines.push(
+        `| ${id === null ? "(なし)" : (getCommanderDef(id)?.name ?? id)} | ${xs.length} | ${pct(xs.filter((x) => x.win).length, xs.length)}` +
+          ` | ${f1(mean(xs.map((x) => x.p.skillUses)))} | ${f1(mean(xs.map((x) => x.p.commanderLevel)))} | ${f1(mean(xs.map((x) => x.p.score)))} |`,
+      );
+    }
   }
 
   lines.push("");

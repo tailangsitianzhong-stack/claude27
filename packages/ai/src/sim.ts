@@ -8,6 +8,8 @@ import {
   type Grid,
   type PlayerId,
   type ShipClassId,
+  COMMANDER_DEFS,
+  commanderLevel,
   createGame,
   getShipClass,
   goldEquivalent,
@@ -46,6 +48,12 @@ export interface PlayerResult {
   goldIncome: number;
   /** 試合終了時に使い切れずに残った金 */
   endGold: number;
+  /** 選んだ指揮官(選ばなかったら null) */
+  commander: string | null;
+  /** スキルを使った回数 */
+  skillUses: number;
+  /** 指揮官の最終レベル(1〜3。いなければ 0) */
+  commanderLevel: number;
 }
 
 export interface ClassStat {
@@ -94,6 +102,8 @@ export interface SimOptions {
   maxTurns?: number;
   /** 盤面の種類(未指定は人数で決まる既定) */
   grid?: Grid;
+  /** 指揮官の候補を全員に 6 人全部配る(指揮官ごとの強さを測る実験用) */
+  offerAllCommanders?: boolean;
 }
 
 export function simulate(seed: number, n: number, opts: SimOptions = {}): GameResult {
@@ -104,6 +114,7 @@ export function simulate(seed: number, n: number, opts: SimOptions = {}): GameRe
     ...(opts.grid ? { grid: opts.grid } : {}),
   });
   let state: GameState = created.state;
+  if (opts.offerAllCommanders) for (const p of state.players) p.commanderOffers = COMMANDER_DEFS.map((d) => d.id);
 
   const classes: Partial<Record<ShipClassId, ClassStat>> = {};
   const shipInfo = new Map<string, { owner: PlayerId; classId: ShipClassId; born: number }>();
@@ -127,6 +138,9 @@ export function simulate(seed: number, n: number, opts: SimOptions = {}): GameRe
     cardsSeen: {},
     goldIncome: 0,
     endGold: 0,
+    commander: null,
+    skillUses: 0,
+    commanderLevel: 0,
   }));
   const cls = (id: ShipClassId): ClassStat =>
     (classes[id] ??= { launched: 0, sunk: 0, shots: 0, damage: 0, hqDamage: 0, kills: 0, killValue: 0, roundsAlive: 0, cost: 0 });
@@ -204,6 +218,12 @@ export function simulate(seed: number, n: number, opts: SimOptions = {}): GameRe
           cp[e.defId] = (cp[e.defId] ?? 0) + 1;
           break;
         }
+        case "CommanderChosen":
+          per[e.player]!.commander = e.defId;
+          break;
+        case "CommanderSkillUsed":
+          per[e.player]!.skillUses++;
+          break;
         case "ChestOpened":
           per[e.player]!.chests++;
           break;
@@ -249,6 +269,7 @@ export function simulate(seed: number, n: number, opts: SimOptions = {}): GameRe
     r.alive = p.alive;
     r.hqHp = p.hq.hp;
     r.endGold = p.resources.gold;
+    r.commanderLevel = p.commander ? commanderLevel(p.commander) : 0;
     r.score = Math.round(queries.score(state, p.id));
     const mines = Object.values(state.mines).filter((m) => m.owner === p.id);
     r.mines = mines.length;

@@ -1,4 +1,4 @@
-import { type AttackPreview, type GameState, type PlayerId, effectiveStats, getShipClass, queries } from "@kantai/core";
+import { type AttackPreview, type GameState, type PlayerId, effectiveStats, getCommanderDef, getShipClass, inCommanderAura, queries } from "@kantai/core";
 import type { Selection } from "./interaction";
 import { TRAIT_TEXT, esc } from "./text";
 
@@ -32,10 +32,14 @@ export function renderUnitPanel(
         ? "行動済み"
         : "行動できる";
     const traits = def.traits.map((t) => `<span class="t"><b>${esc(TRAIT_TEXT[t].name)}</b></span>`).join(" ");
+    // 指揮官: 旗艦か、オーラの中か
+    const cmd = queries.getPlayer(state, ship.owner).commander;
+    const cdef = cmd && cmd.injuredTurns === 0 ? getCommanderDef(cmd.defId) : undefined;
+    const cmdTag = !cdef ? "" : cmd!.shipId === ship.id ? `<span class="t flag"><b>旗艦</b> ${esc(cdef.name)}</span>` : cmd!.shipId && inCommanderAura(state, ship) ? `<span class="t flag">${esc(cdef.name)}のオーラ内</span>` : "";
     body = `<div class="uh"><b>${esc(def.name)}</b> <span class="st">${status}</span></div>
       <div class="ub"><span>HP <b>${ship.hp}</b>/${def.hp}</span><span>ATK <b>${def.atk}</b></span><span>ARM <b>${def.arm}</b></span>
       <span>射程 <b>${st.rng}</b></span><span>移動 <b>${left}</b>/${st.mov}</span><span>火薬 <b>${st.powder}</b></span></div>
-      <div class="ut">${traits}</div>`;
+      <div class="ut">${traits} ${cmdTag}</div>`;
   } else {
     const hp = queries.getPlayer(state, pid).hq;
     body = `<div class="uh"><b>母港</b> <span class="st">${hp.firedThisTurn ? "砲撃済み" : "砲撃できる"}</span></div>

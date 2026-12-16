@@ -72,5 +72,14 @@ export function buildEntities(state: GameState, tops: Float32Array): Entities {
     const ship = buildShip(s.classId, s.owner, headingFor(state, s.owner, s.pos), phase);
     place({ object: ship.object, update: ship.update }, s.pos);
   }
+  // 旗艦の印: 金の輪(負傷中の指揮官は艦にいない)
+  for (const p of state.players) {
+    const cmd = p.commander;
+    const flag = cmd && cmd.injuredTurns === 0 && cmd.shipId ? state.ships[cmd.shipId] : undefined;
+    if (!flag) continue;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.035, 6, 28), new THREE.MeshBasicMaterial({ color: 0xffd54a }));
+    ring.rotation.x = Math.PI / 2;
+    place({ object: ring, update: (t) => ring.scale.setScalar(1 + Math.sin(t * 3) * 0.04) }, flag.pos, 0.05);
+  }
   return { group, update: (t) => anims.forEach((a) => a.update(t)) };
 }

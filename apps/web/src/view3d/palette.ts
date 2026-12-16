@@ -20,5 +20,6 @@ export const HIGHLIGHT_COLORS = {
   explore: 0xffa94d,
   card: 0xd08bff, // カードの対象にできるマス
   trap: 0xc2410c, // 自分の機雷(持ち主にだけ見える)
+  aura: 0xffb300, // 指揮官のオーラが届くマス
 } as const;
 export type HighlightLayerName = keyof typeof HIGHLIGHT_COLORS;

@@ -24,8 +24,8 @@ export const COMMANDER_DEFS: readonly CommanderDef[] = [
     id: "supply",
     name: "補給の達人",
     theme: "経済",
-    passive: [{ on: "income", rate: 1.2 }],
-    text: "毎ターンの収入 +20%。",
+    passive: [{ on: "income", rate: 1.12 }],
+    text: "毎ターンの収入 +12%。",
     skill: {
       name: "突貫工事",
       cooldown: 4,
@@ -39,9 +39,10 @@ export const COMMANDER_DEFS: readonly CommanderDef[] = [
   {
     id: "assault",
     name: "突撃提督",
-    theme: "機動",
-    aura: [{ on: "stats", mov: 1 }],
-    text: "オーラ内の味方の MOV +1。",
+    theme: "攻撃",
+    aura: [{ on: "stats", rng: 1 }],
+    auraRadiusDelta: -1,
+    text: "オーラ(半径 1)内の味方の RNG +1。",
     skill: {
       name: "連続攻撃",
       cooldown: 5,

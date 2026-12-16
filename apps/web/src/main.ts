@@ -1,6 +1,7 @@
 import { type Action, type Coord, type GameEvent, type GameState, applyAction, cardPlayability, createGame, getShipClass, queries } from "@kantai/core";
 import { decide } from "@kantai/ai";
 import { activeSummary, cardTargetTiles, needsBoardTarget, playAction } from "./ui/cards";
+import { auraTiles, commanderSummary } from "./ui/commander";
 import { buildGalleryState } from "./gallery";
 import { Hud } from "./ui/hud";
 import { type Selection, key, planFor, previewAt, resolveClick } from "./ui/interaction";
@@ -49,6 +50,7 @@ const overlay = new Overlay(el("overlay"));
 const log = new Log(el("log"));
 const hud = new Hud(el("bar"), el("shop"), el("toast"), (a) => userDispatch(a));
 hud.onCardPick = pickCard;
+hud.onTabChange = () => refreshHighlights();
 
 const currentPid = () => queries.currentPlayerId(state);
 
@@ -79,6 +81,8 @@ function beginTurn(): void {
   const cur = queries.getPlayer(state, currentPid());
   if (!GALLERY) view.focusOn(cur.hq.pos);
   if (cur.kind === "ai") return runAi();
+  // 指揮官をまだ選んでいない人には、指揮官タブを開いておく
+  if (!cur.commander && cur.commanderOffers.length > 0) hud.openTab("commander");
   if (QUICK) return startClock();
   overlay.showHandoff(state, startClock);
 }
@@ -133,7 +137,7 @@ setInterval(() => {
 }, 200);
 
 /** 盤面(艦・鉱山・宝箱)が変わりうる行動か */
-const CHANGES_BOARD = new Set<Action["type"]>(["MoveShip", "Attack", "Explore", "HQFire", "EndTurn", "UpgradeMine", "PlayCard"]);
+const CHANGES_BOARD = new Set<Action["type"]>(["MoveShip", "Attack", "Explore", "HQFire", "EndTurn", "UpgradeMine", "PlayCard", "AssignCommander", "CommanderSkill"]);
 
 /** 行動を core に渡す。失敗したら理由の文字列を返す */
 function dispatch(action: Action): string | null {
@@ -177,10 +181,12 @@ function renderAll(): void {
 function renderInfo(): void {
   const cur = queries.getPlayer(state, currentPid());
   const { field, effects } = activeSummary(state);
+  const cmdLine = commanderSummary(state, cur.id);
   infoEl.innerHTML = `<h1>戦艦カードバトル</h1>
     <div class="row">マップ seed <b>${seed}</b>(${state.players.length} 人)</div>
     <div class="row">手番 <b>${PLAYER_SHAPES[cur.id]} ${cur.name}</b></div>
     <div class="row">場 <b>${field ? esc(field) : "なし"}</b></div>
+    ${cmdLine ? `<div class="row">指揮官 <b>${esc(cmdLine)}</b></div>` : ""}
     ${effects.length ? `<div class="row eff">効果 ${effects.map((e) => `<b>${esc(e)}</b>`).join(" ・ ")}</div>` : ""}`;
 }
 
@@ -233,6 +239,9 @@ function refreshHighlights(): void {
     view.setHighlight("card", tiles);
     return;
   }
+  // 旗艦のオーラ: 指揮官タブを開いているとき、または旗艦を選んでいるとき
+  const flagId = queries.getPlayer(state, pid).commander?.shipId;
+  if (hud.currentTab === "commander" || (sel?.kind === "ship" && sel.shipId === flagId)) view.setHighlight("aura", auraTiles(state, pid));
   if (!sel) return;
   const pos = sel.kind === "ship" ? state.ships[sel.shipId]?.pos : sel.kind === "hq" ? queries.getPlayer(state, pid).hq.pos : sel.tile;
   if (pos) view.setHighlight("select", [pos]);

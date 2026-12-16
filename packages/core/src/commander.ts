@@ -45,7 +45,7 @@ export function auraRadius(state: GameState, pid: PlayerId): number {
   const a = activeCommander(state, pid);
   const flag = flagshipOf(state, pid);
   if (!a || !flag) return 0;
-  return C.auraRadius + (commanderLevel(a.cmd) >= 3 ? C.lv3AuraBonus : 0) + (isNagato(flag) ? NAGATO.commanderAuraBonus : 0);
+  return C.auraRadius + (a.def.auraRadiusDelta ?? 0) + (commanderLevel(a.cmd) >= 3 ? C.lv3AuraBonus : 0) + (isNagato(flag) ? NAGATO.commanderAuraBonus : 0);
 }
 
 /** その艦が自分の指揮官のオーラの中にいるか(旗艦自身を含む) */

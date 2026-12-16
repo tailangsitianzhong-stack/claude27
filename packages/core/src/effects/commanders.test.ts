@@ -137,9 +137,14 @@ describe("オーラ(旗艦から距離 2 以内、旗艦を含む)", () => {
     expect(effectiveStats(s, inside).powder).toBe(SHIP_CLASSES.cruiser!.powder);
   });
 
-  it("突撃提督: MOV +1 / 守りの名将: ARM +1(敵には効かない)", () => {
+  it("突撃提督: RNG +1(半径 1 のオーラ) / 守りの名将: ARM +1(敵には効かない)", () => {
     let { s, flag } = withCommander(openSea(), "assault");
-    expect(effectiveStats(s, flag).mov).toBe(SHIP_CLASSES.cruiser!.mov + 1);
+    expect(effectiveStats(s, flag).rng).toBe(SHIP_CLASSES.cruiser!.rng + 1);
+    expect(auraRadius(s, 0)).toBe(RULES.commander.auraRadius - 1);
+    const near = put(s, 0, "cruiser", { x: flag.pos.x, y: flag.pos.y + 1 });
+    const far = put(s, 0, "cruiser", { x: flag.pos.x, y: flag.pos.y + 2 });
+    expect(effectiveStats(s, near).rng).toBe(SHIP_CLASSES.cruiser!.rng + 1);
+    expect(effectiveStats(s, far).rng).toBe(SHIP_CLASSES.cruiser!.rng);
     ({ s, flag } = withCommander(openSea(), "defense"));
     const enemy = put(s, 1, "cruiser", { x: 5, y: 2 });
     const ally = put(s, 0, "cruiser", { x: 3, y: 3 });
@@ -202,15 +207,15 @@ describe("負傷とレベル", () => {
 });
 
 describe("パッシブ(本人に効く)", () => {
-  it("補給の達人: 収入 +20%(母港にいても効く)", () => {
+  it("補給の達人: 収入 +12%(母港にいても効く)", () => {
     let s = openSea();
     for (const m of Object.values(s.mines).slice(0, 3)) m.owner = 0;
     const before = incomeOf(s, 0);
     s.players[0]!.commanderOffers = ["supply"];
     s = act(s, { type: "ChooseCommander", player: 0, defId: "supply" }).state;
     const after = incomeOf(s, 0);
-    expect(after.gold).toBe(Math.floor(before.gold * 1.2));
-    expect(after.iron).toBe(Math.floor(before.iron * 1.2));
+    expect(after.gold).toBe(Math.floor(before.gold * 1.12));
+    expect(after.iron).toBe(Math.floor(before.iron * 1.12));
   });
 
   it("海賊上がり: 敵艦を沈めると金 +20 / 智将: 宝箱の設計図確率 +10%", () => {

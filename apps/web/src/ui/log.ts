@@ -1,4 +1,4 @@
-import { type GameEvent, type GameState, getCardDef, getShipClass } from "@kantai/core";
+import { type GameEvent, type GameState, getCardDef, getCommanderDef, getShipClass } from "@kantai/core";
 import { PLAYER_SHAPES } from "../view3d/palette";
 
 /**
@@ -41,6 +41,16 @@ export function describeEvent(e: GameEvent, before: GameState, after: GameState)
     case "FieldChanged": return e.defId === null ? "フィールドの効果が切れた" : `フィールド「${getCardDef(e.defId)?.name ?? e.defId}」が場に出た`;
     case "DeckReshuffled": return `山札が尽きたので、捨て札を混ぜ直した(${e.size} 枚)`;
     case "TrapTriggered": return `※ ${ship(e.shipId)}が機雷に触れた!`;
+    case "CommanderChosen": return `${who(e.player)}が指揮官「${getCommanderDef(e.defId)?.name ?? e.defId}」を選んだ`;
+    case "CommanderAssigned": return `${who(e.player)}が指揮官を${ship(e.shipId)}に乗せた`;
+    case "CommanderSkillUsed": {
+      const d = getCommanderDef(e.defId);
+      return `★ ${who(e.player)}の${d?.name ?? e.defId}が「${d?.skill.name ?? "スキル"}」を使用`;
+    }
+    case "CommanderInjured": return `✚ ${who(e.player)}の指揮官が負傷(${e.turns} 手番)`;
+    case "CommanderRecovered": return `${who(e.player)}の指揮官が母港に復帰した`;
+    case "CommanderLevelUp": return `▲ ${who(e.player)}の指揮官が Lv${e.level} に上がった`;
+    case "BuildHastened": return `${who(e.player)}の建造が ${e.turns} ターン早まった`;
     // TrapPlaced は持ち主以外に見せない(同じ画面を共有するホットシートでも出さない)
     case "ShotFired": return `${source(e.from)}が砲撃 → ${target(e.to)}`;
     default: return null;

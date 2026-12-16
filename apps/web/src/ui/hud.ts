@@ -14,9 +14,10 @@ import {
 } from "@kantai/core";
 import { PLAYER_COLORS, PLAYER_SHAPES } from "../view3d/palette";
 import { type HandCard, handOf, needsBoardTarget } from "./cards";
+import { type CommanderView, commanderView } from "./commander";
 import { NATION_NAME, RARITY_LABEL, TRAIT_TEXT, esc } from "./text";
 
-type Tab = "build" | "market" | "hand";
+export type Tab = "build" | "market" | "hand" | "commander";
 const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
 
 /**
@@ -35,6 +36,8 @@ export class Hud {
   private timerLow = false;
   /** 対象を選んでいる最中のカード(手札の強調用) */
   private pendingCard: string | null = null;
+  /** タブが切り替わったとき(旗艦のオーラの表示を切り替える) */
+  onTabChange: () => void = () => {};
   /** 手札のカードが押されたとき。盤面で対象を選ぶカードの処理は main.ts が持つ */
   onCardPick: (cardId: string) => string | null = () => null;
 
@@ -51,6 +54,17 @@ export class Hud {
     };
     bar.addEventListener("click", handle);
     shop.addEventListener("click", handle);
+  }
+
+  get currentTab(): Tab {
+    return this.tab;
+  }
+
+  /** タブを開く(指揮官が未選択の手番の始めなど) */
+  openTab(tab: Tab): void {
+    this.tab = tab;
+    if (this.state) this.render(this.state);
+    this.onTabChange();
   }
 
   setPendingCard(cardId: string | null): void {
@@ -120,8 +134,13 @@ export class Hud {
     const tabs = `<div class="tabs">
       <button data-act="tab" data-tab="build" class="${this.tab === "build" ? "on" : ""}">造船</button>
       <button data-act="tab" data-tab="market" class="${this.tab === "market" ? "on" : ""}">市場</button>
-      <button data-act="tab" data-tab="hand" class="${this.tab === "hand" ? "on" : ""}">手札 ${queries.getPlayer(state, pid).hand.length}</button></div>`;
-    const body = this.tab === "build" ? this.buildTab(state, pid) : this.tab === "market" ? this.marketTab(state, pid) : this.handTab(state, pid);
+      <button data-act="tab" data-tab="hand" class="${this.tab === "hand" ? "on" : ""}">手札 ${queries.getPlayer(state, pid).hand.length}</button>
+      <button data-act="tab" data-tab="commander" class="${this.tab === "commander" ? "on" : ""}">指揮官${queries.getPlayer(state, pid).commander ? "" : " !"}</button></div>`;
+    const body =
+      this.tab === "build" ? this.buildTab(state, pid)
+      : this.tab === "market" ? this.marketTab(state, pid)
+      : this.tab === "hand" ? this.handTab(state, pid)
+      : commanderTab(commanderView(state, pid));
     const top = this.shop.scrollTop; // 再描画でスクロール位置が戻らないように
     this.shop.innerHTML = tabs + body;
     this.shop.scrollTop = top;
@@ -197,7 +216,11 @@ export class Hud {
       case "tab":
         this.tab = data.tab as Tab;
         this.render(state);
+        this.onTabChange();
         return;
+      case "cmd-choose": action = { type: "ChooseCommander", player, defId: data.def! }; break;
+      case "cmd-assign": action = { type: "AssignCommander", player, shipId: data.ship! }; break;
+      case "cmd-skill": action = { type: "CommanderSkill", player, ...(data.mine ? { mineId: data.mine } : {}) }; break;
       case "qty":
         this.qty = Number(data.n);
         this.render(state);
@@ -221,6 +244,50 @@ export class Hud {
     const err = this.onAction(action);
     if (err) this.showMessage(err);
   }
+}
+
+function commanderTab(v: CommanderView): string {
+  if (!v.chosen) {
+    if (v.offers.length === 0) return `<p class="note">この試合に指揮官はいません。</p>`;
+    return `<p class="note">指揮官を 1 人選びます(選ぶと変えられません)。選んだら、母港に隣接した艦に乗せると効果が出ます。</p>
+      <div class="hand">${v.offers
+        .map(
+          (o) => `<div class="card k-cmd"><div class="head"><span class="badge">${esc(o.theme)}</span><b>${esc(o.name)}</b></div>
+          <div class="ctext">${esc(o.passive)}</div>
+          <div class="ctext"><b>${esc(o.skill)}</b>(CD ${o.cooldown}): ${esc(o.skillText)}</div>
+          <div class="foot"><span></span><button data-act="cmd-choose" data-def="${o.defId}">この人にする</button></div></div>`,
+        )
+        .join("")}</div>`;
+  }
+  const c = v.chosen;
+  const status = c.injuredTurns > 0 ? `<b class="warn">負傷中</b>(あと ${c.injuredTurns} 手番で母港に復帰)` : c.flagship ? `旗艦 <b>${esc(c.flagship)}</b>・オーラ半径 ${c.aura}` : "母港にいます。下の艦に乗せてください";
+  const level = c.toNext === null ? "最大" : `あと ${c.toNext} 隻で Lv${c.level + 1}`;
+  const sk = c.skill;
+  const cd = sk.cooldownNow > 0 ? `あと ${sk.cooldownNow} 手番` : "使えます";
+  let skillBtn: string;
+  if (sk.needsMine && !sk.problem) {
+    skillBtn = sk.mines.map((m) => `<button data-act="cmd-skill" data-mine="${m.id}">${esc(sk.name)}: ${esc(m.label)}</button>`).join("");
+  } else {
+    skillBtn = `<button data-act="cmd-skill" ${sk.problem ? "disabled" : ""}>${esc(sk.name)}を使う</button>`;
+  }
+  const assign = c.assignable.length
+    ? c.assignable
+        .map(
+          (a) => `<div class="q"><b>${esc(a.name)}</b><span>HP ${a.hp}${a.current ? "・旗艦" : ""}</span>
+          ${a.current ? "" : `<button data-act="cmd-assign" data-ship="${a.shipId}" ${a.reason ? `disabled title="${esc(a.reason)}"` : ""}>乗せる</button>`}</div>`,
+        )
+        .join("")
+    : `<div class="q empty">母港に隣接した艦がいません</div>`;
+  return `<div class="card k-cmd"><div class="head"><span class="badge">${esc(c.theme)}</span><b>${esc(c.name)}</b> <small>Lv${c.level}・撃沈 ${c.kills} 隻(${level})</small></div>
+      <div class="ctext">${status}</div>
+      <div class="ctext">${esc(c.passiveText)}</div></div>
+    <h3>スキル <small>CD ${sk.cooldown}${sk.nextCooldown !== sk.cooldown ? `(今は ${sk.nextCooldown})` : ""}・${cd}</small></h3>
+    <div class="ctext">${esc(sk.text)}</div>
+    <div class="cmdbtns">${skillBtn}</div>
+    ${sk.problem ? `<small class="why">${esc(sk.problem)}</small>` : ""}
+    <h3>乗せる艦 <small>母港に隣接した艦だけ</small></h3>
+    <div class="dock">${assign}</div>
+    <p class="note">旗艦が沈むと指揮官は負傷し、${RULES.commander.injuryTurns} 手番のあいだ使えません。オーラ内の艦が敵を沈めると Lv が上がります。</p>`;
 }
 
 const COST_LABEL = { gold: "金", iron: "鉄", powder: "火薬" } as const;

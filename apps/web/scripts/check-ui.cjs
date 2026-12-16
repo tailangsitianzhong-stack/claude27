@@ -25,6 +25,8 @@ const expect = (name, actual, expected) => {
   await p.screenshot({ path: out + "/u1.png" });
   const g0 = await res();
   const firstWho = (await p.textContent("#bar .who")).trim();
+  // 手番の初めは指揮官タブが開くので、造船タブへ(指揮官の確認は check-commander.cjs)
+  await p.click('#shop button[data-tab=build]');
   // 建造: 駆逐艦
   await p.click('#shop button[data-cls="destroyer"]');
   const g1 = await res();

@@ -87,6 +87,8 @@ export interface CommanderDef {
   theme: "攻撃" | "経済" | "機動" | "防御" | "情報" | "奇襲";
   /** オーラ: 旗艦から距離 auraRadius 以内の味方艦(旗艦を含む)に効く補正 */
   aura?: Mod[];
+  /** オーラの半径への加減(強いオーラは狭くして釣り合いを取る) */
+  auraRadiusDelta?: number;
   /** 本人(プレイヤー単位)に効く補正: 収入・宝箱・撃沈の報酬 */
   passive?: Mod[];
   skill: {

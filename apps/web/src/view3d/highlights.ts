@@ -10,7 +10,7 @@ import { HIGHLIGHT_COLORS, type HighlightLayerName } from "./palette";
 export class Highlights {
   readonly group = new THREE.Group();
   private layers = new Map<HighlightLayerName, THREE.InstancedMesh>();
-  private order: HighlightLayerName[] = ["trap", "move", "attack", "explore", "card", "select", "hover"];
+  private order: HighlightLayerName[] = ["trap", "aura", "move", "attack", "explore", "card", "select", "hover"];
 
   private size: number;
 
@@ -27,7 +27,7 @@ export class Highlights {
       const mat = new THREE.MeshBasicMaterial({
         color: HIGHLIGHT_COLORS[name],
         transparent: true,
-        opacity: name === "hover" ? 0.35 : name === "select" ? 0.65 : 0.55,
+        opacity: name === "hover" ? 0.35 : name === "select" ? 0.65 : name === "aura" ? 0.3 : 0.55,
         depthWrite: false,
         // 地形と重なってちらつかないよう、少し手前に出す
         polygonOffset: true,
