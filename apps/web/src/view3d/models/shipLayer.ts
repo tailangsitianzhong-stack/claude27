@@ -4,11 +4,13 @@
  * - 新しい艦 → 作る / いなくなった艦 → 消す / 種類か持ち主が変わった(起きないはず)→ 作り直す
  * - 位置・HP・旗艦の印だけが変わった → その艦の物を直す
  * 向きは、覚えている向き(移動した艦の最後の進行方向)があればそれ、なければ headingFor(最寄りの敵の母港)。
- * 移動のアニメーション(P3)は、ここで持ち続ける物を動かす。
+ * 移動のアニメーション(P3)は、ここで持ち続ける物を動かす(startMove)。動いている間は、sync で位置・向きを上書きしない。
+ * 動いている艦が盤面から消えても(霧に入った・機雷で沈んだ)、動き終わるまでは残して、終わってから消す。
  */
 import * as THREE from "three";
 import { type Coord, type GameState, type Ship, getShipClass } from "@kantai/core";
-import { tileToWorld, hash01 } from "../coords";
+import { type BoardGeo, tileToWorld, hash01, worldToTile } from "../coords";
+import { type Trajectory, sampleAt } from "../motion/trajectory";
 import { disposeGroup } from "../dispose";
 import { headingFor } from "./heading";
 import { buildHpBar } from "./hpBar";
@@ -27,6 +29,23 @@ export interface ShipEntry {
   ring: THREE.Mesh | null;
 }
 
+/** 動いている艦 */
+interface Motion {
+  tr: Trajectory;
+  /** 再生の速さの倍率(1 = そのまま) */
+  speed: number;
+  /** 動き出した時刻(最初の update で決める) */
+  start: number | null;
+  /** 直前の update の時刻(高さのなめらかな追従用) */
+  last: number;
+  /** 盤面から消えた艦: 動き終わったら消す */
+  leaving: boolean;
+  resolve: () => void;
+}
+
+/** マスの段差(浅瀬)を越えるときの高さの追従の速さ(1/秒) */
+const HEIGHT_FOLLOW = 10;
+
 /** 旗艦の印の高さ(艦の足元からの持ち上げ) */
 const RING_LIFT = 0.05;
 
@@ -35,9 +54,19 @@ export class ShipLayer {
   private entries = new Map<string, ShipEntry>();
   /** 艦ごとに覚えている向き(rotation.y)。移動のアニメーションの終わりに設定する */
   private yaws = new Map<string, number>();
+  private motions = new Map<string, Motion>();
+  private geo: BoardGeo = { size: 0 };
+  private tops: Float32Array = new Float32Array(0);
 
-  /** state に合わせる。tops = マスの上面の高さ */
-  sync(state: GameState, tops: Float32Array): void {
+  /**
+   * state に合わせる。tops = マスの上面の高さ。
+   * keep の艦は、盤面から消えていても消さずに残す(これから動かす艦。動き終わったら消える)。
+   * 戻り値: 新しく作った艦の ID
+   */
+  sync(state: GameState, tops: Float32Array, keep: ReadonlySet<string> = new Set()): Set<string> {
+    this.geo = { size: state.map.size, ...(state.map.grid ? { grid: state.map.grid } : {}) };
+    this.tops = tops;
+    const added = new Set<string>();
     const flags = new Set<string>();
     for (const p of state.players) {
       const c = p.commander;
@@ -45,19 +74,73 @@ export class ShipLayer {
     }
     for (const [id, e] of this.entries) {
       const s = state.ships[id];
+      const m = this.motions.get(id);
+      if (!s && (m || keep.has(id))) {
+        if (m) m.leaving = true;
+        continue;
+      }
       if (!s || s.classId !== e.classId || s.owner !== e.owner) this.remove(id);
     }
-    for (const id of [...this.yaws.keys()]) if (!state.ships[id]) this.yaws.delete(id);
+    for (const id of [...this.yaws.keys()]) if (!state.ships[id] && !this.entries.has(id)) this.yaws.delete(id);
     for (const s of Object.values(state.ships)) {
-      const e = this.entries.get(s.id) ?? this.add(state, s);
+      let e = this.entries.get(s.id);
+      if (!e) {
+        e = this.add(state, s);
+        added.add(s.id);
+      }
+      const m = this.motions.get(s.id);
+      if (m) m.leaving = false;
       this.place(state, tops, e, s);
       this.setHp(e, s.hp, getShipClass(s.classId)?.hp ?? s.hp);
       this.setFlag(e, flags.has(s.id));
     }
+    return added;
+  }
+
+  /**
+   * 艦を軌跡に沿って動かす。終わったら(または finishAll・clear で打ち切られたら)解決する。
+   * 同じ艦がまだ動いていたら、前の動きは終点まで飛ばして終える。
+   * leaving = 盤面からもう消えている艦(動き終わったら消す)
+   */
+  startMove(id: string, tr: Trajectory, speed = 1, leaving = false): Promise<void> {
+    const e = this.entries.get(id);
+    if (!e) return Promise.resolve();
+    this.finish(id);
+    if (tr.duration <= 0 || speed <= 0) {
+      this.yaws.set(id, sampleAt(tr, tr.duration).yaw);
+      if (leaving) this.remove(id);
+      else this.rest(e);
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      this.motions.set(id, { tr, speed, start: null, last: 0, leaving, resolve });
+      this.pose(e, sampleAt(tr, 0), null);
+    });
+  }
+
+  /** 動いている最中か */
+  isMoving(id: string): boolean {
+    return this.motions.has(id);
+  }
+  /** 動いている艦の ID */
+  movingIds(): string[] {
+    return [...this.motions.keys()];
+  }
+  /** 動いている艦の、いまの位置(ワールド座標) */
+  movingPosition(id: string): { x: number; z: number } | null {
+    if (!this.motions.has(id)) return null;
+    const p = this.entries.get(id)!.model.object.position;
+    return { x: p.x, z: p.z };
+  }
+
+  /** 動いている艦を、すべて終点へ飛ばして終える(視点の切り替えなど) */
+  finishAll(): void {
+    for (const id of [...this.motions.keys()]) this.finish(id);
   }
 
   /** 全部消す(盤面を作り直すとき) */
   clear(): void {
+    this.finishAll();
     for (const id of [...this.entries.keys()]) this.remove(id);
     this.yaws.clear();
   }
@@ -81,6 +164,19 @@ export class ShipLayer {
   }
 
   update(t: number): void {
+    for (const [id, m] of [...this.motions]) {
+      const e = this.entries.get(id)!;
+      if (m.start === null) {
+        m.start = t;
+        m.last = t;
+      }
+      const elapsed = (t - m.start) * m.speed;
+      if (elapsed >= m.tr.duration) this.finish(id);
+      else {
+        this.pose(e, sampleAt(m.tr, elapsed), t - m.last);
+        m.last = t;
+      }
+    }
     for (const e of this.entries.values()) {
       e.model.update(t);
       if (e.ring) e.ring.scale.setScalar(1 + Math.sin(t * 3) * 0.04);
@@ -93,6 +189,44 @@ export class ShipLayer {
 
   // ------------------------------------------------------------ 内部
 
+  /** 姿勢を当てる。dt = 前のフレームからの秒(null なら高さもそのまま合わせる) */
+  private pose(e: ShipEntry, p: { x: number; z: number; yaw: number }, dt: number | null): void {
+    const o = e.model.object;
+    const goal = this.topAt(p.x, p.z) ?? o.position.y;
+    const y = dt === null ? goal : o.position.y + (goal - o.position.y) * Math.min(1, dt * HEIGHT_FOLLOW);
+    o.position.set(p.x, y, p.z);
+    o.rotation.y = p.yaw;
+  }
+
+  private topAt(x: number, z: number): number | null {
+    const t = worldToTile(x, z, this.geo);
+    return t ? (this.tops[t.y * this.geo.size + t.x] ?? null) : null;
+  }
+
+  /** 動きを終える: 最後の向きを覚え、マスの中心に置く(盤面から消えた艦は消す) */
+  private finish(id: string): void {
+    const m = this.motions.get(id);
+    if (!m) return;
+    this.motions.delete(id);
+    const e = this.entries.get(id);
+    if (e) {
+      this.yaws.set(id, sampleAt(m.tr, m.tr.duration).yaw);
+      if (m.leaving) {
+        this.remove(id);
+        this.yaws.delete(id);
+      } else this.rest(e);
+    }
+    m.resolve();
+  }
+
+  /** 止まっている艦を、表示上のマスの中心に、覚えた向きで置く */
+  private rest(e: ShipEntry): void {
+    const w = tileToWorld(e.pos, this.geo);
+    e.model.object.position.set(w.x, this.tops[e.pos.y * this.geo.size + e.pos.x] ?? 0, w.z);
+    const yaw = this.yaws.get(e.id);
+    if (yaw !== undefined) e.model.object.rotation.y = yaw;
+  }
+
   private add(state: GameState, s: Ship): ShipEntry {
     const phase = hash01(s.pos.x, s.pos.y, 43) * 6;
     const model = buildShip(s.classId, s.owner, headingFor(state, s.owner, s.pos), phase);
@@ -104,6 +238,11 @@ export class ShipLayer {
   }
 
   private remove(id: string): void {
+    const m = this.motions.get(id);
+    if (m) {
+      this.motions.delete(id);
+      m.resolve();
+    }
     const e = this.entries.get(id);
     if (!e) return;
     this.group.remove(e.model.object);
@@ -114,6 +253,7 @@ export class ShipLayer {
   /** マスの位置へ置き、向きを決める(覚えた向きがなければ最寄りの敵の母港へ) */
   private place(state: GameState, tops: Float32Array, e: ShipEntry, s: Ship): void {
     e.pos = { ...s.pos };
+    if (this.motions.has(s.id)) return; // 動いている間は動きに任せる
     const w = tileToWorld(s.pos, state.map);
     e.model.object.position.set(w.x, tops[s.pos.y * state.map.size + s.pos.x]!, w.z);
     const yaw = this.yaws.get(s.id);

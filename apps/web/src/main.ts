@@ -13,7 +13,7 @@ import { Log } from "./ui/log";
 import { FogMemory } from "./ui/fogMemory";
 import { Overlay, type SetupOptions, type SetupPlayer } from "./ui/overlay";
 import { renderUnitPanel } from "./ui/unitPanel";
-import { GameView } from "./view3d/GameView";
+import { GameView, type ShipMove } from "./view3d/GameView";
 import { PLAYER_SHAPES } from "./view3d/palette";
 
 installSprite();
@@ -49,6 +49,11 @@ const defaultPlayers = (): SetupPlayer[] =>
   [0, 1, 2, 3].slice(0, QUICK_N).map((i) => ({ name: AI_SEATS.has(i) ? `CPU${i + 1}` : `P${i + 1}`, ai: AI_SEATS.has(i) }));
 /** CPU の 1 手ごとの間隔(ms)。盤面の変化が目で追えるようにする */
 const AI_STEP_MS = Number(params.get("aistep")) || 450;
+/** CPU の移動が見え終わってから次の手までの間(ms) */
+const AI_AFTER_MOVE_MS = Math.min(AI_STEP_MS, 150);
+/** オンラインで、見せる手がこれ以上溜まっていたら、移動を速めて追いつく */
+const NET_CATCHUP_QUEUE = 2;
+const NET_CATCHUP_SPEED = 2.5;
 
 function seedFromUrl(): number {
   const n = Number(params.get("seed"));
@@ -72,6 +77,18 @@ let hoverTile: Coord | null = null;
 let pendingCard: string | null = null;
 /** 手番の持ち時間の締め切り(ms)。null = 時計は止まっている */
 let deadline: number | null = null;
+/** いま見せている移動のアニメーション(ホットシート。CPU はこれの終わりを待ってから次の手を打つ) */
+let motion: Promise<void> = Promise.resolve();
+
+/** 出来事のうち、艦の移動(画面で動かすもの) */
+const movesIn = (events: readonly GameEvent[]): ShipMove[] =>
+  events.flatMap((e) => (e.type === "ShipMoved" ? [{ shipId: e.shipId, from: e.from, path: e.path }] : []));
+
+/** 移動のアニメーションが終わった: 動いていた艦の選択の表示を出し直す */
+function afterMotion(): void {
+  refreshHighlights();
+  renderUnit();
+}
 
 /** 狭い画面(スマホ)か。CSS の @media と同じ条件。メニューは下の引き出し、情報は「情報」ボタンで開く */
 const compactQuery = matchMedia("(max-width: 820px), (max-height: 520px)");
@@ -82,6 +99,8 @@ const TOUCH = matchMedia("(pointer: coarse)").matches;
 const PHONE_ZOOM = 0.62;
 
 const view = new GameView(stage);
+// ?anim=0 で移動のアニメーションを止める(瞬間移動)。数を渡すと速さの倍率(検証用)
+if (params.has("anim")) view.motionScale = Math.max(0, Number(params.get("anim")) || 0);
 const overlay = new Overlay(el("overlay"));
 const log = new Log(el("log"));
 const hud = new Hud(el("bar"), el("shop"), el("toast"), (a) => userDispatch(a));
@@ -149,6 +168,8 @@ function beginTurn(): void {
     // 霧: 次の人の見え方に切り替える(霧ありの交代画面は不透明なので、前の人には見えない)
     fogViewer = cur.id;
     state = shownFor(truth, fogViewer);
+    // 前の人の見え方で動いている艦は、終点へ飛ばす(次の人に見えない艦が動いて見えないように)
+    if (state.config.fog) view.finishMoves();
     view.updateEntities(state, ghostsNow());
   }
   // 指揮官をまだ選んでいない人には、指揮官タブを開いておく
@@ -193,9 +214,10 @@ function runAi(): void {
       return;
     }
     if (run === aiRun && state.status === "playing" && currentPid() === pid) {
-      // 霧の中の行き先には寄せない(見えている艦だけ)
-      if (action.type === "MoveShip" && state.ships[action.shipId]) view.focusOn(state.ships[action.shipId]!.pos);
-      setTimeout(step, AI_STEP_MS);
+      if (action.type !== "MoveShip") return void setTimeout(step, AI_STEP_MS);
+      // 移動: カメラは艦に付いていく(霧の中の艦は動かさないので寄せない)。動き終わってから次の手へ
+      if (view.motionScale === 0 && state.ships[action.shipId]) view.focusOn(state.ships[action.shipId]!.pos);
+      void motion.then(() => setTimeout(step, AI_AFTER_MOVE_MS));
     }
   };
   setTimeout(step, AI_STEP_MS);
@@ -237,9 +259,15 @@ function dispatch(action: Action): string | null {
   if (!r.ok) return r.error.message;
   truth = r.state;
   state = shownFor(truth, fogViewer);
-  log.addEvents(fogViewer === null ? r.events : eventsFor(beforeTruth, truth, r.events, fogViewer), before, state);
+  const shown = fogViewer === null ? r.events : eventsFor(beforeTruth, truth, r.events, fogViewer);
+  log.addEvents(shown, before, state);
   observeFog(beforeTruth, truth, r.events);
-  if (CHANGES_BOARD.has(action.type)) view.updateEntities(state, ghostsNow());
+  if (CHANGES_BOARD.has(action.type)) {
+    const moves = movesIn(shown);
+    const follow = "player" in action && queries.getPlayer(beforeTruth, action.player).kind === "ai";
+    const done = view.updateEntities(state, ghostsNow(), moves, { follow });
+    if (moves.length > 0) motion = done.then(afterMotion);
+  }
 
   if (state.status === "finished") return finish(r.events);
   if (action.type === "EndTurn") {
@@ -340,7 +368,7 @@ function pickCard(cardId: string): string | null {
     return null;
   }
   // 自艦を選んでいて、その艦が対象にできるなら、そのまま出す
-  if (sel?.kind === "ship") {
+  if (sel?.kind === "ship" && !view.isMoving(sel.shipId)) {
     const ship = state.ships[sel.shipId];
     const direct = ship && playAction(state, pid, cardId, ship.pos);
     if (direct && p.def.target === "ownShip") return userDispatch(direct);
@@ -377,6 +405,8 @@ function refreshHighlights(): void {
   const flagId = queries.getPlayer(state, pid).commander?.shipId;
   if (hud.currentTab === "commander" || (sel?.kind === "ship" && sel.shipId === flagId)) view.setHighlight("aura", auraTiles(state, pid));
   if (!sel) return;
+  // 動いている艦の行き先・攻撃範囲は、止まってから出す(afterMotion)
+  if (sel.kind === "ship" && view.isMoving(sel.shipId)) return;
   const pos = sel.kind === "ship" ? state.ships[sel.shipId]?.pos : sel.kind === "hq" ? queries.getPlayer(state, pid).hq.pos : sel.tile;
   if (pos) view.setHighlight("select", [pos]);
   const plan = planFor(state, pid, sel);
@@ -436,6 +466,8 @@ view.onClick((t) => {
   if (state.status === "finished") return;
   if (net ? !net.inGame : isAiTurn()) return;
   const pid = me();
+  const there = t ? queries.shipAt(state, t) : undefined;
+  if (there && view.isMoving(there.id)) return hud.showMessage("動いている艦は、止まるまで選べません");
   if (pendingCard) {
     const action = t ? playAction(state, pid, pendingCard, t) : null;
     if (!action) return hud.showMessage("そのマスには使えません(紫のマスを選んでください)");
@@ -445,6 +477,7 @@ view.onClick((t) => {
     return;
   }
   const r = resolveClick(state, pid, sel, t);
+  if (r.action && sel?.kind === "ship" && view.isMoving(sel.shipId)) return hud.showMessage("移動が終わるまで待ってください");
   if (r.action && TOUCH && t && (r.action.type === "Attack" || r.action.type === "HQFire")) {
     // 指では予告ダメージを見てから撃てないので、1 回目は予告を出すだけ、同じマスをもう一度タップで撃つ
     const k = key(t);
@@ -693,21 +726,34 @@ function pump(): void {
   s.playing = true;
   setTimeout(() => {
     if (net !== s) return;
-    s.playing = false;
-    applyStep(next.step);
-    pump();
+    // 相手の艦の移動は、動き終わるまで次の手を出さない(溜まっていたら速めて追いつく)。自分の艦の移動は待たない(その間も操作できる)
+    const others = applyStep(next.step, s.queue.length >= NET_CATCHUP_QUEUE ? NET_CATCHUP_SPEED : 1);
+    void others.then(() => {
+      if (net !== s) return;
+      s.playing = false;
+      pump();
+    });
   }, next.delay);
 }
 
-function applyStep(step: Step): void {
+/** 手を盤面に反映する。戻り値: 相手の艦の移動のアニメーションが終わったら解決する */
+function applyStep(step: Step, speed = 1): Promise<void> {
   const before = state;
   state = { ...step.state, map: before.map } as GameState;
   truth = state;
   log.addEvents(step.events, before, state);
   if (net?.client.seat != null) memories.get(net.client.seat)?.observe(state, step.events);
-  view.updateEntities(state, ghostsNow());
-  if (step.focus) view.focusOn(step.focus);
-  if (state.status === "finished") return finishOnline(step.events);
+  const mine = (id: string) => (state.ships[id] ?? before.ships[id])?.owner === me();
+  const moves = movesIn(step.events);
+  const theirs = moves.filter((m) => !mine(m.shipId));
+  const done = view.updateEntities(state, ghostsNow(), moves, { speed, follow: theirs.length > 0 });
+  if (moves.length > 0) void done.then(afterMotion);
+  // カメラは、相手の艦の移動なら艦に付いていく(アニメーションなしのときだけ行き先へ寄せる)
+  if (step.focus && (theirs.length === 0 || view.motionScale === 0)) view.focusOn(step.focus);
+  if (state.status === "finished") {
+    finishOnline(step.events);
+    return Promise.resolve();
+  }
   if (step.events.some((e) => e.type === "TurnStarted")) {
     sel = null;
     pendingCard = null;
@@ -715,6 +761,7 @@ function applyStep(step: Step): void {
     onlineTurnStarted();
   } else if (sel?.kind === "ship" && !state.ships[sel.shipId]) sel = null;
   renderAll();
+  return theirs.length > 0 ? done : Promise.resolve();
 }
 
 /** 自分の手番が来たら知らせる */
@@ -773,5 +820,5 @@ if (params.has("room")) {
 
 // URL に ?debug を付けたときだけ、検証用にビューを公開する(ブラウザでの自動検証が使う)
 if (params.has("debug")) {
-  (window as unknown as { __kantai: unknown }).__kantai = { view, hud, get state() { return state; }, get truth() { return truth; }, dispatch, get net() { return net; }, get ghosts() { return ghostsNow(); } };
+  (window as unknown as { __kantai: unknown }).__kantai = { view, hud, get state() { return state; }, get truth() { return truth; }, dispatch, get net() { return net; }, get ghosts() { return ghostsNow(); }, get motion() { return motion; } };
 }

@@ -1,7 +1,9 @@
 import * as THREE from "three";
-import type { Coord, GameState } from "@kantai/core";
+import { type Coord, type GameState, getShipClass } from "@kantai/core";
 import { CameraRig } from "./cameraRig";
-import { type BoardGeo, boardBounds, boundsCenter, boundsSpan, tileToWorld, indexToTile } from "./coords";
+import { type BoardGeo, boardBounds, boundsCenter, boundsSpan, tileToWorld, indexToTile, worldToTile } from "./coords";
+import { motionFor } from "./motion/params";
+import { planTrajectory, yawOf } from "./motion/trajectory";
 import { Highlights } from "./highlights";
 import { buildStatics, type Entities, type GhostShip } from "./models/entities";
 import { ShipLayer } from "./models/shipLayer";
@@ -10,6 +12,19 @@ import type { HighlightLayerName } from "./palette";
 import { buildTiles } from "./terrain";
 
 type TileCallback = (tile: Coord | null) => void;
+
+/** 動かす艦(ShipMoved の中身) */
+export interface ShipMove {
+  shipId: string;
+  from: Coord;
+  path: readonly Coord[];
+}
+export interface MoveOptions {
+  /** 再生の速さの倍率(待ち行列が溜まったときに上げる) */
+  speed?: number;
+  /** カメラを艦に付いていかせる(CPU・相手の手) */
+  follow?: boolean;
+}
 /** ドラッグ(カメラ移動)とクリックを区別するしきい値(ピクセル) */
 const CLICK_SLOP = 5;
 /** 指のタップは、マウスより動きやすいので許容を広げる */
@@ -45,6 +60,12 @@ export class GameView {
   /** 霧の中の影(updateEntities で受け取ったもの。setState で作り直すときにも使う) */
   private ghosts: readonly GhostShip[] = [];
   private cleanups: (() => void)[] = [];
+  /** いま描いている盤面(動き終わった後に影を出し直す用) */
+  private shown: GameState | null = null;
+  /** カメラが付いていく艦 */
+  private following: string | null = null;
+  /** 移動のアニメーションの速さの倍率。0 = 動かさない(瞬間移動) */
+  motionScale = 1;
   private dragging: { x: number; y: number; moved: boolean; button: number; touch: boolean } | null = null;
   /** 画面に触れている指(タッチ操作: 1 本 = タップで選択・ドラッグで移動、2 本 = ピンチで拡大縮小・平行移動) */
   private touches = new Map<number, { x: number; y: number }>();
@@ -76,6 +97,8 @@ export class GameView {
   /** 盤面を作り直して描く。ghosts = 霧の中の影 */
   setState(state: GameState, ghosts: readonly GhostShip[] = []): void {
     this.ghosts = ghosts;
+    this.shown = state;
+    this.following = null;
     this.size = state.map.size;
     this.geo = { size: state.map.size, ...(state.map.grid ? { grid: state.map.grid } : {}) };
     const bounds = boardBounds(this.geo);
@@ -104,17 +127,72 @@ export class GameView {
     this.setHover(null);
   }
 
-  /** 地形はそのままで、艦・鉱山・宝箱だけ作り直す(毎ターンの更新用。タイル全体を作り直すより軽い)。ghosts = 霧の中の影 */
-  updateEntities(state: GameState, ghosts: readonly GhostShip[] = []): void {
-    if (!this.tiles) return this.setState(state, ghosts);
+  /**
+   * 地形はそのままで、艦・鉱山・宝箱だけ直す(毎ターンの更新用。タイル全体を作り直すより軽い)。ghosts = 霧の中の影。
+   * moves の艦は、元の位置から旋回の軌跡で動かす(docs/m7-ship-motion-plan.md §3-3)。全部動き終わったら解決する。
+   */
+  updateEntities(state: GameState, ghosts: readonly GhostShip[] = [], moves: readonly ShipMove[] = [], opts: MoveOptions = {}): Promise<void> {
+    if (!this.tiles) {
+      this.setState(state, ghosts);
+      return Promise.resolve();
+    }
     this.ghosts = ghosts;
+    this.shown = state;
+    // 動き出す前の向き(sync は止まっている艦の向きを直すので、先に取る)。表示していなかった艦は undefined
+    const before = new Map(moves.map((m) => [m.shipId, this.ships.isMoving(m.shipId) ? undefined : this.ships.yawOf(m.shipId)]));
+    this.ships.sync(state, this.tops, new Set(moves.map((m) => m.shipId)));
+    const done = moves.map((m) => this.startMove(state, m, before.get(m.shipId), opts));
+    this.rebuildStatics();
+    if (done.length === 0) return Promise.resolve();
+    return Promise.all(done).then(() => undefined);
+  }
+
+  /** 動いている艦を、すべて終点へ飛ばして終える(霧の視点の切り替えの前など) */
+  finishMoves(): void {
+    this.ships.finishAll();
+  }
+
+  /** その艦が動いている最中か(動いている艦は選べない・狙えない) */
+  isMoving(shipId: string): boolean {
+    return this.ships.isMoving(shipId);
+  }
+
+  /** 艦以外の物を作り直す。動いている艦の影は、動き終わるまで出さない */
+  private rebuildStatics(): void {
+    if (!this.shown) return;
     if (this.entities) {
       this.scene.remove(this.entities.group);
       disposeGroup(this.entities.group);
     }
-    this.entities = buildStatics(state, this.tops, ghosts);
+    const moving = new Set(this.ships.movingIds());
+    this.entities = buildStatics(this.shown, this.tops, this.ghosts.filter((g) => !g.id || !moving.has(g.id)));
     this.scene.add(this.entities.group);
-    this.ships.sync(state, this.tops);
+  }
+
+  private startMove(state: GameState, m: ShipMove, startYaw: number | undefined, opts: MoveOptions): Promise<void> {
+    const e = this.ships.get(m.shipId);
+    const def = e && getShipClass(e.classId);
+    if (!e || !def || m.path.length === 0) return Promise.resolve();
+    const tiles = [m.from, ...m.path];
+    const pts = tiles.map((t) => tileToWorld(t, this.geo));
+    // 霧から出てきた艦は、最初の区間の向きで現れる
+    const yaw0 = startYaw ?? yawOf(pts[1]!.x - pts[0]!.x, pts[1]!.z - pts[0]!.z);
+    const n = state.map.size;
+    const onPath = new Set(tiles.map((t) => t.y * n + t.x));
+    const isClear = (x: number, z: number): boolean => {
+      const t = worldToTile(x, z, this.geo);
+      if (!t) return false;
+      const i = t.y * n + t.x;
+      const terrain = state.map.terrain[i];
+      return terrain === "sea" || terrain === "shoal" || onPath.has(i);
+    };
+    const tr = planTrajectory(pts, yaw0, motionFor(def), isClear);
+    if (opts.follow && this.motionScale > 0) this.following = m.shipId;
+    const hadGhost = this.ghosts.some((g) => g.id === m.shipId);
+    return this.ships.startMove(m.shipId, tr, this.motionScale * (opts.speed ?? 1), !state.ships[m.shipId]).then(() => {
+      if (this.following === m.shipId) this.following = null;
+      if (hadGhost && !this.disposed) this.rebuildStatics();
+    });
   }
 
   /** 霧で見えないマス(暗く覆う)。空配列で消す。clearHighlights では消えない */
@@ -252,6 +330,11 @@ export class GameView {
     this.rig.update(Math.min(this.clock.getDelta(), 0.1));
     this.entities?.update(this.clock.elapsedTime);
     this.ships.update(this.clock.elapsedTime);
+    if (this.following) {
+      const p = this.ships.movingPosition(this.following);
+      if (p) this.rig.panTo(p.x, p.z);
+      else this.following = null;
+    }
     // 影の範囲(光源のカメラ)は注視点に追従させる。盤面が広くても注視点まわりだけ高精細にする
     const f = this.rig.focusPoint;
     this.sun.position.set(f.x - 8, 22, f.z + 6);

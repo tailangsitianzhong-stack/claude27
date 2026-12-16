@@ -12,6 +12,8 @@ import { PLAYER_COLORS } from "../palette";
 
 /** 霧の中の影(見失った敵艦の最後に見た位置、docs/m6-fog.md §7) */
 export interface GhostShip {
+  /** 艦の ID(分かっていれば。動いている艦の影は、動き終わるまで出さない) */
+  id?: string;
   classId: string;
   owner: number;
   pos: Coord;

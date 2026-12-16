@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { SHIP_CLASSES, createGame } from "@kantai/core";
+import { SHIP_CLASSES, createGame, getShipClass } from "@kantai/core";
 import type { Chest, Mine } from "@kantai/core";
 import { buildEntities, headingFor } from "./models/entities";
 import { buildFlag } from "./models/flag";
@@ -306,5 +306,86 @@ describe("艦の層(ShipLayer: 艦の物を ID ごとに持ち続ける)", () =>
     layer.clear();
     expect(layer.group.children).toHaveLength(0);
     expect(layer.ids()).toEqual([]);
+  });
+  describe("移動のアニメーション(startMove)", () => {
+    /** 艦 s を東へ 3 マス動かした盤面と、その軌跡 */
+    const setup = async () => {
+      const { ShipLayer } = await import("./models/shipLayer");
+      const { planTrajectory } = await import("./motion/trajectory");
+      const { motionFor } = await import("./motion/params");
+      const { state, tops } = game();
+      const layer = new ShipLayer();
+      layer.sync(state, tops);
+      const s = Object.values(state.ships)[0]!;
+      const to = { x: s.pos.x + 3, y: s.pos.y };
+      const moved = clone(state);
+      moved.ships[s.id]!.pos = to;
+      const pts = [s.pos, { x: s.pos.x + 1, y: s.pos.y }, { x: s.pos.x + 2, y: s.pos.y }, to].map((c) => ({ x: c.x + 0.5, z: c.y + 0.5 }));
+      const tr = planTrajectory(pts, 0, motionFor(getShipClass(s.classId)!));
+      return { layer, state, moved, tops, s, to, tr };
+    };
+
+    it("元の位置から動き出し、途中は経路の上、終わるとマスの中心で止まって向きを覚える", async () => {
+      const { layer, moved, tops, s, to, tr } = await setup();
+      layer.sync(moved, tops, new Set([s.id])); // 盤面は先に行き先へ(ルールは即座)
+      let done = false;
+      const p = layer.startMove(s.id, tr).then(() => (done = true));
+      const o = layer.get(s.id)!.model.object;
+      expect(o.position.x).toBeCloseTo(s.pos.x + 0.5, 5); // 表示はまだ元の位置
+      expect(layer.isMoving(s.id)).toBe(true);
+      layer.update(10); // 最初の update が動き出しの時刻
+      layer.sync(moved, tops); // 動いている間の sync は位置を上書きしない
+      layer.update(10 + tr.duration / 2);
+      expect(o.position.x).toBeGreaterThan(s.pos.x + 0.6);
+      expect(o.position.x).toBeLessThan(to.x + 0.4);
+      expect(o.position.z).toBeCloseTo(s.pos.y + 0.5, 1);
+      expect(o.position.y).toBeCloseTo(0.1, 5);
+      layer.update(10 + tr.duration + 0.01);
+      await p;
+      expect(done).toBe(true);
+      expect(layer.isMoving(s.id)).toBe(false);
+      expect([o.position.x, o.position.z]).toEqual([to.x + 0.5, to.y + 0.5]);
+      expect(o.rotation.y).toBeCloseTo(tr.poses[tr.poses.length - 1]!.yaw, 5);
+      layer.sync(moved, tops);
+      expect(o.rotation.y).toBeCloseTo(tr.poses[tr.poses.length - 1]!.yaw, 5); // 以後も覚えた向き
+    });
+
+    it("速さの倍率で早く終わる。finishAll で打ち切ると終点に置いて解決する", async () => {
+      const { layer, moved, tops, s, to, tr } = await setup();
+      layer.sync(moved, tops, new Set([s.id]));
+      const p = layer.startMove(s.id, tr, 2);
+      layer.update(0);
+      layer.update(tr.duration / 2 + 0.01);
+      await p;
+      const q = layer.startMove(s.id, tr);
+      layer.update(5);
+      layer.finishAll();
+      await q;
+      expect(layer.get(s.id)!.model.object.position.x).toBe(to.x + 0.5);
+    });
+
+    it("盤面から消えた艦(霧に入った・機雷で沈んだ)は、動き終わるまで残してから消す", async () => {
+      const { layer, state, tops, s, tr } = await setup();
+      const gone = clone(state);
+      delete gone.ships[s.id];
+      layer.sync(gone, tops, new Set([s.id]));
+      expect(layer.get(s.id)).toBeDefined();
+      const p = layer.startMove(s.id, tr, 1, true);
+      layer.update(0);
+      layer.sync(gone, tops); // 動いている間は残る
+      expect(layer.get(s.id)).toBeDefined();
+      layer.update(tr.duration + 0.01);
+      await p;
+      expect(layer.get(s.id)).toBeUndefined();
+      expect(layer.group.children).toHaveLength(Object.keys(gone.ships).length);
+    });
+
+    it("速さ 0(アニメーションなし)はすぐ終点に置く", async () => {
+      const { layer, moved, tops, s, to, tr } = await setup();
+      layer.sync(moved, tops, new Set([s.id]));
+      await layer.startMove(s.id, tr, 0);
+      expect(layer.isMoving(s.id)).toBe(false);
+      expect(layer.get(s.id)!.model.object.position.x).toBe(to.x + 0.5);
+    });
   });
 });
