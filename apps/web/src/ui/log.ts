@@ -1,5 +1,10 @@
 import { type GameEvent, type GameState, getCardDef, getCommanderDef, getShipClass } from "@kantai/core";
+import { icon } from "../icons";
 import { PLAYER_SHAPES } from "../view3d/palette";
+
+/** 艦の名前の前に付ける目印(表示のときに艦の絵に置き換える。文字だけで読むと目印は見えない) */
+const SHIP_MARK = "\uE000";
+const SHIP_END = "\uE001";
 
 /**
  * イベント → ログの 1 行(日本語)。ログに出さないものは null。
@@ -12,7 +17,7 @@ export function describeEvent(e: GameEvent, before: GameState, after: GameState)
   };
   const ship = (id: string) => {
     const s = after.ships[id] ?? before.ships[id];
-    return s ? `${who(s.owner)}の${getShipClass(s.classId)?.name ?? s.classId}` : "艦";
+    return s ? `${who(s.owner)}の${SHIP_MARK}${s.classId}${SHIP_END}${getShipClass(s.classId)?.name ?? s.classId}` : "艦";
   };
   const target = (t: string | { hq: number }) => (typeof t === "string" ? ship(t) : `${who(t.hq)}の母港`);
   const source = (t: string | { hq: number }) => (typeof t === "string" ? ship(t) : `${who(t.hq)}の母港`);
@@ -29,8 +34,8 @@ export function describeEvent(e: GameEvent, before: GameState, after: GameState)
       const r = { resources: "資源", card: "カード", blueprint: "設計図" }[e.result];
       return `${who(e.player)}が宝箱(T${e.tier})を開けた → ${r}`;
     }
-    case "BlueprintAcquired": return `★ ${who(e.player)}が設計図「${getShipClass(e.classId)?.name}」を入手!`;
-    case "ShipLaunched": return `${who(e.player)}の${getShipClass(e.classId)?.name}が就役`;
+    case "BlueprintAcquired": return `★ ${who(e.player)}が設計図「${SHIP_MARK}${e.classId}${SHIP_END}${getShipClass(e.classId)?.name}」を入手!`;
+    case "ShipLaunched": return `${who(e.player)}の${SHIP_MARK}${e.classId}${SHIP_END}${getShipClass(e.classId)?.name}が就役`;
     case "PlayerEliminated": return `☠ ${who(e.player)}が脱落${e.by !== null ? `(${who(e.by)}が撃破)` : ""}`;
     case "GameOver": return e.winner === null ? "ゲーム終了(勝者なし)" : `ゲーム終了: ${who(e.winner)}の勝ち`;
     case "CardPlayed": {
@@ -78,7 +83,7 @@ export class Log {
     this.render();
   }
   private render(): void {
-    this.el.innerHTML = this.lines.slice(-14).map((l) => `<div>${l.replace(/[<>&]/g, "")}</div>`).join("");
+    this.el.innerHTML = this.lines.slice(-14).map((l) => `<div>${l.replace(/[<>&]/g, "").replace(/\uE000(\w+)\uE001/g, (_, id: string) => icon(`ship:${id}`, { size: 22, tip: false }))}</div>`).join("");
     this.el.scrollTop = this.el.scrollHeight;
   }
 }

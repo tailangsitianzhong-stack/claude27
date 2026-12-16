@@ -7,11 +7,6 @@ export const PENDING: ReadonlySet<string> = new Set([
   // 指揮官の系統(P4)
   "theme:attack", "theme:economy", "theme:mobility", "theme:defense",
   "theme:intel", "theme:raid",
-  // 艦(P2。3D モデルから生成)
-  "ship:patrol", "ship:destroyer", "ship:cruiser", "ship:old_battleship",
-  "ship:mikasa", "ship:dreadnought", "ship:kongo", "ship:warspite",
-  "ship:hood", "ship:nagato", "ship:bismarck", "ship:vanguard",
-  "ship:musashi", "ship:missouri", "ship:yamato", "ship:iowa",
   // カード(P3)
   "card:emergency_repair", "card:salvo", "card:smoke", "card:boost",
   "card:armor_piercing", "card:supply_convoy", "card:mine_laying", "card:special_tax",

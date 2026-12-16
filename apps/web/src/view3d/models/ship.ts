@@ -116,12 +116,17 @@ export interface ShipModel {
   width: number;
 }
 
+export interface ShipLook {
+  /** 絵(アイコン)用: 旗と航跡を付けず、持ち主の色の代わりにこの色を帯・艦首甲板に使う */
+  icon?: { tint: number };
+}
+
 /**
  * 艦の低ポリモデル。船首が +x、上が +y。
  * 艦種(hull / length / turrets)・国・艦ごとの STYLE から手続き的に作る。
  * owner のプレイヤー色は、舷側の帯・艦首甲板・旗で示す。
  */
-export function buildShip(classId: string, owner: number, heading: Heading = { dx: 1, dz: 0 }, phase = 0): ShipModel {
+export function buildShip(classId: string, owner: number, heading: Heading = { dx: 1, dz: 0 }, phase = 0, look: ShipLook = {}): ShipModel {
   const def = getShipClass(classId);
   const nation = def?.nation ?? "none";
   const st = STYLE[classId] ?? DEFAULT_STYLE;
@@ -130,7 +135,7 @@ export function buildShip(classId: string, owner: number, heading: Heading = { d
   const { length: L, width: W } = def ? shipDimensions(def) : { length: 0.8, width: 0.22 };
   const hullColor = NATION_HULL[nation] ?? NATION_HULL.none!;
   const deckColor = NATION_DECK[nation] ?? NATION_DECK.none!;
-  const pc = PLAYER_COLORS[owner % 4]!;
+  const pc = look.icon?.tint ?? PLAYER_COLORS[owner % 4]!;
   const big = hullType === "battleship";
   const hullH = big ? 0.11 : hullType === "cruiser" ? 0.1 : 0.085;
   const deckY = 0.04 + hullH; // 甲板面の高さ
@@ -256,9 +261,11 @@ export function buildShip(classId: string, owner: number, heading: Heading = { d
 
   const bob = new THREE.Group(); // 揺れる部分(船体・旗)
   bob.scale.set(1, 1.35, 1); // 上から見て分かりやすいよう、背を少し高くする(デフォルメ)
-  bob.add(body, pole, flag.object);
+  if (look.icon) bob.add(body);
+  else bob.add(body, pole, flag.object);
   const root = new THREE.Group();
-  root.add(bob, wake);
+  if (look.icon) root.add(bob);
+  else root.add(bob, wake);
   root.rotation.y = Math.atan2(-heading.dz, heading.dx);
 
   return {

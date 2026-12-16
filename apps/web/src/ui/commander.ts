@@ -40,7 +40,7 @@ export interface CommanderView {
     aura: number;
     skill: { name: string; text: string; cooldown: number; cooldownNow: number; nextCooldown: number; problem: string | null; needsMine: boolean; mines: { id: string; label: string }[] };
     /** 母港に隣接した自艦と、乗せられない理由(乗せられるなら null) */
-    assignable: { shipId: string; name: string; hp: string; current: boolean; reason: string | null }[];
+    assignable: { shipId: string; classId: string; name: string; hp: string; current: boolean; reason: string | null }[];
   };
 }
 
@@ -87,7 +87,7 @@ export function commanderView(state: GameState, pid: PlayerId): CommanderView {
     },
     assignable: ships
       .filter((s) => s.id === cmd.shipId || queries.isAdjacentToHq(state, s))
-      .map((s) => ({ shipId: s.id, name: shipName(s), hp: `${s.hp}/${getShipClass(s.classId)?.hp ?? "?"}`, current: s.id === cmd.shipId, reason: assignProblem(state, pid, s) })),
+      .map((s) => ({ shipId: s.id, classId: s.classId, name: shipName(s), hp: `${s.hp}/${getShipClass(s.classId)?.hp ?? "?"}`, current: s.id === cmd.shipId, reason: assignProblem(state, pid, s) })),
   };
   return view;
 }

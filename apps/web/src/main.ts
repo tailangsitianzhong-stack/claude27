@@ -348,7 +348,7 @@ function describeTile(t: Coord): string {
   const chest = Object.values(state.chests).find((c) => c.pos.x === t.x && c.pos.y === t.y);
   if (chest) lines.push(`${ic("map:chest")} 宝箱 T${chest.tier}${chest.opened ? "(開封済み)" : ""}`);
   const ship = queries.shipAt(state, t);
-  if (ship) lines.push(`${getShipClass(ship.classId)?.name} ${ic("stat:hp")}${ship.hp}・${owner(ship.owner)}`);
+  if (ship) lines.push(`${ic(`ship:${ship.classId}`)} ${getShipClass(ship.classId)?.name} ${ic("stat:hp")}${ship.hp}・${owner(ship.owner)}`);
   const trap = Object.values(state.traps).find((tr) => tr.owner === me() && tr.pos.x === t.x && tr.pos.y === t.y);
   if (trap) lines.push(`${ic("map:trap")} 自分の機雷(${trap.damage} ダメージ)`);
   const hq = state.players.find((p) => p.hq.pos.x === t.x && p.hq.pos.y === t.y);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CARD_DEFS, COMMANDER_DEFS, SHIP_CLASSES } from "@kantai/core";
-import { DRAWN, PENDING, hasIcon, icon, iconLabel, missingIds, spriteMarkup } from "./index";
+import { DRAWN, GENERATED_KINDS, PENDING, hasIcon, icon, iconLabel, missingIds, spriteMarkup } from "./index";
 import { THEME_KEY, kindOf, requiredIds } from "./registry";
 
 describe("アイコンの ID", () => {
@@ -27,6 +27,14 @@ describe("アイコンの ID", () => {
       expect(PENDING.has(id), `描いたのに PENDING に残っている: ${id}`).toBe(false);
     }
     for (const id of PENDING) expect(required.has(id), `PENDING に一覧にない ID: ${id}`).toBe(true);
+  });
+
+  it("艦の絵は 3D モデルから起動時に作る(PENDING にも DRAWN にも載せない)", () => {
+    expect(GENERATED_KINDS).toEqual(["ship"]);
+    for (const id of Object.keys(SHIP_CLASSES)) {
+      expect(PENDING.has(`ship:${id}`), id).toBe(false);
+      expect(`ship:${id}` in DRAWN, id).toBe(false);
+    }
   });
 
   it("全 ID に名前がある(ID のままになっていない)", () => {

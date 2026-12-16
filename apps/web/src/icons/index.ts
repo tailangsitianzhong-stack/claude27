@@ -8,19 +8,28 @@
 import { DRAWN } from "./drawn";
 import { iconLabel } from "./labels";
 import { PENDING } from "./pending";
-import { requiredIds } from "./registry";
+import { kindOf, requiredIds } from "./registry";
+import { renderShipIcons } from "./shipIcons";
 
 export { iconLabel } from "./labels";
 export { DRAWN, PENDING };
 
 const symbolId = (id: string) => `i-${id.replace(":", "-")}`;
 
-/** 描いてあるか */
-export const hasIcon = (id: string): boolean => id in DRAWN;
+/** 起動時に作る絵(艦: 3D モデルから)。ID → 画像(data URL) */
+const GENERATED: Record<string, string> = {};
+/** 起動時に作る絵の種類(PENDING には載せない) */
+export const GENERATED_KINDS: readonly string[] = ["ship"];
+
+/** 描いてある(または作ってある)か */
+export const hasIcon = (id: string): boolean => id in DRAWN || id in GENERATED;
 
 /** すべての絵を <symbol> にまとめたもの */
 export function spriteMarkup(): string {
-  const symbols = Object.entries(DRAWN).map(([id, body]) => `<symbol id="${symbolId(id)}" viewBox="0 0 24 24">${body}</symbol>`);
+  const symbols = [
+    ...Object.entries(DRAWN).map(([id, body]) => `<symbol id="${symbolId(id)}" viewBox="0 0 24 24">${body}</symbol>`),
+    ...Object.entries(GENERATED).map(([id, url]) => `<symbol id="${symbolId(id)}" viewBox="0 0 24 24"><image href="${url}" width="24" height="24"/></symbol>`),
+  ];
   return `<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">${symbols.join("")}</svg>`;
 }
 
@@ -54,6 +63,7 @@ export function iconValue(id: string, value: string | number, opts: IconOptions 
 /** 画面に絵のスプライトを入れる(1 回だけ) */
 export function installSprite(doc: Document = document): void {
   if (doc.getElementById("icon-sprite")) return;
+  Object.assign(GENERATED, renderShipIcons()); // WebGL が使えなければ空(絵は「不明」になる)
   const host = doc.createElement("div");
   host.id = "icon-sprite";
   host.innerHTML = spriteMarkup();
@@ -62,7 +72,7 @@ export function installSprite(doc: Document = document): void {
 
 /** 描いてない ID(PENDING にも載っていないもの = 描き忘れ)。テストが使う */
 export function missingIds(): string[] {
-  return requiredIds().filter((id) => !hasIcon(id) && !PENDING.has(id));
+  return requiredIds().filter((id) => !hasIcon(id) && !PENDING.has(id) && !GENERATED_KINDS.includes(kindOf(id)));
 }
 
 // ------------------------------------------------------------ 長押し・重ねたときの説明

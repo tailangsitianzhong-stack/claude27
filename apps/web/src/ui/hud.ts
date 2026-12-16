@@ -161,7 +161,7 @@ export class Hud {
     const p = queries.getPlayer(state, pid);
     const queue = p.dock.queue
       .map(
-        (o, i) => `<div class="q"><b>${esc(nameOf(o.classId))}</b><span data-tip="完成まであと ${o.remaining} ターン">${iconValue("st:cooldown", o.remaining, { size: 16, tip: false })}</span>
+        (o, i) => `<div class="q">${icon(`ship:${o.classId}`, { size: 36, tip: false })}<b>${esc(nameOf(o.classId))}</b><span data-tip="完成まであと ${o.remaining} ターン">${iconValue("st:cooldown", o.remaining, { size: 16, tip: false })}</span>
           <button data-act="cancel" data-index="${i}" title="返金 50%">取消</button></div>`,
       )
       .join("");
@@ -287,7 +287,7 @@ function commanderTab(v: CommanderView): string {
   const assign = c.assignable.length
     ? c.assignable
         .map(
-          (a) => `<div class="q"><b>${esc(a.name)}</b><span>${statHtml("stat:hp", a.hp)}${a.current ? "・旗艦" : ""}</span>
+          (a) => `<div class="q">${icon(`ship:${a.classId}`, { size: 36, tip: false })}<b>${esc(a.name)}</b><span>${statHtml("stat:hp", a.hp)}${a.current ? "・旗艦" : ""}</span>
           ${a.current ? "" : `<button data-act="cmd-assign" data-ship="${a.shipId}" ${a.reason ? `disabled title="${esc(a.reason)}"` : ""}>乗せる</button>`}</div>`,
         )
         .join("")
@@ -332,14 +332,14 @@ function shipCard(o: BuildOption, have: Resources): string {
     .map((t) => `<span class="trait ${t === "thin_deck" ? "weak" : ""}" title="${esc(TRAIT_TEXT[t].desc)}"><b>${esc(TRAIT_TEXT[t].name)}</b> ${esc(TRAIT_TEXT[t].desc)}</span>`)
     .join("");
   const nation = d.nation ? `<small>${NATION_NAME[d.nation]}</small>` : "";
-  return `<div class="ship r-${d.rarity} ${o.canBuild ? "" : "off"}">
+  return `<div class="ship r-${d.rarity} ${o.canBuild ? "" : "off"}"><div class="sp">${icon(`ship:${d.id}`, { size: 72, tip: false })}</div><div class="sb">
     <div class="head"><span class="badge">${RARITY_LABEL[d.rarity]}</span><b>${esc(d.name)}</b>${nation}
       <span class="cost"><span class="${short(o.cost.iron, have.iron)}">${iconValue("res:iron", o.cost.iron, { size: 16 })}</span>
       <span class="${short(o.cost.gold, have.gold)}">${iconValue("res:gold", o.cost.gold, { size: 16 })}</span><span data-tip="建造に ${d.buildTurns} ターン">${iconValue("st:cooldown", d.buildTurns, { size: 14, tip: false })}</span></span></div>
     <div class="stats">${statHtml("stat:hp", d.hp)}${statHtml("stat:atk", d.atk)}${statHtml("stat:arm", d.arm)}${statHtml("stat:rng", d.rng)}${statHtml("stat:mov", d.mov)}${statHtml("stat:powder", d.powder)}</div>
     ${traits}${historyHtml(d)}
     <div class="foot">${o.reason ? `<small class="why">${esc(o.reason)}</small>` : "<span></span>"}
-      <button data-act="build" data-cls="${d.id}" ${o.canBuild ? "" : "disabled"}>建造</button></div></div>`;
+      <button data-act="build" data-cls="${d.id}" ${o.canBuild ? "" : "disabled"}>建造</button></div></div></div>`;
 }
 
 function historyHtml(d: BuildOption["def"]): string {

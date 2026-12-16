@@ -46,7 +46,10 @@
       #shop .mine { background: rgba(245,197,24,.12); border: 1px solid rgba(245,197,24,.4); border-radius: 6px; padding: 6px 8px; margin-top: 8px; display: flex; gap: 8px; align-items: center; justify-content: space-between; }
       #shop .ships { display: grid; gap: 7px; }
       #shop .ship { border: 1px solid rgba(160,200,235,.25); border-left-width: 4px; border-radius: 6px; padding: 6px 8px; background: rgba(255,255,255,.05); }
+      #shop .ship { display: flex; gap: 8px; align-items: flex-start; }
+      #shop .ship .sp { flex: none; width: 72px; padding-top: 2px; } #shop .ship .sb { flex: 1; min-width: 0; }
       #shop .ship.off { opacity: .62; }
+      #shop .q .ic { flex: none; margin: -4px 0; }
       #shop .ship.r-G { border-left-color: #8b939c; } #shop .ship.r-U { border-left-color: #4ade80; } #shop .ship.r-R { border-left-color: #60a5fa; }
       #shop .ship.r-SR { border-left-color: #c084fc; } #shop .ship.r-LR { border-left-color: #fbbf24; }
       #shop .head { display: flex; align-items: baseline; gap: 6px; } #shop .head .cost { margin-left: auto; display: flex; gap: 8px; align-items: baseline; }
@@ -71,7 +74,7 @@
       #bar .timer.low { background: #b91c1c; animation: blink 1s infinite; }
       @keyframes blink { 50% { opacity: .55; } }
       #unit { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); min-width: 380px; background: rgba(8,24,40,.88); border: 1px solid rgba(160,200,235,.3); border-radius: 10px; padding: 8px 14px; font-size: 13px; pointer-events: none; }
-      #unit .uh { font-size: 15px; } #unit .st { margin-left: 8px; font-size: 12px; color: #8fd0a0; }
+      #unit .uh { font-size: 15px; display: flex; align-items: center; gap: 6px; } #unit .uh .usp { display: inline-flex; margin: -4px 0; } #unit .st { margin-left: 8px; font-size: 12px; color: #8fd0a0; }
       #unit .ub { display: flex; gap: 12px; color: #b7cfe4; margin: 3px 0; align-items: center; } #unit .uh .ic, #unit .st .ic, #unit .t .ic { margin-right: 3px; vertical-align: -3px; } #unit .ub b { color: #fff; }
       #unit .t { color: #ffd166; font-size: 12px; }
       #unit .pv { margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(160,200,235,.2); } #unit .pv b { color: #ff8a80; font-size: 15px; } #unit .pv em { color: #ff5252; font-style: normal; font-weight: 700; }
