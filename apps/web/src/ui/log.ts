@@ -8,6 +8,10 @@ const SHIP_END = "\uE001";
 /** カード名の前の目印(同じく絵に置き換える) */
 const CARD_MARK = "\uE002";
 const CARD_END = "\uE003";
+/** 指揮官名の前の目印 */
+const CMD_MARK = "\uE004";
+const CMD_END = "\uE005";
+const cmdName = (id: string) => `${CMD_MARK}${id}${CMD_END}${getCommanderDef(id)?.name ?? id}`;
 const card = (id: string) => `${CARD_MARK}${id}${CARD_END}${getCardDef(id)?.name ?? id}`;
 
 /**
@@ -49,11 +53,11 @@ export function describeEvent(e: GameEvent, before: GameState, after: GameState)
     case "FieldChanged": return e.defId === null ? "フィールドの効果が切れた" : `フィールド「${card(e.defId)}」が場に出た`;
     case "DeckReshuffled": return `山札が尽きたので、捨て札を混ぜ直した(${e.size} 枚)`;
     case "TrapTriggered": return `※ ${ship(e.shipId)}が機雷に触れた!`;
-    case "CommanderChosen": return `${who(e.player)}が指揮官「${getCommanderDef(e.defId)?.name ?? e.defId}」を選んだ`;
+    case "CommanderChosen": return `${who(e.player)}が指揮官「${cmdName(e.defId)}」を選んだ`;
     case "CommanderAssigned": return `${who(e.player)}が指揮官を${ship(e.shipId)}に乗せた`;
     case "CommanderSkillUsed": {
       const d = getCommanderDef(e.defId);
-      return `★ ${who(e.player)}の${d?.name ?? e.defId}が「${d?.skill.name ?? "スキル"}」を使用`;
+      return `★ ${who(e.player)}の${cmdName(e.defId)}が「${d?.skill.name ?? "スキル"}」を使用`;
     }
     case "CommanderInjured": return `✚ ${who(e.player)}の指揮官が負傷(${e.turns} 手番)`;
     case "CommanderRecovered": return `${who(e.player)}の指揮官が母港に復帰した`;
@@ -86,7 +90,7 @@ export class Log {
     this.render();
   }
   private render(): void {
-    this.el.innerHTML = this.lines.slice(-14).map((l) => `<div>${l.replace(/[<>&]/g, "").replace(/\uE000(\w+)\uE001/g, (_, id: string) => icon(`ship:${id}`, { size: 22, tip: false })).replace(/\uE002(\w+)\uE003/g, (_, id: string) => icon(`card:${id}`, { size: 20, tip: false }))}</div>`).join("");
+    this.el.innerHTML = this.lines.slice(-14).map((l) => `<div>${l.replace(/[<>&]/g, "").replace(/\uE000(\w+)\uE001/g, (_, id: string) => icon(`ship:${id}`, { size: 22, tip: false })).replace(/\uE002(\w+)\uE003/g, (_, id: string) => icon(`card:${id}`, { size: 20, tip: false })).replace(/\uE004(\w+)\uE005/g, (_, id: string) => icon(`cmd:${id}`, { size: 20, tip: false }))}</div>`).join("");
     this.el.scrollTop = this.el.scrollHeight;
   }
 }

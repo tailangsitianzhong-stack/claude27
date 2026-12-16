@@ -7,14 +7,15 @@
  */
 import { DRAWN as BASE_DRAWN } from "./drawn";
 import { CARD_ICONS } from "./drawnCards";
+import { CMD_ICONS } from "./drawnCmd";
 import { iconLabel } from "./labels";
 import { PENDING } from "./pending";
 import { kindOf, requiredIds } from "./registry";
 import { renderShipIcons } from "./shipIcons";
 
 export { iconLabel } from "./labels";
-/** 描いてある絵のすべて(基本 + カード) */
-const DRAWN: Record<string, string> = { ...BASE_DRAWN, ...CARD_ICONS };
+/** 描いてある絵のすべて(基本 + カード + 指揮官・スキル・系統・特性) */
+const DRAWN: Record<string, string> = { ...BASE_DRAWN, ...CARD_ICONS, ...CMD_ICONS };
 export { DRAWN, PENDING };
 
 const symbolId = (id: string) => `i-${id.replace(":", "-")}`;

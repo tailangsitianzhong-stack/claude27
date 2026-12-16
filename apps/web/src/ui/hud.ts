@@ -12,6 +12,7 @@ import {
   marketPrice,
   queries,
 } from "@kantai/core";
+import { THEME_KEY } from "../icons/registry";
 import { icon, iconStat as statHtml, iconValue } from "../icons";
 import { PLAYER_COLORS, PLAYER_SHAPES } from "../view3d/palette";
 import { type HandCard, handOf, needsBoardTarget } from "./cards";
@@ -260,16 +261,19 @@ export class Hud {
   }
 }
 
+/** 系統の紋章 + 名前(例: 攻撃) */
+const themeBadge = (theme: string) => `<span class="badge th">${icon(`theme:${THEME_KEY[theme] ?? "attack"}`, { size: 14, tip: false })}${esc(theme)}</span>`;
+
 function commanderTab(v: CommanderView): string {
   if (!v.chosen) {
     if (v.offers.length === 0) return `<p class="note">この試合に指揮官はいません。</p>`;
     return `<p class="note">指揮官を 1 人選びます(選ぶと変えられません)。選んだら、母港に隣接した艦に乗せると効果が出ます。</p>
       <div class="hand">${v.offers
         .map(
-          (o) => `<div class="card k-cmd"><div class="head"><span class="badge">${esc(o.theme)}</span><b>${esc(o.name)}</b></div>
+          (o) => `<div class="card k-cmd"><div class="sp">${icon(`cmd:${o.defId}`, { size: 64, tip: false })}</div><div class="sb"><div class="head">${themeBadge(o.theme)}<b>${esc(o.name)}</b></div>
           <div class="ctext">${esc(o.passive)}</div>
-          <div class="ctext"><b>${esc(o.skill)}</b>(CD ${o.cooldown}): ${esc(o.skillText)}</div>
-          <div class="foot"><span></span><button data-act="cmd-choose" data-def="${o.defId}">この人にする</button></div></div>`,
+          <div class="ctext skl">${icon(`skill:${o.defId}`, { size: 22 })}<span><b>${esc(o.skill)}</b> <span data-tip="使ったあと待つ手番">${iconValue("st:cooldown", o.cooldown, { size: 13, tip: false })}</span> ${esc(o.skillText)}</span></div>
+          <div class="foot"><span></span><button data-act="cmd-choose" data-def="${o.defId}">これにする</button></div></div></div>`,
         )
         .join("")}</div>`;
   }
@@ -280,9 +284,9 @@ function commanderTab(v: CommanderView): string {
   const cd = sk.cooldownNow > 0 ? `あと ${sk.cooldownNow} 手番` : "使えます";
   let skillBtn: string;
   if (sk.needsMine && !sk.problem) {
-    skillBtn = sk.mines.map((m) => `<button data-act="cmd-skill" data-mine="${m.id}">${esc(sk.name)}: ${esc(m.label)}</button>`).join("");
+    skillBtn = sk.mines.map((m) => `<button data-act="cmd-skill" data-mine="${m.id}">${icon(`skill:${c.defId}`, { size: 20, tip: false })} ${esc(sk.name)}: ${esc(m.label)}</button>`).join("");
   } else {
-    skillBtn = `<button data-act="cmd-skill" ${sk.problem ? "disabled" : ""}>${esc(sk.name)}を使う</button>`;
+    skillBtn = `<button data-act="cmd-skill" ${sk.problem ? "disabled" : ""}>${icon(`skill:${c.defId}`, { size: 20, tip: false })} ${esc(sk.name)}を使う</button>`;
   }
   const assign = c.assignable.length
     ? c.assignable
@@ -292,10 +296,10 @@ function commanderTab(v: CommanderView): string {
         )
         .join("")
     : `<div class="q empty">母港に隣接した艦がいません</div>`;
-  return `<div class="card k-cmd"><div class="head"><span class="badge">${esc(c.theme)}</span><b>${esc(c.name)}</b> <small><span data-tip="指揮官のレベル">${iconValue("st:level", c.level, { size: 14, tip: false })}</span> <span data-tip="オーラ内の撃沈数">${iconValue("st:kills", c.kills, { size: 14, tip: false })}</span>(${level})</small></div>
+  return `<div class="card k-cmd"><div class="sp">${icon(`cmd:${c.defId}`, { size: 64, tip: false })}</div><div class="sb"><div class="head">${themeBadge(c.theme)}<b>${esc(c.name)}</b> <small><span data-tip="指揮官のレベル">${iconValue("st:level", c.level, { size: 14, tip: false })}</span> <span data-tip="オーラ内の撃沈数">${iconValue("st:kills", c.kills, { size: 14, tip: false })}</span>(${level})</small></div>
       <div class="ctext">${status}</div>
-      <div class="ctext">${esc(c.passiveText)}</div></div>
-    <h3>スキル <small><span data-tip="使ったあと待つ手番">${iconValue("st:cooldown", sk.cooldown, { size: 14, tip: false })}</span>${sk.nextCooldown !== sk.cooldown ? `(今は ${sk.nextCooldown})` : ""}・${cd}</small></h3>
+      <div class="ctext">${esc(c.passiveText)}</div></div></div>
+    <h3>${icon(`skill:${c.defId}`, { size: 22 })} ${esc(sk.name)} <small><span data-tip="使ったあと待つ手番">${iconValue("st:cooldown", sk.cooldown, { size: 14, tip: false })}</span>${sk.nextCooldown !== sk.cooldown ? `(今は ${sk.nextCooldown})` : ""}・${cd}</small></h3>
     <div class="ctext">${esc(sk.text)}</div>
     <div class="cmdbtns">${skillBtn}</div>
     ${sk.problem ? `<small class="why">${esc(sk.problem)}</small>` : ""}
@@ -329,7 +333,7 @@ function shipCard(o: BuildOption, have: Resources): string {
   const d = o.def;
   const short = (need: number, has: number) => (need > has ? "short" : "");
   const traits = d.traits
-    .map((t) => `<span class="trait ${t === "thin_deck" ? "weak" : ""}" title="${esc(TRAIT_TEXT[t].desc)}"><b>${esc(TRAIT_TEXT[t].name)}</b> ${esc(TRAIT_TEXT[t].desc)}</span>`)
+    .map((t) => `<span class="trait ${t === "thin_deck" ? "weak" : ""}">${icon(`trait:${t}`, { size: 18, tip: false })}<span><b>${esc(TRAIT_TEXT[t].name)}</b> ${esc(TRAIT_TEXT[t].desc)}</span></span>`)
     .join("");
   const nation = d.nation ? `<small>${NATION_NAME[d.nation]}</small>` : "";
   return `<div class="ship r-${d.rarity} ${o.canBuild ? "" : "off"}"><div class="sp">${icon(`ship:${d.id}`, { size: 72, tip: false })}</div><div class="sb">

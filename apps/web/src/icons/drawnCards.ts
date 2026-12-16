@@ -5,19 +5,19 @@
 import { DRAWN, HI, L, hull, line, stroke } from "./drawn";
 
 /** 雲・煙のかたまり(丸を重ねて、外側だけに輪郭を付ける) */
-const blob = (cs: readonly (readonly [number, number, number])[], fill: string) =>
+export const blob = (cs: readonly (readonly [number, number, number])[], fill: string) =>
   `${cs.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${L}" stroke="${L}" stroke-width="3.2"/>`).join("")}${cs.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}"/>`).join("")}`;
 /** 砲弾(原点が中心、先が上) */
-const shell = (x: number, y: number, rot: number, s = 0.85) =>
+export const shell = (x: number, y: number, rot: number, s = 0.85) =>
   `<g transform="translate(${x} ${y}) rotate(${rot}) scale(${s})"><path d="M0-9c2.2 2 3.2 4.2 3.2 6.6V8a1 1 0 0 1-1 1h-4.4a1 1 0 0 1-1-1v-10.4C-3.2-4.8-2.2-7 0-9z" fill="#ffb74d" stroke="${L}" stroke-width="1.7" stroke-linejoin="round"/><path d="M-3.2 3h6.4v2.6h-6.4z" fill="#a1623a" stroke="${L}" stroke-width="1.3"/></g>`;
 const barrel = (x: number, y: number, s: number) =>
   `<g transform="translate(${x} ${y}) scale(${s})"><path d="M-6-9.6c0-1.2 2.7-2 6-2s6 .8 6 2v10c0 1.2-2.7 2.2-6 2.2s-6-1-6-2.2z" fill="#c2662d" stroke="${L}" stroke-width="${1.5 / s}" stroke-linejoin="round"/><path d="M-6-6.6c0 1.2 2.7 2 6 2s6-.8 6-2M-6-2.4c0 1.2 2.7 2 6 2s6-.8 6-2" fill="none" stroke="#7a3b14" stroke-width="1.3"/></g>`;
-const wave = (y: number, color = "#5fc4f0", w = 2) => line(`M2.4 ${y}c2-1.3 3.6-1.3 5.6 0s3.6 1.3 5.6 0 3.6-1.3 5.6 0 1.8.8 2.8.4`, color, w);
-const coin = (x: number, y: number, r: number) =>
+export const wave = (y: number, color = "#5fc4f0", w = 2) => line(`M2.4 ${y}c2-1.3 3.6-1.3 5.6 0s3.6 1.3 5.6 0 3.6-1.3 5.6 0 1.8.8 2.8.4`, color, w);
+export const coin = (x: number, y: number, r: number) =>
   `<circle cx="${x}" cy="${y}" r="${r}" fill="#f5c518" ${stroke}/><circle cx="${x}" cy="${y}" r="${r * 0.62}" fill="#ffd95a" stroke="#b8860b" stroke-width="1"/>`;
 const arrowUp = (x: number, color: string) => line(`M${x} 12V4.4M${x - 3.4} 7.6 ${x} 4l3.4 3.6`, color, 2.2);
 const arrowDown = (x: number, color: string) => line(`M${x} 4v7.6M${x - 3.4} 8.4 ${x} 12l3.4-3.6`, color, 2.2);
-const sprite = (id: string, scaleStr: string) => `<g transform="${scaleStr}">${DRAWN[id]}</g>`;
+export const sprite = (id: string, scaleStr: string) => `<g transform="${scaleStr}">${DRAWN[id]}</g>`;
 
 export const CARD_ICONS: Record<string, string> = {
   // 緊急修理: 艦 + 緑の十字

@@ -17,8 +17,9 @@ describe("アイコンの ID", () => {
     }
   });
 
-  it("描き忘れがない: すべての ID は、描いてあるか、PENDING に載っている", () => {
+  it("描き忘れがない: すべての ID は、描いてあるか、PENDING に載っている(P4 で PENDING は空)", () => {
     expect(missingIds()).toEqual([]);
+    expect(PENDING.size).toBe(0);
   });
 
   it("DRAWN と PENDING は重ならず、どちらも必要な ID の中にだけある(打ち間違いの検出)", () => {
@@ -58,9 +59,9 @@ describe("アイコンの描画", () => {
     expect(g).toContain('width="24"');
     expect(g).toContain('href="#i-res-gold"');
     expect(icon("res:gold", { tip: false })).not.toContain("data-tip");
-    const pending = [...PENDING][0]!;
-    expect(hasIcon(pending)).toBe(false);
-    expect(icon(pending)).toContain('href="#i-ui-unknown"');
+    // 絵がない ID(データにない艦。WebGL のない環境の艦も同じ扱い)
+    expect(hasIcon("card:no_such_card")).toBe(false);
+    expect(icon("card:no_such_card")).toContain('href="#i-ui-unknown"');
   });
 
   it("スプライトに、描いた絵がすべて <symbol> として入っている", () => {

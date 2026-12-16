@@ -32,11 +32,11 @@ export function renderUnitPanel(
       : ship.acted
         ? `${icon("st:acted", { size: 14 })}行動済み`
         : "行動できる";
-    const traits = def.traits.map((t) => `<span class="t"><b>${esc(TRAIT_TEXT[t].name)}</b></span>`).join(" ");
+    const traits = def.traits.map((t) => `<span class="t">${icon(`trait:${t}`, { size: 16 })}<b>${esc(TRAIT_TEXT[t].name)}</b></span>`).join(" ");
     // 指揮官: 旗艦か、オーラの中か
     const cmd = queries.getPlayer(state, ship.owner).commander;
     const cdef = cmd && cmd.injuredTurns === 0 ? getCommanderDef(cmd.defId) : undefined;
-    const cmdTag = !cdef ? "" : cmd!.shipId === ship.id ? `<span class="t flag">${icon("ui:commander", { size: 16 })}<b>旗艦</b> ${esc(cdef.name)}</span>` : cmd!.shipId && inCommanderAura(state, ship) ? `<span class="t flag">${icon("ui:commander", { size: 16 })}${esc(cdef.name)}のオーラ内</span>` : "";
+    const cmdTag = !cdef ? "" : cmd!.shipId === ship.id ? `<span class="t flag">${icon(`cmd:${cdef.id}`, { size: 18 })}<b>旗艦</b> ${esc(cdef.name)}</span>` : cmd!.shipId && inCommanderAura(state, ship) ? `<span class="t flag">${icon(`cmd:${cdef.id}`, { size: 18 })}${esc(cdef.name)}のオーラ内</span>` : "";
     body = `<div class="uh"><span class="usp">${icon(`ship:${def.id}`, { size: 52, tip: false })}</span><b>${esc(def.name)}</b> <span class="st">${status}</span></div>
       <div class="ub">${iconStat("stat:hp", ship.hp, def.hp, 18)}${iconStat("stat:atk", def.atk, undefined, 18)}${iconStat("stat:arm", def.arm, undefined, 18)}${iconStat("stat:rng", st.rng, undefined, 18)}${iconStat("stat:mov", left, st.mov, 18)}${iconStat("stat:powder", st.powder, undefined, 18)}</div>
       <div class="ut">${traits} ${cmdTag}</div>`;
