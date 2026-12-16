@@ -9,7 +9,7 @@ import { HIGHLIGHT_COLORS, type HighlightLayerName } from "./palette";
 export class Highlights {
   readonly group = new THREE.Group();
   private layers = new Map<HighlightLayerName, THREE.InstancedMesh>();
-  private order: HighlightLayerName[] = ["move", "attack", "explore", "select", "hover"];
+  private order: HighlightLayerName[] = ["trap", "move", "attack", "explore", "card", "select", "hover"];
 
   constructor(
     private size: number,

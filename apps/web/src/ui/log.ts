@@ -35,10 +35,11 @@ export function describeEvent(e: GameEvent, before: GameState, after: GameState)
     case "GameOver": return e.winner === null ? "ゲーム終了(勝者なし)" : `ゲーム終了: ${who(e.winner)}の勝ち`;
     case "CardPlayed": {
       const name = getCardDef(e.defId)?.name ?? e.defId;
-      return `🂠 ${who(e.player)}がカード「${name}」${e.target ? `を${ship(e.target.shipId)}に` : ""}使用`;
+      return `◆ ${who(e.player)}がカード「${name}」${e.target ? `を${ship(e.target.shipId)}に` : ""}使用`;
     }
     case "FieldChanged": return e.defId === null ? "フィールドの効果が切れた" : `フィールド「${getCardDef(e.defId)?.name ?? e.defId}」が場に出た`;
-    case "TrapTriggered": return `💥 ${ship(e.shipId)}が機雷に触れた!`;
+    case "DeckReshuffled": return `山札が尽きたので、捨て札を混ぜ直した(${e.size} 枚)`;
+    case "TrapTriggered": return `※ ${ship(e.shipId)}が機雷に触れた!`;
     // TrapPlaced は持ち主以外に見せない(同じ画面を共有するホットシートでも出さない)
     case "ShotFired": return `${source(e.from)}が砲撃 → ${target(e.to)}`;
     default: return null;

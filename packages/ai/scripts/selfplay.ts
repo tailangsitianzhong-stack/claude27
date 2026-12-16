@@ -169,6 +169,23 @@ function report(results: GameResult[]): string {
     );
   }
 
+  // カードの使用(1 人 1 試合あたりの枚数)と、使った人の勝率
+  const cardIds = [...new Set(all.flatMap((x) => Object.keys(x.p.cards ?? {})))].sort();
+  if (cardIds.length > 0) {
+    lines.push("");
+    lines.push("## カードの使用(1 人 1 試合あたり)");
+    lines.push("");
+    lines.push("| カード | 枚数 | 使った人の勝率 | 使わなかった人の勝率 |");
+    lines.push("|---|---|---|---|");
+    for (const id of cardIds) {
+      const used = all.filter((x) => (x.p.cards?.[id] ?? 0) > 0);
+      const unused = all.filter((x) => (x.p.cards?.[id] ?? 0) === 0);
+      const rate = (xs: typeof all) => (xs.length ? pct(xs.filter((x) => x.win).length, xs.length) : "-");
+      lines.push(`| ${id} | ${f1(mean(all.map((x) => x.p.cards?.[id] ?? 0)))} | ${rate(used)} | ${rate(unused)} |`);
+    }
+    lines.push(`| (合計) | ${f1(mean(all.map((x) => Object.values(x.p.cards ?? {}).reduce((a, b) => a + b, 0))))} | | |`);
+  }
+
   lines.push("");
   lines.push("## 艦種別");
   lines.push("");

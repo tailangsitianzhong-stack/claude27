@@ -37,6 +37,8 @@ export interface PlayerResult {
   hqDamageDealt: number;
   chests: number;
   blueprints: number;
+  /** 出したカード(カード ID → 枚数) */
+  cards: Record<string, number>;
   /** 受け取った収入の合計(金) */
   goldIncome: number;
   /** 試合終了時に使い切れずに残った金 */
@@ -112,6 +114,7 @@ export function simulate(seed: number, n: number, opts: SimOptions = {}): GameRe
     hqDamageDealt: 0,
     chests: 0,
     blueprints: 0,
+    cards: {},
     goldIncome: 0,
     endGold: 0,
   }));
@@ -184,6 +187,11 @@ export function simulate(seed: number, n: number, opts: SimOptions = {}): GameRe
           per[e.player]!.goldIncome += e.amount.gold ?? 0;
           const alive = s.players.filter((p) => p.alive).length;
           incomeByRound[s.round] = (incomeByRound[s.round] ?? 0) + goldEquivalent({ gold: e.amount.gold ?? 0, iron: e.amount.iron ?? 0 }) / alive;
+          break;
+        }
+        case "CardPlayed": {
+          const cp = per[e.player]!.cards;
+          cp[e.defId] = (cp[e.defId] ?? 0) + 1;
           break;
         }
         case "ChestOpened":

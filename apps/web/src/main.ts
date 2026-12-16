@@ -1,5 +1,6 @@
-import { type Action, type Coord, type GameEvent, type GameState, applyAction, createGame, getShipClass, queries } from "@kantai/core";
+import { type Action, type Coord, type GameEvent, type GameState, applyAction, cardPlayability, createGame, getShipClass, queries } from "@kantai/core";
 import { decide } from "@kantai/ai";
+import { activeSummary, cardTargetTiles, needsBoardTarget, playAction } from "./ui/cards";
 import { buildGalleryState } from "./gallery";
 import { Hud } from "./ui/hud";
 import { type Selection, key, planFor, previewAt, resolveClick } from "./ui/interaction";
@@ -35,6 +36,8 @@ let seed = seedFromUrl();
 let state: GameState;
 let sel: Selection = null;
 let hoverTile: Coord | null = null;
+/** 対象を選んでいる最中のカード(手札の ID)。盤面をクリックすると、そのマスを対象に出す */
+let pendingCard: string | null = null;
 /** 手番の持ち時間の締め切り(ms)。null = 時計は止まっている */
 let deadline: number | null = null;
 
@@ -42,6 +45,7 @@ const view = new GameView(stage);
 const overlay = new Overlay(el("overlay"));
 const log = new Log(el("log"));
 const hud = new Hud(el("bar"), el("shop"), el("toast"), (a) => userDispatch(a));
+hud.onCardPick = pickCard;
 
 const currentPid = () => queries.currentPlayerId(state);
 
@@ -57,6 +61,7 @@ function startGame(players: SetupPlayer[], newSeed: number): void {
     ? buildGalleryState()
     : createGame({ seed, players: players.map((p) => ({ name: p.name, kind: p.ai ? ("ai" as const) : ("human" as const) })) }).state;
   sel = null;
+  pendingCard = null;
   deadline = null;
   log.clear();
   view.setState(state);
@@ -125,7 +130,7 @@ setInterval(() => {
 }, 200);
 
 /** 盤面(艦・鉱山・宝箱)が変わりうる行動か */
-const CHANGES_BOARD = new Set<Action["type"]>(["MoveShip", "Attack", "Explore", "HQFire", "EndTurn", "UpgradeMine"]);
+const CHANGES_BOARD = new Set<Action["type"]>(["MoveShip", "Attack", "Explore", "HQFire", "EndTurn", "UpgradeMine", "PlayCard"]);
 
 /** 行動を core に渡す。失敗したら理由の文字列を返す */
 function dispatch(action: Action): string | null {
@@ -139,6 +144,8 @@ function dispatch(action: Action): string | null {
   if (state.status === "finished") return finish(r.events);
   if (action.type === "EndTurn") {
     sel = null;
+    pendingCard = null;
+    hud.setPendingCard(null);
     beginTurn();
   } else if (sel?.kind === "ship" && !state.ships[sel.shipId]) sel = null; // 選択中の艦が沈んだ
   renderAll();
@@ -166,16 +173,64 @@ function renderAll(): void {
 
 function renderInfo(): void {
   const cur = queries.getPlayer(state, currentPid());
+  const { field, effects } = activeSummary(state);
   infoEl.innerHTML = `<h1>戦艦カードバトル</h1>
     <div class="row">マップ seed <b>${seed}</b>(${state.players.length} 人)</div>
-    <div class="row">手番 <b>${PLAYER_SHAPES[cur.id]} ${cur.name}</b></div>`;
+    <div class="row">手番 <b>${PLAYER_SHAPES[cur.id]} ${cur.name}</b></div>
+    <div class="row">場 <b>${field ? esc(field) : "なし"}</b></div>
+    ${effects.length ? `<div class="row eff">効果 ${effects.map((e) => `<b>${esc(e)}</b>`).join(" ・ ")}</div>` : ""}`;
 }
+
+// ------------------------------------------------------------ カードの使用
+
+/** 手札のカードが押された。対象を取らないカードはすぐ出し、盤面で選ぶカードは選択待ちにする */
+function pickCard(cardId: string): string | null {
+  if (isAiTurn()) return "CPU の手番です";
+  const pid = currentPid();
+  const p = cardPlayability(state, pid, cardId);
+  if (!p) return "そのカードは手札にありません";
+  if (p.reason) return p.reason;
+  if (!needsBoardTarget(p.def)) {
+    cancelCard();
+    return userDispatch({ type: "PlayCard", player: pid, cardId });
+  }
+  if (pendingCard === cardId) {
+    cancelCard();
+    return null;
+  }
+  // 自艦を選んでいて、その艦が対象にできるなら、そのまま出す
+  if (sel?.kind === "ship") {
+    const ship = state.ships[sel.shipId];
+    const direct = ship && playAction(state, pid, cardId, ship.pos);
+    if (direct && p.def.target === "ownShip") return userDispatch(direct);
+  }
+  pendingCard = cardId;
+  hud.setPendingCard(cardId);
+  refreshHighlights();
+  return null;
+}
+
+function cancelCard(): void {
+  if (pendingCard === null) return;
+  pendingCard = null;
+  hud.setPendingCard(null);
+  refreshHighlights();
+}
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 /** 選択に応じたハイライト: 選択=黄、移動=青緑、攻撃=赤、探索=橙 */
 function refreshHighlights(): void {
   view.clearHighlights();
-  if (!sel) return;
   const pid = currentPid();
+  // 自分の機雷(持ち主にだけ見える)
+  view.setHighlight("trap", Object.values(state.traps).filter((t) => t.owner === pid).map((t) => t.pos));
+  if (pendingCard) {
+    const tiles = [...cardTargetTiles(state, pid, pendingCard).values()].map((t) => ("tile" in t ? t.tile : state.ships[t.shipId]!.pos));
+    view.setHighlight("card", tiles);
+    return;
+  }
+  if (!sel) return;
   const pos = sel.kind === "ship" ? state.ships[sel.shipId]?.pos : sel.kind === "hq" ? queries.getPlayer(state, pid).hq.pos : sel.tile;
   if (pos) view.setHighlight("select", [pos]);
   const plan = planFor(state, pid, sel);
@@ -210,6 +265,8 @@ function describeTile(t: Coord): string {
   if (chest) lines.push(`宝箱 T${chest.tier}${chest.opened ? "(開封済み)" : ""}`);
   const ship = queries.shipAt(state, t);
   if (ship) lines.push(`${getShipClass(ship.classId)?.name} HP ${ship.hp}・${owner(ship.owner)}`);
+  const trap = Object.values(state.traps).find((tr) => tr.owner === currentPid() && tr.pos.x === t.x && tr.pos.y === t.y);
+  if (trap) lines.push(`自分の機雷(${trap.damage} ダメージ)`);
   const hq = state.players.find((p) => p.hq.pos.x === t.x && p.hq.pos.y === t.y);
   if (hq) lines.push(`母港 HP ${hq.hq.hp}・${owner(hq.id)}`);
   return lines.join("<br>");
@@ -228,6 +285,14 @@ view.onClick((t) => {
   if (state.status === "finished") return;
   if (isAiTurn()) return;
   const pid = currentPid();
+  if (pendingCard) {
+    const action = t ? playAction(state, pid, pendingCard, t) : null;
+    if (!action) return hud.showMessage("そのマスには使えません(紫のマスを選んでください)");
+    const err = userDispatch(action);
+    if (err) hud.showMessage(err);
+    else cancelCard();
+    return;
+  }
   const r = resolveClick(state, pid, sel, t);
   if (r.action) {
     const err = userDispatch(r.action);
@@ -244,6 +309,7 @@ view.onClick((t) => {
 window.addEventListener("keydown", (e) => {
   if (e.repeat) return;
   if (e.code === "Escape") {
+    cancelCard();
     sel = null;
     hud.setSelectedMine(null);
     refreshHighlights();

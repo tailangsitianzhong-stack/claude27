@@ -37,6 +37,7 @@ import {
   shipUnit,
   marketPrice,
 } from "@kantai/core";
+import { playCard } from "./cards";
 import { distanceField, navigableNeighbors } from "./nav";
 
 /** 調整用の数字。バランスや強さを変えるときはここだけ触る */
@@ -84,6 +85,11 @@ const DEFAULT_POLICY = {
   defendReachMul: 2,
   /** 母港までこの航行距離より遠い艦は、傷ついても修理に戻らない(往復で戦力が遊ぶため) */
   retreatMaxDist: 12,
+  /** カードを出す条件: 価値 − コスト(金換算)がこれ以上 */
+  cardMinGain: 6,
+  /** 機雷は同時に置く数の上限。敵艦が母港からこの距離以内にいるときだけ置く */
+  trapMax: 3,
+  trapEnemyRange: 14,
 };
 export type Policy = typeof DEFAULT_POLICY;
 export const POLICY: Readonly<Policy> = DEFAULT_POLICY;
@@ -95,7 +101,8 @@ export function decide(state: GameState, pid: PlayerId, policy: Readonly<Policy>
   const end: Action = { type: "EndTurn", player: pid, reason: "manual" };
   if (state.status !== "playing" || queries.currentPlayerId(state) !== pid) return end;
   const ctx = new Ctx(state, pid, policy);
-  return economy(ctx) ?? battle(ctx) ?? movement(ctx) ?? end;
+  // 建造 → カード(火薬の補充より先に。補給船団などは買う代わりになる)→ 補充・強化 → 戦闘 → 移動
+  return economy(ctx, true) ?? playCard(ctx) ?? economy(ctx) ?? battle(ctx) ?? movement(ctx) ?? end;
 }
 
 // ------------------------------------------------------------------ 共通の道具
@@ -113,6 +120,13 @@ class Ctx {
     this.me = queries.getPlayer(state, pid);
     this.ships = queries.shipsOf(state, pid).sort((a, b) => idNum(a.id) - idNum(b.id));
     this.enemies = state.players.filter((p) => p.id !== pid && p.alive).map((p) => p.id);
+  }
+  /** 別の盤面(カードを出した後など)での同じ評価用 */
+  withState(state: GameState): Ctx {
+    return new Ctx(state, this.pid, this.p);
+  }
+  attackValue(target: Unit, pv: AttackPreview, attacker: Ship | null): number {
+    return Math.max(0, attackScore(this, target, pv, attacker));
   }
   private _campaign: PlayerId | null | undefined;
   /** 攻勢の狙いの敵(未発動なら null) */
@@ -149,7 +163,7 @@ const shipValue = (s: Ship): number => {
 
 // ------------------------------------------------------------------ 1. 経済
 
-function economy(c: Ctx): Action | null {
+function economy(c: Ctx, onlyBuild = false): Action | null {
   const { state, pid, me } = c;
   const res = me.resources;
   const build = pickBuild(c);
@@ -157,6 +171,7 @@ function economy(c: Ctx): Action | null {
     if (build.buyIron > 0) return { type: "Buy", player: pid, item: "iron", qty: build.buyIron };
     return { type: "Build", player: pid, classId: build.classId };
   }
+  if (onlyBuild) return null;
 
   // 火薬の補充(建造のあとに残った金で)
   const want = Math.min(

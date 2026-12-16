@@ -67,7 +67,14 @@
       #unit .t { color: #ffd166; font-size: 12px; }
       #unit .pv { margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(160,200,235,.2); } #unit .pv b { color: #ff8a80; font-size: 15px; } #unit .pv em { color: #ff5252; font-style: normal; font-weight: 700; }
       #unit .pv small { color: #b7cfe4; margin-left: 6px; } #unit .pv.hint { color: #8aa9c4; font-size: 12px; }
-      #log { position: fixed; top: 116px; left: 12px; width: 270px; max-height: 260px; overflow: hidden; font-size: 12px; line-height: 1.45; color: #cfe0ef; background: rgba(8,24,40,.6); border-radius: 8px; padding: 6px 10px; pointer-events: none; }
+      #shop .hand { display: grid; gap: 7px; margin-top: 8px; }
+      #shop .card { border: 1px solid rgba(160,200,235,.25); border-left-width: 4px; border-left-color: #d08bff; border-radius: 6px; padding: 6px 8px; background: rgba(255,255,255,.05); }
+      #shop .card.k-field { border-left-color: #5ec8e5; }
+      #shop .card.off { opacity: .62; } #shop .card.picking { outline: 2px solid #d08bff; background: rgba(208,139,255,.15); }
+      #shop .card .ctext { font-size: 12px; color: #c9d9e8; margin: 3px 0; }
+      #shop .pick { margin-top: 8px; padding: 5px 8px; border-radius: 6px; background: rgba(208,139,255,.2); border: 1px solid #d08bff; font-size: 12px; }
+      #info .row.eff { max-width: 260px; white-space: normal; }
+      #log { position: fixed; top: 168px; left: 12px; width: 270px; max-height: 260px; overflow: hidden; font-size: 12px; line-height: 1.45; color: #cfe0ef; background: rgba(8,24,40,.6); border-radius: 8px; padding: 6px 10px; pointer-events: none; }
       #log:empty { display: none; } #log div { margin: 1px 0; }
       #overlay { position: fixed; inset: 0; display: none; place-items: center; z-index: 50; background: rgba(5,15,28,.82); }
       #overlay.show { display: grid; } #overlay.dim { background: rgba(5,15,28,.9); }
@@ -102,6 +109,7 @@
       ホイール ズーム<br />
       右ドラッグ / <kbd>WASD</kbd> 移動<br />
       クリック マスを選択<br />
+      <kbd>Esc</kbd> 選択・カードの取消<br />
       <kbd>N</kbd> 次のマップ
     </div>
     <script type="module" src="/src/main.ts"></script>

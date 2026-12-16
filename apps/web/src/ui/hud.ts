@@ -13,9 +13,10 @@ import {
   queries,
 } from "@kantai/core";
 import { PLAYER_COLORS, PLAYER_SHAPES } from "../view3d/palette";
+import { type HandCard, handOf, needsBoardTarget } from "./cards";
 import { NATION_NAME, RARITY_LABEL, TRAIT_TEXT, esc } from "./text";
 
-type Tab = "build" | "market";
+type Tab = "build" | "market" | "hand";
 const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
 
 /**
@@ -32,6 +33,10 @@ export class Hud {
   private selectedMineId: string | null = null;
   private timerText = "";
   private timerLow = false;
+  /** 対象を選んでいる最中のカード(手札の強調用) */
+  private pendingCard: string | null = null;
+  /** 手札のカードが押されたとき。盤面で対象を選ぶカードの処理は main.ts が持つ */
+  onCardPick: (cardId: string) => string | null = () => null;
 
   constructor(
     private bar: HTMLElement,
@@ -46,6 +51,12 @@ export class Hud {
     };
     bar.addEventListener("click", handle);
     shop.addEventListener("click", handle);
+  }
+
+  setPendingCard(cardId: string | null): void {
+    this.pendingCard = cardId;
+    if (cardId) this.tab = "hand";
+    if (this.state) this.render(this.state);
   }
 
   setSelectedMine(id: string | null): void {
@@ -108,8 +119,9 @@ export class Hud {
   private renderShop(state: GameState, pid: PlayerId): void {
     const tabs = `<div class="tabs">
       <button data-act="tab" data-tab="build" class="${this.tab === "build" ? "on" : ""}">造船</button>
-      <button data-act="tab" data-tab="market" class="${this.tab === "market" ? "on" : ""}">市場</button></div>`;
-    const body = this.tab === "build" ? this.buildTab(state, pid) : this.marketTab(state, pid);
+      <button data-act="tab" data-tab="market" class="${this.tab === "market" ? "on" : ""}">市場</button>
+      <button data-act="tab" data-tab="hand" class="${this.tab === "hand" ? "on" : ""}">手札 ${queries.getPlayer(state, pid).hand.length}</button></div>`;
+    const body = this.tab === "build" ? this.buildTab(state, pid) : this.tab === "market" ? this.marketTab(state, pid) : this.handTab(state, pid);
     const top = this.shop.scrollTop; // 再描画でスクロール位置が戻らないように
     this.shop.innerHTML = tabs + body;
     this.shop.scrollTop = top;
@@ -148,6 +160,14 @@ export class Hud {
       <button data-act="upgrade" data-mine="${m.id}" ${ok ? "" : "disabled"}>Lv${m.level + 1} に強化(金 ${cost})</button></div>`;
   }
 
+  private handTab(state: GameState, pid: PlayerId): string {
+    const hand = handOf(state, pid);
+    if (hand.length === 0) return `<p class="note">手札はありません。毎ターン 1 枚引きます(上限 ${RULES.handLimit} 枚)。宝箱からも出ます。</p>`;
+    const pending = this.pendingCard ? `<div class="pick">対象を選んでください(盤面をクリック。Esc で取消)</div>` : "";
+    return `${pending}<div class="hand">${hand.map((h) => cardHtml(h, this.pendingCard === h.cardId)).join("")}</div>
+      <p class="note">手札 ${hand.length}/${RULES.handLimit}。山札 ${state.deck.length} 枚・捨て札 ${state.discard.length} 枚</p>`;
+  }
+
   private marketTab(state: GameState, pid: PlayerId): string {
     const lim = marketLimits(state, pid);
     const q = this.qty;
@@ -157,7 +177,7 @@ export class Hud {
     const row = (label: string, price: string, act: string, enabled: boolean, extra = "") =>
       `<div class="mrow"><span>${label}</span><small>${price}</small>
         <button data-act="${act}" ${enabled ? "" : "disabled"}>${extra}</button></div>`;
-    const ironP = marketPrice(state, "iron"), powP = marketPrice(state, "powder");
+    const ironP = marketPrice(state, "iron", pid), powP = marketPrice(state, "powder", pid);
     return `<h3>数量</h3><div class="qty">${qtyBtns}</div>
       <h3>取引</h3>
       ${row("鉄を買う", `金 ${ironP}/個`, "buy-iron", lim.ironBuy >= q, `金 ${ironP * q} → 鉄 ${q}`)}
@@ -181,6 +201,11 @@ export class Hud {
         this.qty = Number(data.n);
         this.render(state);
         return;
+      case "card": {
+        const err = this.onCardPick(data.card!);
+        if (err) this.showMessage(err);
+        return;
+      }
       case "end": action = { type: "EndTurn", player, reason: "manual" }; break;
       case "build": action = { type: "Build", player, classId: data.cls! }; break;
       case "cancel": action = { type: "CancelBuild", player, index: Number(data.index) }; break;
@@ -196,6 +221,21 @@ export class Hud {
   }
 }
 
+const COST_LABEL = { gold: "金", iron: "鉄", powder: "火薬" } as const;
+
+function cardHtml(h: HandCard, picking: boolean): string {
+  const d = h.def;
+  const cost = (Object.keys(COST_LABEL) as (keyof typeof COST_LABEL)[])
+    .filter((k) => (d.cost[k] ?? 0) > 0)
+    .map((k) => `${COST_LABEL[k]} ${d.cost[k]}`)
+    .join(" ・ ");
+  return `<div class="card k-${d.kind} ${h.reason ? "off" : ""} ${picking ? "picking" : ""}">
+    <div class="head"><span class="badge">${d.kind === "field" ? (d.field?.tags?.includes("weather") ? "天候" : "場") : "戦術"}</span><b>${esc(d.name)}</b>
+      <span class="cost">${cost || "無料"}</span></div>
+    <div class="ctext">${esc(d.text)}</div>
+    <div class="foot">${h.reason ? `<small class="why">${esc(h.reason)}</small>` : "<span></span>"}
+      <button data-act="card" data-card="${h.cardId}" ${h.reason ? "disabled" : ""}>${h.reason ? "使えない" : picking ? "選択中" : needsBoardTarget(d) ? "対象を選ぶ" : "使う"}</button></div></div>`;
+}
 function nameOf(classId: string): string {
   return SHIPS[classId] ?? classId;
 }
