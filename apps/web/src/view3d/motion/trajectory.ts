@@ -143,6 +143,8 @@ const ESCAPE_IN = 0.98;
 const ESCAPE_OUT = 1.15;
 /** 終点へ位置を寄せる時間(ずれが 0.1 マス以上のとき。小さければ比例して短く) */
 const SETTLE_SECONDS = 0.2;
+/** 目標が真後ろから、この角度(ラジアン)以内にあるとき、回る向きを選べる */
+const TURN_AROUND = 0.6;
 /** 追従の打ち切り(これより長くかかるなら失敗) */
 const MAX_SECONDS = 8;
 
@@ -178,7 +180,7 @@ function settle(poses: Pose[], end: Pt, dt: number): number {
 }
 
 /** 純粋追従で軌跡を作る。打ち切りまでに着かなければ null */
-function pursue(line: Polyline, startYaw: number, m: ShipMotion, R: number): { poses: Pose[]; arriveError: number } | null {
+function pursue(line: Polyline, startYaw: number, m: ShipMotion, R: number, side: 0 | 1 | -1 = 0): { poses: Pose[]; arriveError: number } | null {
   const dt = MOTION_DT;
   const end = line.pts[line.pts.length - 1]!;
   const lookahead = clamp(LOOKAHEAD_PER_RADIUS * R, LOOKAHEAD_MIN, LOOKAHEAD_MAX);
@@ -197,7 +199,9 @@ function pursue(line: Polyline, startYaw: number, m: ShipMotion, R: number): { p
     const c = line.at(sC);
     const toC = dist(p, c);
     const remaining = line.total - sC + toC;
-    const err = toC > 1e-9 ? wrapAngle(yawOf(c.x - p.x, c.z - p.z) - yaw) : 0;
+    let err = toC > 1e-9 ? wrapAngle(yawOf(c.x - p.x, c.z - p.z) - yaw) : 0;
+    // ほぼ真後ろを向くとき(Uターン)は、回る向きを指定できる(島のある側を避けて反対へ回るため)
+    if (side !== 0 && Math.abs(err) > Math.PI - TURN_AROUND) err = side * Math.abs(err);
 
     // 速さ: 曲がり角では落とし、終点の手前から止まれるように減速する
     const vCorner = m.maxSpeed * (1 - (1 - CORNER_SPEED_RATIO) * Math.min(1, Math.abs(err) / (Math.PI / 2)));
@@ -316,9 +320,9 @@ function fit(poses: Pose[], mode: Trajectory["mode"], turnRadius: number, arrive
  * 経路の軌跡を作る。
  * @param waypoints 現在地を含む、マスの中心のワールド座標
  * @param startYaw いまの向き
- * @param isClear 艦の中心が入ってよい場所か(島なら false)。省略時は検査しない
+ * @param isClear その姿勢(中心と向き)で島などに当たらないか(motion/clearance.ts の hullClear)。省略時は検査しない
  */
-export function planTrajectory(waypoints: readonly Pt[], startYaw: number, m: ShipMotion, isClear?: (x: number, z: number) => boolean): Trajectory {
+export function planTrajectory(waypoints: readonly Pt[], startYaw: number, m: ShipMotion, isClear?: (x: number, z: number, yaw: number) => boolean): Trajectory {
   const pts = dedup(waypoints);
   if (pts.length < 2) {
     const p = pts[0] ?? { x: 0, z: 0 };
@@ -326,9 +330,13 @@ export function planTrajectory(waypoints: readonly Pt[], startYaw: number, m: Sh
   }
   const line = new Polyline(pts);
   const rMin = m.minTurnRadius ?? (m.turnRadius * MIN_TURN_RADIUS_RATIO) / TURN_RADIUS_RATIO;
+  // 回る向きは、まず自然な向き。島に当たるなら、半径を縮める前に反対回りも試す(大回りのまま避けられる)
+  const sides: (0 | 1 | -1)[] = isClear ? [0, 1, -1] : [0];
   for (let R = m.turnRadius; ; R = Math.max(rMin, R * TURN_RADIUS_SHRINK)) {
-    const r = pursue(line, startYaw, m, R);
-    if (r && (!isClear || r.poses.every((q) => isClear(q.x, q.z)))) return fit(r.poses, "pursuit", R, r.arriveError);
+    for (const side of sides) {
+      const r = pursue(line, startYaw, m, R, side);
+      if (r && (!isClear || r.poses.every((q) => isClear(q.x, q.z, q.yaw)))) return fit(r.poses, "pursuit", R, r.arriveError);
+    }
     if (R <= rMin + 1e-9) break;
   }
   return fit(followExactly(line, startYaw, m, rMin), "fallback", rMin);

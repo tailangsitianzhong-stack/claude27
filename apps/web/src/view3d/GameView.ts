@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { type Coord, type GameState, getShipClass } from "@kantai/core";
 import { CameraRig } from "./cameraRig";
 import { type BoardGeo, boardBounds, boundsCenter, boundsSpan, tileToWorld, indexToTile, worldToTile } from "./coords";
+import { hullClear } from "./motion/clearance";
 import { motionFor } from "./motion/params";
 import { planTrajectory, yawOf } from "./motion/trajectory";
 import { Highlights } from "./highlights";
@@ -62,6 +63,8 @@ export class GameView {
   private cleanups: (() => void)[] = [];
   /** いま描いている盤面(動き終わった後に影を出し直す用) */
   private shown: GameState | null = null;
+  /** 最後に計画した動き(検証用) */
+  lastPlan: { shipId: string; mode: string; turnRadius: number; duration: number } | null = null;
   /** カメラが付いていく艦 */
   private following: string | null = null;
   /** 移動のアニメーションの速さの倍率。0 = 動かさない(瞬間移動) */
@@ -179,14 +182,21 @@ export class GameView {
     const yaw0 = startYaw ?? yawOf(pts[1]!.x - pts[0]!.x, pts[1]!.z - pts[0]!.z);
     const n = state.map.size;
     const onPath = new Set(tiles.map((t) => t.y * n + t.x));
-    const isClear = (x: number, z: number): boolean => {
+    // 鉱山・宝箱のマスは、海でも船体が重なって見えるので、経路のマス以外では避ける(ほかの艦は避けない: 港の前に並んでいて、避けると大回りできない)
+    const solid = new Set<number>();
+    for (const o of [...Object.values(state.mines), ...Object.values(state.chests)]) solid.add(o.pos.y * n + o.pos.x);
+    const pointClear = (x: number, z: number): boolean => {
       const t = worldToTile(x, z, this.geo);
       if (!t) return false;
       const i = t.y * n + t.x;
+      if (onPath.has(i)) return true;
       const terrain = state.map.terrain[i];
-      return terrain === "sea" || terrain === "shoal" || onPath.has(i);
+      return (terrain === "sea" || terrain === "shoal") && !solid.has(i);
     };
+    // 船体の足跡で見る(中心だけだと、島のへりで船体が島に重なる)
+    const isClear = hullClear({ pointClear, length: e.model.length, width: e.model.width, start: pts[0]!, end: pts[pts.length - 1]!, startYaw: yaw0, tileKey: (x, z) => { const t = worldToTile(x, z, this.geo); return t ? `${t.x},${t.y}` : "out"; } });
     const tr = planTrajectory(pts, yaw0, motionFor(def), isClear);
+    this.lastPlan = { shipId: m.shipId, mode: tr.mode, turnRadius: tr.turnRadius, duration: tr.duration };
     if (opts.follow && this.motionScale > 0) this.following = m.shipId;
     const hadGhost = this.ghosts.some((g) => g.id === m.shipId);
     return this.ships.startMove(m.shipId, tr, this.motionScale * (opts.speed ?? 1), !state.ships[m.shipId]).then(() => {

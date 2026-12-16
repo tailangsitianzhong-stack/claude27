@@ -13,7 +13,9 @@ const expect = (name, actual, expected) => {
 };
 
 /** ページ内: 手番の人の艦を、候補の経路のうち通るもので動かす。kind = straight(前へ)/ back(後ろへ = Uターン) */
-function moveOwn(kind) {
+function moveOwn(arg) {
+  const kind = typeof arg === "string" ? arg : arg.kind;
+  const reuse = typeof arg === "string" ? false : !!arg.reuse;
   const k = window.__kantai;
   const t = k.truth;
   const n = t.map.size;
@@ -22,7 +24,7 @@ function moveOwn(kind) {
   const free = (c) => c.x >= 0 && c.y >= 0 && c.x < n && c.y < n && ["sea", "shoal"].includes(t.map.terrain[c.y * n + c.x]) && !Object.values(t.ships).some((s) => s.pos.x === c.x && s.pos.y === c.y);
   const dirs = hex ? [[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1]] : [[1, 0], [-1, 0], [0, 1], [0, -1]];
   const world = (c) => (hex ? { x: c.x + c.y / 2 + 0.5, z: c.y * 0.8660254 + 0.5 } : { x: c.x + 0.5, z: c.y + 0.5 });
-  for (const s of Object.values(t.ships).filter((s) => s.owner === me && s.moveUsed === 0)) {
+  for (const s of Object.values(t.ships).filter((s) => s.owner === me && (reuse || s.moveUsed === 0))) {
     const o = k.view.ships.get(s.id)?.model.object;
     if (!o) continue;
     const fwd = { x: Math.cos(o.rotation.y), z: -Math.sin(o.rotation.y) };
@@ -97,9 +99,19 @@ function record(id) {
   expect("止まった向きを覚えている", Math.abs((await p.evaluate((id) => window.__kantai.view.ships.get(id).model.object.rotation.y, a.id)) - yawAfter) < 1e-6, true);
 
   // ---- 後ろへ(Uターン): 前へ出てから大回り
-  await ready("seed=11&n=2");
-  const u = await p.evaluate(moveOwn, "back");
-  expect("後ろへ動かせた", !!u, true);
+  // 港の前は鉱山・母港に挟まれて大回りできないことがある(その場合は経路どおりに切り替わる)ので、大回りできる盤を探す
+  let u = null, plan = null;
+  for (const sd of [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]) {
+    await ready(`seed=${sd}&n=2&anim=0`);
+    // まず沖へ(瞬間移動)。同じ艦をもう一度動かして、後ろへ(Uターン)
+    const out = await p.evaluate(moveOwn, "straight");
+    if (!out) continue;
+    await p.evaluate(() => (window.__kantai.view.motionScale = 0.3));
+    u = await p.evaluate(moveOwn, { kind: "back", reuse: true });
+    plan = u && (await p.evaluate(() => window.__kantai.view.lastPlan));
+    if (plan && plan.mode === "pursuit") break;
+  }
+  expect("後ろへ動かせた(大回りの軌跡)", plan && plan.mode, "pursuit");
   if (u) {
     const s2 = await p.evaluate(record, u.id);
     const early = s2.find((q) => Math.hypot(q.x - u.start.x, q.z - u.start.z) > 0.15);
@@ -108,6 +120,14 @@ function record(id) {
     const dx = u.dest.x - u.start.x, dz = u.dest.z - u.start.z, L = Math.hypot(dx, dz);
     const side = Math.max(...s2.map((q) => Math.abs(((q.x - u.start.x) * dz - (q.z - u.start.z) * dx) / L)));
     expect("Uターン: 横へ大きく回る(> 0.3 マス)", side > 0.3, true);
+    // 鉱山・宝箱の(経路以外の)マスに、艦の中心が入り込まない(島のへりすれすれを通らない)
+    const near = await p.evaluate(({ from, to }) => {
+      const t = window.__kantai.truth;
+      const lo = { x: Math.min(from.x, to.x) - 1, y: Math.min(from.y, to.y) - 1 }, hi = { x: Math.max(from.x, to.x) + 1, y: Math.max(from.y, to.y) + 1 };
+      return [...Object.values(t.mines), ...Object.values(t.chests)].map((o) => o.pos).filter((q) => q.x >= lo.x && q.x <= hi.x && q.y >= lo.y && q.y <= hi.y);
+    }, { from: u.from, to: u.to });
+    const minDist = Math.min(1e9, ...near.flatMap((q) => s2.map((r) => Math.hypot(Math.max(q.x - r.x, 0, r.x - (q.x + 1)), Math.max(q.y - r.z, 0, r.z - (q.y + 1))))));
+    expect("Uターン: 鉱山・宝箱のマスの外側を通る(中心がマスの上にない)", minDist > 0.05, true);
     const end = s2[s2.length - 1];
     expect("Uターン: 行き先で止まる", Math.hypot(end.x - u.dest.x, end.z - u.dest.z) < 0.02, true);
   }
