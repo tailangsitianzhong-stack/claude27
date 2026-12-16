@@ -82,7 +82,8 @@ npm run deploy
 中で行われること:
 
 1. 画面をビルドする(`apps/web/dist` ができる)。
-2. Worker と Durable Object と画面を Cloudflare へ送る。
+2. その中身を Worker の中に埋め込む(`apps/server/scripts/deploy.mjs`。公開が終わると元の空の状態に戻る)。
+3. Worker と Durable Object を Cloudflare へ送る。
 
 最後に次のような行が出れば成功です。
 
@@ -92,6 +93,9 @@ Deployed kantai-card-battle triggers
 ```
 
 この URL をブラウザで開くと、ゲームの開始画面が出ます。
+
+> **公開済み(2026-12-16)**: https://kantai-card-battle.kantaibattle.workers.dev
+> このセッションで、API トークン経由で公開し、サーバの通し確認(`node apps/server/scripts/check-online.mjs <URL>`)が全部 OK でした。
 
 ## 6. 公開したあとの確認
 
@@ -123,6 +127,7 @@ Deployed kantai-card-battle triggers
 | `npm run deploy` で `You need to register a workers.dev subdomain` | §1 の手順 4(サブドメインの登録)が済んでいない。ダッシュボードの Workers & Pages で登録する |
 | `Durable Objects are only available on the Workers Paid plan` のような表示 | 無料プランで使えるのは SQLite 版だけ。`apps/server/wrangler.jsonc` の `migrations` が `new_sqlite_classes` になっていることを確かめる(最初から、そうなっています) |
 | 画面は出るが、部屋が作れない・「サーバにつながりません」 | ブラウザの開発者ツール(F12)→ Network で `/api/new` と `ws` の応答を見る。URL に `?server=` が付いていないか確認する |
+| `Asset upload failed` / `401 Unauthorized`(画面のアップロードで失敗) | 古い版の手順の症状。今の `npm run deploy` は画面を Worker に埋め込むので出ません。`git pull` して最新にする |
 | 部屋コードを入れても「見つかりません」 | 部屋が 3 日放置されて消えた、または入力違い。もう一度「部屋を作る」 |
 | 友だちが「この部屋は試合中です」と出る | 試合が始まった部屋には新しく入れない。入れるのは、前から居た人が再接続するときだけ(同じブラウザで開く) |
 | 他人にも使われないか心配 | 部屋コードは 5 文字(約 2,800 万通り)で、知らない人は入れません。コードを公開の場に貼らなければ大丈夫です |

@@ -13,7 +13,7 @@
 |---|---|
 | `packages/net/src/protocol.ts` | 電文の形(ブラウザ ⇄ 部屋)、部屋コード、定数 |
 | `packages/net/src/room.ts` | 部屋の中身: 待合室・開始・行動の検証・持ち時間・CPU・切断と再接続。**Workers に依存しない**(時刻と通信は外から渡す)ので、vitest で試せる |
-| `apps/server/src/index.ts` | Worker(`/api/new`・`/api/rooms/:code/ws`・画面の配信)と Durable Object(WebSocket・保存・アラームのつなぎ) |
+| `apps/server/src/index.ts` | Worker(`/api/new`・`/api/rooms/:code/ws`・画面の配信)と Durable Object(WebSocket・保存・アラームのつなぎ)。画面は `npm run deploy` のとき `assets.generated.ts` に埋め込む(Cloudflare の静的アセットのアップロードを使わず、API トークンだけで公開できる) |
 | `apps/web/src/net/online.ts` | ブラウザ側の接続(自動再接続・合言葉の保存) |
 | `apps/web/src/main.ts` | 画面: 入口・待合室・試合(届いた手を 1 手ずつ見せる) |
 

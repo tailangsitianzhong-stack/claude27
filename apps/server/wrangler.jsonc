@@ -4,8 +4,7 @@
   "name": "kantai-card-battle",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
-  // 画面(npm run build -w @kantai/web の出力)を同じ場所から配る。/api/* は Worker が受ける
-  "assets": { "directory": "../web/dist", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  // 画面は Worker の中に埋め込んで配る(npm run deploy が apps/web/dist を埋め込む。docs/m5-deploy.md)
   "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "RoomObject" }] },
   // 無料プランでは SQLite 版の Durable Object だけが使える
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomObject"] }]

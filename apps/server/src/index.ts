@@ -2,15 +2,15 @@
  * オンライン対戦の中継サーバ(Cloudflare Workers + Durable Objects、M5)。
  * - GET /api/new                → 新しい部屋コードを返す(部屋はまだ作らない。最初の hello { create } で作る)
  * - GET /api/rooms/:code/ws     → その部屋(Durable Object 1 つ)への WebSocket
- * - それ以外                    → 画面(apps/web/dist)を静的に配る
+ * - それ以外                    → 画面を配る(公開のとき scripts/deploy.mjs が apps/web/dist を assets.generated.ts に埋め込む)
  * 部屋の中身は @kantai/net の Room。ここは WebSocket・保存・アラームのつなぎだけ。
  */
 import { DurableObject } from "cloudflare:workers";
+import { ASSETS } from "./assets.generated";
 import { type ClientMsg, type Conn, Room, type RoomData, type ServerMsg, type Transport, isRoomCode, randomCode } from "@kantai/net";
 
 export interface Env {
   ROOMS: DurableObjectNamespace<RoomObject>;
-  ASSETS?: Fetcher;
 }
 
 /** 1 つの電文の上限(行動 1 つは数百バイト。大きすぎるものは読まずに捨てる) */
@@ -27,10 +27,23 @@ export default {
       if (req.headers.get("Upgrade") !== "websocket") return new Response("expected websocket", { status: 426 });
       return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(req);
     }
-    if (env.ASSETS) return env.ASSETS.fetch(req);
-    return new Response("not found", { status: 404 });
+    return serveAsset(url.pathname, req.method);
   },
 } satisfies ExportedHandler<Env>;
+
+const decoded = new Map<string, Uint8Array>();
+
+function serveAsset(pathname: string, method: string): Response {
+  if (method !== "GET" && method !== "HEAD") return new Response("method not allowed", { status: 405 });
+  const a = ASSETS[pathname] ?? (pathname.startsWith("/assets/") ? undefined : ASSETS["/index.html"]);
+  if (!a) return new Response("not found", { status: 404 });
+  // ファイル名にハッシュが付く /assets/ は長く、index.html は毎回確かめる
+  const headers = { "content-type": a.type, "cache-control": pathname.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache" };
+  if (!a.base64) return new Response(method === "HEAD" ? null : a.body, { headers });
+  let bytes = decoded.get(pathname);
+  if (!bytes) decoded.set(pathname, (bytes = Uint8Array.from(atob(a.body), (c) => c.charCodeAt(0))));
+  return new Response(method === "HEAD" ? null : bytes, { headers });
+}
 
 interface Attachment {
   id: string;
