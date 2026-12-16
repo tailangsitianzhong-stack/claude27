@@ -183,6 +183,29 @@ function record(id) {
   const f = await p.evaluate(moveOwn, "straight");
   expect("霧: 自艦は動く", !!f && (await p.evaluate((id) => window.__kantai.view.isMoving(id), f.id)), true);
 
+  // ---- 設定(速い → ふつう → なし)。端末に覚える。「動きを減らす」の端末は既定でなし
+  await p.goto("http://localhost:5199/?debug&seed=7&n=2");
+  await p.evaluate(() => localStorage.removeItem("kantai.motion"));
+  await p.reload();
+  await p.waitForFunction(() => window.__kantai && window.__kantai.state);
+  const mode = () => p.$eval("#motion-mode", (e) => e.textContent.trim());
+  expect("既定は速い", [await mode(), await p.evaluate(() => window.__kantai.view.motionScale)], ["速い", 1]);
+  await p.click("#motion-mode");
+  expect("1 回押すとふつう(0.6 倍)", [await mode(), await p.evaluate(() => window.__kantai.view.motionScale)], ["ふつう", 0.6]);
+  await p.click("#motion-mode");
+  expect("もう 1 回でなし(瞬間移動)", [await mode(), await p.evaluate(() => window.__kantai.view.motionScale)], ["なし", 0]);
+  await p.reload();
+  await p.waitForFunction(() => window.__kantai && window.__kantai.state);
+  expect("覚えている", await mode(), "なし");
+  const off = await p.evaluate(moveOwn, "straight");
+  expect("なし: すぐ行き先", await p.evaluate((id) => !window.__kantai.view.isMoving(id), off.id), true);
+  await p.evaluate(() => localStorage.removeItem("kantai.motion"));
+  const rp = await b.newPage({ viewport: { width: 1000, height: 700 }, reducedMotion: "reduce" });
+  await rp.goto("http://localhost:5199/?debug&seed=7&n=2");
+  await rp.waitForFunction(() => window.__kantai && window.__kantai.state);
+  expect("動きを減らす端末の既定はなし", await rp.$eval("#motion-mode", (e) => e.textContent.trim()), "なし");
+  await rp.close();
+
   expect("コンソールのエラーなし", errs, []);
   await b.close();
   process.exit(failed ? 1 : 0);

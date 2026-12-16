@@ -10,6 +10,7 @@ import { buildGalleryState } from "./gallery";
 import { Hud } from "./ui/hud";
 import { type Selection, key, planFor, previewAt, resolveClick } from "./ui/interaction";
 import { Log } from "./ui/log";
+import { type MotionMode, MOTION_LABEL, MOTION_SCALE, loadMotion, nextMotion, saveMotion } from "./ui/motionSetting";
 import { FogMemory } from "./ui/fogMemory";
 import { Overlay, type SetupOptions, type SetupPlayer } from "./ui/overlay";
 import { renderUnitPanel } from "./ui/unitPanel";
@@ -99,8 +100,12 @@ const TOUCH = matchMedia("(pointer: coarse)").matches;
 const PHONE_ZOOM = 0.62;
 
 const view = new GameView(stage);
-// ?anim=0 で移動のアニメーションを止める(瞬間移動)。数を渡すと速さの倍率(検証用)
-if (params.has("anim")) view.motionScale = Math.max(0, Number(params.get("anim")) || 0);
+/** 移動のアニメーションの設定(端末に覚える。「動きを減らす」の端末は既定でなし) */
+let motionMode: MotionMode = loadMotion(localStorage, matchMedia("(prefers-reduced-motion: reduce)").matches);
+view.motionScale = MOTION_SCALE[motionMode];
+// ?anim=0 で瞬間移動、数を渡すと速さの倍率(検証用。設定より優先)
+const ANIM_OVERRIDE = params.has("anim") ? Math.max(0, Number(params.get("anim")) || 0) : null;
+if (ANIM_OVERRIDE !== null) view.motionScale = ANIM_OVERRIDE;
 const overlay = new Overlay(el("overlay"));
 const log = new Log(el("log"));
 const hud = new Hud(el("bar"), el("shop"), el("toast"), (a) => userDispatch(a));
@@ -343,11 +348,23 @@ function renderInfo(): void {
   infoEl.innerHTML = `<h1>戦艦カードバトル</h1>
     ${net ? netInfo() : `<div class="row">マップ seed <b>${seed}</b>(${state.players.length} 人)</div>`}
     ${state.config.fog ? `<div class="row">${icon("ui:fog", { size: 22 })} 戦場の霧 <b>あり</b></div>` : ""}
+    <div class="row">艦の動き <button id="motion-mode" class="kind" aria-label="艦の動きの速さを切り替える">${MOTION_LABEL[motionMode]}</button></div>
     <div class="row">手番 <b>${PLAYER_SHAPES[cur.id]} ${cur.name}</b></div>
     <div class="row">${state.field ? icon(`card:${state.field.defId}`, { size: 28 }) : "場"} <b>${field ? esc(field) : "なし"}</b></div>
     ${cmdLine ? `<div class="row">${icon(cur.commander ? `cmd:${cur.commander.defId}` : "ui:commander", { size: 22 })} 指揮官 <b>${esc(cmdLine)}</b></div>` : ""}
     ${effects.length ? `<div class="row eff">効果 ${effects.map((e) => `<b>${esc(e)}</b>`).join(" ・ ")}</div>` : ""}`;
 }
+
+// 艦の動きの設定ボタン(情報パネルの中。パネルは作り直されるので、親で受ける)
+infoEl.addEventListener("click", (e) => {
+  if (!(e.target as HTMLElement).closest("#motion-mode")) return;
+  motionMode = nextMotion(motionMode);
+  saveMotion(localStorage, motionMode);
+  if (ANIM_OVERRIDE === null) view.motionScale = MOTION_SCALE[motionMode];
+  // 動いている最中に「なし」にしたときは、その場で終点へ
+  if (view.motionScale === 0) view.finishMoves();
+  renderInfo();
+});
 
 // ------------------------------------------------------------ カードの使用
 
