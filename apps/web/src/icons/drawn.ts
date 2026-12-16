@@ -5,15 +5,15 @@
  */
 export const L = "#0a2038"; // 輪郭
 export const HI = "#ffffff"; // ハイライト
-const stroke = `stroke="${L}" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"`;
+export const stroke = `stroke="${L}" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"`;
 /** 線だけの絵の輪郭(太い暗い線)と芯(細い明るい線) */
-const line = (d: string, color: string, w = 2) => `<path d="${d}" fill="none" stroke="${L}" stroke-width="${w + 2.6}" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+export const line = (d: string, color: string, w = 2) => `<path d="${d}" fill="none" stroke="${L}" stroke-width="${w + 2.6}" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
 
 /** 鉱山の岩山(色の違う鉱石を上に置く) */
 const mound = `<path d="M1.8 20.6 8.2 8.8l3.4 4.2 2.8-3.4 7.8 11z" fill="#8d6e63" ${stroke}/><path d="M8.2 8.8 6 12.8M14.4 9.6l1.4 3" stroke="${HI}" stroke-width="1.2" stroke-linecap="round" opacity=".45"/>`;
 const nugget = (d: string, fill: string) => `<path d="${d}" fill="${fill}" stroke="${L}" stroke-width="1.1" stroke-linejoin="round"/>`;
 /** 小さな艦影(艦隊・撃沈の絵) */
-const hull = (x: number, y: number, s: number, fill: string) =>
+export const hull = (x: number, y: number, s: number, fill: string) =>
   `<g transform="translate(${x} ${y}) scale(${s})"><path d="M0 6h14l-2.4 4.4H2.2z" fill="${fill}" ${stroke}/><path d="M3.8 2.8h5.8V6H3.8z" fill="#eceff1" ${stroke}/><path d="M5.6 0h2v2.8h-2z" fill="#ffb74d" ${stroke}/></g>`;
 /** 回る矢印(右回り)。左回りは鏡に写す */
 const rotCw = `${line("M19.2 12a7.2 7.2 0 1 1-2.3-5.3", "#e8f1fa", 2.2)}${line("M17.6 2.6v4.6H13", "#e8f1fa", 2.2)}`;

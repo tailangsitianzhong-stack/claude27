@@ -5,13 +5,16 @@
  *   spriteMarkup()                  → すべての絵(<symbol>)。画面に 1 回だけ埋め込む(installSprite)
  * 絵がない ID は「不明」の絵になる(テストで、描き忘れ(PENDING に無い未描画)を検出する)。
  */
-import { DRAWN } from "./drawn";
+import { DRAWN as BASE_DRAWN } from "./drawn";
+import { CARD_ICONS } from "./drawnCards";
 import { iconLabel } from "./labels";
 import { PENDING } from "./pending";
 import { kindOf, requiredIds } from "./registry";
 import { renderShipIcons } from "./shipIcons";
 
 export { iconLabel } from "./labels";
+/** 描いてある絵のすべて(基本 + カード) */
+const DRAWN: Record<string, string> = { ...BASE_DRAWN, ...CARD_ICONS };
 export { DRAWN, PENDING };
 
 const symbolId = (id: string) => `i-${id.replace(":", "-")}`;

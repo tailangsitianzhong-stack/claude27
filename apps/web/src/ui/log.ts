@@ -5,6 +5,10 @@ import { PLAYER_SHAPES } from "../view3d/palette";
 /** 艦の名前の前に付ける目印(表示のときに艦の絵に置き換える。文字だけで読むと目印は見えない) */
 const SHIP_MARK = "\uE000";
 const SHIP_END = "\uE001";
+/** カード名の前の目印(同じく絵に置き換える) */
+const CARD_MARK = "\uE002";
+const CARD_END = "\uE003";
+const card = (id: string) => `${CARD_MARK}${id}${CARD_END}${getCardDef(id)?.name ?? id}`;
 
 /**
  * イベント → ログの 1 行(日本語)。ログに出さないものは null。
@@ -39,11 +43,10 @@ export function describeEvent(e: GameEvent, before: GameState, after: GameState)
     case "PlayerEliminated": return `☠ ${who(e.player)}が脱落${e.by !== null ? `(${who(e.by)}が撃破)` : ""}`;
     case "GameOver": return e.winner === null ? "ゲーム終了(勝者なし)" : `ゲーム終了: ${who(e.winner)}の勝ち`;
     case "CardPlayed": {
-      const name = getCardDef(e.defId)?.name ?? e.defId;
-      return `◆ ${who(e.player)}がカード「${name}」${e.target ? `を${ship(e.target.shipId)}に` : ""}使用`;
+      return `◆ ${who(e.player)}がカード「${card(e.defId)}」${e.target ? `を${ship(e.target.shipId)}に` : ""}使用`;
     }
-    case "CardSold": return `${who(e.player)}がカード「${getCardDef(e.defId)?.name ?? e.defId}」を売った(金 +${e.gold})`;
-    case "FieldChanged": return e.defId === null ? "フィールドの効果が切れた" : `フィールド「${getCardDef(e.defId)?.name ?? e.defId}」が場に出た`;
+    case "CardSold": return `${who(e.player)}がカード「${card(e.defId)}」を売った(金 +${e.gold})`;
+    case "FieldChanged": return e.defId === null ? "フィールドの効果が切れた" : `フィールド「${card(e.defId)}」が場に出た`;
     case "DeckReshuffled": return `山札が尽きたので、捨て札を混ぜ直した(${e.size} 枚)`;
     case "TrapTriggered": return `※ ${ship(e.shipId)}が機雷に触れた!`;
     case "CommanderChosen": return `${who(e.player)}が指揮官「${getCommanderDef(e.defId)?.name ?? e.defId}」を選んだ`;
@@ -83,7 +86,7 @@ export class Log {
     this.render();
   }
   private render(): void {
-    this.el.innerHTML = this.lines.slice(-14).map((l) => `<div>${l.replace(/[<>&]/g, "").replace(/\uE000(\w+)\uE001/g, (_, id: string) => icon(`ship:${id}`, { size: 22, tip: false }))}</div>`).join("");
+    this.el.innerHTML = this.lines.slice(-14).map((l) => `<div>${l.replace(/[<>&]/g, "").replace(/\uE000(\w+)\uE001/g, (_, id: string) => icon(`ship:${id}`, { size: 22, tip: false })).replace(/\uE002(\w+)\uE003/g, (_, id: string) => icon(`card:${id}`, { size: 20, tip: false }))}</div>`).join("");
     this.el.scrollTop = this.el.scrollHeight;
   }
 }

@@ -7,12 +7,6 @@ export const PENDING: ReadonlySet<string> = new Set([
   // 指揮官の系統(P4)
   "theme:attack", "theme:economy", "theme:mobility", "theme:defense",
   "theme:intel", "theme:raid",
-  // カード(P3)
-  "card:emergency_repair", "card:salvo", "card:smoke", "card:boost",
-  "card:armor_piercing", "card:supply_convoy", "card:mine_laying", "card:special_tax",
-  "card:fog", "card:storm", "card:calm", "card:iron_shortage",
-  "card:powder_boom", "card:golden_tide", "card:tidal_current", "card:ceasefire",
-  "card:big_guns", "card:torpedo_warfare",
   // 指揮官の絵(P4。人は描かず、帽子・肩章などの象徴で表す)
   "cmd:gunnery", "cmd:supply", "cmd:assault", "cmd:defense",
   "cmd:intel", "cmd:pirate",

@@ -312,13 +312,13 @@ function cardHtml(h: HandCard, picking: boolean): string {
     .filter((k) => (d.cost[k] ?? 0) > 0)
     .map((k) => iconValue(`res:${k}`, d.cost[k]!, { size: 16 }))
     .join(" ");
-  return `<div class="card k-${d.kind} ${h.reason ? "off" : ""} ${picking ? "picking" : ""}">
+  return `<div class="card k-${d.kind} ${h.reason ? "off" : ""} ${picking ? "picking" : ""}"><div class="sp">${icon(`card:${d.id}`, { size: 64, tip: false })}</div><div class="sb">
     <div class="head"><span class="badge">${d.kind === "field" ? (d.field?.tags?.includes("weather") ? "天候" : "場") : "戦術"}</span><b>${esc(d.name)}</b>
       <span class="cost">${cost || "無料"}</span></div>
     <div class="ctext">${esc(d.text)}</div>
     <div class="foot">${h.reason ? `<small class="why">${esc(h.reason)}</small>` : "<span></span>"}
       <span class="btns"><button class="sell" data-act="sell" data-card="${h.cardId}" data-tip="捨て札にして金 ${RULES.cardSellGold}">${icon("ui:sell", { size: 16, tip: false })}売る</button>
-      <button data-act="card" data-card="${h.cardId}" ${h.reason ? "disabled" : ""}>${h.reason ? "使えない" : picking ? "選択中" : needsBoardTarget(d) ? "対象を選ぶ" : "使う"}</button></span></div></div>`;
+      <button data-act="card" data-card="${h.cardId}" ${h.reason ? "disabled" : ""}>${h.reason ? "使えない" : picking ? "選択中" : needsBoardTarget(d) ? "対象を選ぶ" : "使う"}</button></span></div></div></div>`;
 }
 function nameOf(classId: string): string {
   return SHIPS[classId] ?? classId;

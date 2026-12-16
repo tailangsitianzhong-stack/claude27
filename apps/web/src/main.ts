@@ -253,7 +253,7 @@ function renderInfo(): void {
   infoEl.innerHTML = `<h1>戦艦カードバトル</h1>
     ${net ? netInfo() : `<div class="row">マップ seed <b>${seed}</b>(${state.players.length} 人)</div>`}
     <div class="row">手番 <b>${PLAYER_SHAPES[cur.id]} ${cur.name}</b></div>
-    <div class="row">場 <b>${field ? esc(field) : "なし"}</b></div>
+    <div class="row">${state.field ? icon(`card:${state.field.defId}`, { size: 28 }) : "場"} <b>${field ? esc(field) : "なし"}</b></div>
     ${cmdLine ? `<div class="row">${icon("ui:commander", { size: 18 })} 指揮官 <b>${esc(cmdLine)}</b></div>` : ""}
     ${effects.length ? `<div class="row eff">効果 ${effects.map((e) => `<b>${esc(e)}</b>`).join(" ・ ")}</div>` : ""}`;
 }
