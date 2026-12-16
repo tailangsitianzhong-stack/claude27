@@ -68,6 +68,8 @@ npm run dev -w @kantai/web                       # 画面。/api を 8787 へ中
 
 ## 5. 公開(デプロイ)
 
+詳しい手順(アカウント作成から確認・トラブル対処まで)は [m5-deploy.md](m5-deploy.md)。要点だけ:
+
 Cloudflare のアカウント(無料)が要る。公開はアカウントの持ち主の操作になる。
 
 ```bash
