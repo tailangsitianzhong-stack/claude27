@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { Coord, GameState } from "@kantai/core";
 import { CameraRig } from "./cameraRig";
-import { tileToWorld, indexToTile } from "./coords";
+import { type BoardGeo, boardBounds, boundsCenter, boundsSpan, tileToWorld, indexToTile } from "./coords";
 import { Highlights } from "./highlights";
 import { buildEntities, type Entities } from "./models/entities";
 import { disposeGroup } from "./dispose";
@@ -24,6 +24,8 @@ export class GameView {
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private size = 20;
+  private geo: BoardGeo = { size: 20 };
+  private ocean!: THREE.Mesh;
   private sun!: THREE.DirectionalLight;
   private tiles: THREE.InstancedMesh | null = null;
   private tops: Float32Array = new Float32Array(0);
@@ -61,7 +63,11 @@ export class GameView {
   /** 盤面を作り直して描く */
   setState(state: GameState): void {
     this.size = state.map.size;
-    this.rig.setBoardSize(this.size);
+    this.geo = { size: state.map.size, ...(state.map.grid ? { grid: state.map.grid } : {}) };
+    const bounds = boardBounds(this.geo);
+    this.rig.setBoard(bounds, this.geo.grid === "hex" ? Math.PI / 3 : Math.PI / 2);
+    const c = boundsCenter(bounds);
+    this.ocean.position.set(c.x, -0.46, c.z);
     this.updateFog();
     for (const obj of [this.tiles, this.entities?.group, this.highlights?.group]) {
       if (obj) {
@@ -76,7 +82,7 @@ export class GameView {
     this.scene.add(mesh);
     this.entities = buildEntities(state, tops);
     this.scene.add(this.entities.group);
-    this.highlights = new Highlights(this.size, tops);
+    this.highlights = new Highlights(this.geo, tops);
     this.scene.add(this.highlights.group);
     this.setHover(null);
   }
@@ -110,7 +116,7 @@ export class GameView {
 
   /** カメラの注視点をそのマスへなめらかに寄せる */
   focusOn(t: Coord): void {
-    const w = tileToWorld(t);
+    const w = tileToWorld(t, this.geo);
     this.rig.panTo(w.x, w.z);
   }
 
@@ -120,7 +126,7 @@ export class GameView {
 
   /** マスの上面の中心が、コンテナ内で何ピクセルの位置か(ラベルや UI の配置用)。画面外なら null */
   tileToScreen(t: Coord): { x: number; y: number } | null {
-    const w = tileToWorld(t);
+    const w = tileToWorld(t, this.geo);
     const top = this.tops[t.y * this.size + t.x] ?? 0;
     const v = new THREE.Vector3(w.x, top, w.z).project(this.rig.camera);
     if (v.z > 1) return null;
@@ -186,6 +192,7 @@ export class GameView {
     ocean.rotation.x = -Math.PI / 2;
     ocean.position.set(20, -0.46, 20);
     ocean.receiveShadow = true;
+    this.ocean = ocean;
     ocean.raycast = () => {};
     this.scene.add(ocean);
   }
@@ -193,8 +200,9 @@ export class GameView {
   /** 霧は盤面の大きさに合わせる(遠景の端で急に消えないように) */
   private updateFog(): void {
     const fog = this.scene.fog as THREE.Fog;
-    fog.near = this.size * 2.2;
-    fog.far = this.size * 4.8;
+    const span = boundsSpan(boardBounds(this.geo));
+    fog.near = span * 2.2;
+    fog.far = span * 4.8;
   }
 
   private setHover(tile: Coord | null): void {

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { MapState, Terrain } from "@kantai/core";
 import { TERRAIN_COLORS } from "./palette";
-import { indexToTile, hash01 } from "./coords";
+import { HEX_RADIUS, indexToTile, hash01, tileToWorld } from "./coords";
 import { ISLAND_TOP } from "./models/island";
 
 /** 地形ごとの上面の高さ。海面 = 0 */
@@ -11,6 +11,7 @@ export function topHeight(terrain: Terrain, x: number, y: number): number {
     case "shoal": return 0.06;
     case "hq": return 0.18;
     case "island": return ISLAND_TOP;
+    case "void": return 0;
   }
 }
 
@@ -19,10 +20,12 @@ const BASE = -0.45; // タイルの底面
 /**
  * 盤面の全マスを 1 つの InstancedMesh で描く。
  * instanceId = マスの添字(y * size + x)なので、レイキャストの結果がそのままマスを指す。
+ * 六角の三角盤では六角柱で描き、盤外(void)のマスは大きさ 0 にして見えず・当たらないようにする。
  */
 export function buildTiles(map: MapState): { mesh: THREE.InstancedMesh; tops: Float32Array } {
   const n = map.size * map.size;
-  const geo = new THREE.BoxGeometry(1, 1, 1);
+  const hex = map.grid === "hex";
+  const geo = hex ? new THREE.CylinderGeometry(HEX_RADIUS, HEX_RADIUS, 1, 6) : new THREE.BoxGeometry(1, 1, 1);
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 });
   const mesh = new THREE.InstancedMesh(geo, mat, n);
   const tops = new Float32Array(n);
@@ -33,18 +36,26 @@ export function buildTiles(map: MapState): { mesh: THREE.InstancedMesh; tops: Fl
     const terrain = map.terrain[i]!;
     const top = topHeight(terrain, x, y);
     tops[i] = top;
+    if (terrain === "void") {
+      m.makeScale(0, 0, 0);
+      mesh.setMatrixAt(i, m);
+      mesh.setColorAt(i, color.setHex(0));
+      continue;
+    }
+    const w = tileToWorld({ x, y }, map);
     const h = top - BASE;
     // 少し隙間を空けて格子を見せる(海は隙間を小さく)
     const gap = terrain === "sea" ? 0.97 : 0.96;
     m.compose(
-      new THREE.Vector3(x + 0.5, BASE + h / 2, y + 0.5),
+      new THREE.Vector3(w.x, BASE + h / 2, w.z),
       new THREE.Quaternion(),
       new THREE.Vector3(gap, h, gap),
     );
     mesh.setMatrixAt(i, m);
-    // 色: 地形色 + 位置による微妙な明るさのばらつき(海は市松で読みやすく)
+    // 色: 地形色 + 位置による微妙な明るさのばらつき(海は市松 / 六角は 3 色塗り分けで読みやすく)
     color.setHex(TERRAIN_COLORS[terrain]);
-    const jitter = terrain === "sea" ? ((x + y) % 2 === 0 ? 0.03 : -0.03) : (hash01(x, y, 2) - 0.5) * 0.06;
+    const seaShade = hex ? [0.03, 0, -0.03][(((x - y) % 3) + 3) % 3]! : (x + y) % 2 === 0 ? 0.03 : -0.03;
+    const jitter = terrain === "sea" ? seaShade : (hash01(x, y, 2) - 0.5) * 0.06;
     color.offsetHSL(0, 0, jitter);
     mesh.setColorAt(i, color);
   }

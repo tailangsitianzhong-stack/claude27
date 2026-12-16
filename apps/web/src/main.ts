@@ -23,7 +23,10 @@ const QUICK = (GALLERY || params.has("seed") || params.has("debug")) && !params.
 
 /** ?ai=1,2,3 のとき、その番号(0 始まり)の席を CPU にする(検証用。開始画面を省く場合に使う) */
 const AI_SEATS = new Set((params.get("ai") ?? "").split(",").filter(Boolean).map(Number));
-const defaultPlayers = (): SetupPlayer[] => [0, 1, 2, 3].map((i) => ({ name: AI_SEATS.has(i) ? `CPU${i + 1}` : `P${i + 1}`, ai: AI_SEATS.has(i) }));
+/** ?n=2〜4 のとき、開始画面を省いた試合の人数(既定 4。検証用) */
+const QUICK_N = Math.min(4, Math.max(2, Number(params.get("n")) || 4));
+const defaultPlayers = (): SetupPlayer[] =>
+  [0, 1, 2, 3].slice(0, QUICK_N).map((i) => ({ name: AI_SEATS.has(i) ? `CPU${i + 1}` : `P${i + 1}`, ai: AI_SEATS.has(i) }));
 /** CPU の 1 手ごとの間隔(ms)。盤面の変化が目で追えるようにする */
 const AI_STEP_MS = Number(params.get("aistep")) || 450;
 
@@ -253,7 +256,7 @@ function renderUnit(): void {
 
 // ------------------------------------------------------------ マスの情報(ホバー)
 
-const TERRAIN_NAMES = { sea: "海", shoal: "浅瀬", island: "島", hq: "母港" } as const;
+const TERRAIN_NAMES = { sea: "海", shoal: "浅瀬", island: "島", hq: "母港", void: "盤外" } as const;
 const KIND_NAMES = { gold: "金鉱山", iron: "鉄鉱山", rich: "大鉱脈" } as const;
 
 function describeTile(t: Coord): string {

@@ -33,7 +33,7 @@ import {
   getCardDef,
   getShipClass,
   goldEquivalent,
-  manhattan,
+  distance,
   marketPrice,
   reachableTiles,
   shipUnit,
@@ -184,7 +184,7 @@ function bestAttackAfterMove(c: CardCtx, ship: Ship): number {
   const enemies = Object.values(c.state.ships).filter((s) => s.owner !== c.pid);
   const rng = effectiveStats(c.state, ship).rng;
   for (const r of reachableTiles(c.state, ship.id)) {
-    if (!enemies.some((e) => manhattan(e.pos, r.pos) <= rng)) continue;
+    if (!enemies.some((e) => distance(c.state.map, e.pos, r.pos) <= rng)) continue;
     const moved: GameState = { ...c.state, ships: { ...c.state.ships, [ship.id]: { ...ship, pos: r.pos, moveUsed: ship.moveUsed + r.cost } } };
     const cc = c.withState(moved);
     best = Math.max(best, bestAttack(cc, moved.ships[ship.id]!));
@@ -200,7 +200,7 @@ function boost(c: CardCtx, def: CardDef, cardId: string): Option[] {
     if (bestAttackAfterMove(c, ship) > 0) continue;
     // 敵が遠すぎるなら試さない(移動力 + 3 + 射程で届く敵がいるときだけ)
     const st = effectiveStats(c.state, ship);
-    if (!Object.values(c.state.ships).some((e) => e.owner !== c.pid && manhattan(e.pos, ship.pos) <= st.mov + 3 + st.rng + 1)) continue;
+    if (!Object.values(c.state.ships).some((e) => e.owner !== c.pid && distance(c.state.map, e.pos, ship.pos) <= st.mov + 3 + st.rng + 1)) continue;
     const action = play(c, cardId, { shipId: ship.id });
     const next = after(c, action);
     if (!next) continue;
@@ -221,7 +221,7 @@ function smoke(c: CardCtx, def: CardDef, cardId: string): Option[] {
     let incoming = 0;
     for (const e of enemyShips) {
       const st = effectiveStats(c.state, e);
-      if (manhattan(e.pos, ship.pos) > st.mov + st.rng) continue;
+      if (distance(c.state.map, e.pos, ship.pos) > st.mov + st.rng) continue;
       incoming += computeAttack(c.state, shipUnit(e), shipUnit(ship)).damage;
     }
     const frac = Math.min(1, incoming / ship.hp);
@@ -263,7 +263,7 @@ function mines(c: CardCtx, _def: CardDef, cardId: string): Option[] {
   const own = Object.values(c.state.traps).filter((t) => t.owner === c.pid);
   if (own.length >= c.p.trapMax) return [];
   const hq = c.me.hq.pos;
-  const enemies = Object.values(c.state.ships).filter((s) => s.owner !== c.pid && manhattan(s.pos, hq) <= c.p.trapEnemyRange);
+  const enemies = Object.values(c.state.ships).filter((s) => s.owner !== c.pid && distance(c.state.map, s.pos, hq) <= c.p.trapEnemyRange);
   if (enemies.length === 0) return [];
   const def = getCardDef("mine_laying")!;
   const out: Option[] = [];
@@ -273,13 +273,13 @@ function mines(c: CardCtx, _def: CardDef, cardId: string): Option[] {
     // 母港までの最短に近い道(遠回りが 1 以内)にあり、敵に近いマスを選ぶ
     let value = 0, dist = 99;
     for (const e of enemies) {
-      const direct = manhattan(e.pos, hq);
-      const via = manhattan(e.pos, tile) + manhattan(tile, hq);
+      const direct = distance(c.state.map, e.pos, hq);
+      const via = distance(c.state.map, e.pos, tile) + distance(c.state.map, tile, hq);
       if (via > direct + 1) continue;
       const v = shipCost(e) * 0.2;
-      if (v > value || (v === value && manhattan(e.pos, tile) < dist)) {
+      if (v > value || (v === value && distance(c.state.map, e.pos, tile) < dist)) {
         value = v;
-        dist = manhattan(e.pos, tile);
+        dist = distance(c.state.map, e.pos, tile);
       }
     }
     if (value <= 0) continue;
@@ -331,11 +331,11 @@ function fieldValue(c: CardCtx, def: CardDef): number {
     case "ceasefire": {
       // 母港が攻められそうで、自分は敵の母港を攻めていないとき
       const hq = c.me.hq;
-      const threat = Object.values(state.ships).filter((s) => s.owner !== c.pid && manhattan(s.pos, hq.pos) <= 8).length;
+      const threat = Object.values(state.ships).filter((s) => s.owner !== c.pid && distance(c.state.map, s.pos, hq.pos) <= 8).length;
       if (threat === 0 || hq.hp > 70) return 0;
       if (c.campaign !== null) {
         const target = state.players[c.campaign]!.hq.pos;
-        if (c.ships.some((s) => manhattan(s.pos, target) <= 8)) return 0;
+        if (c.ships.some((s) => distance(c.state.map, s.pos, target) <= 8)) return 0;
       }
       return 40 + 2 * (100 - hq.hp);
     }

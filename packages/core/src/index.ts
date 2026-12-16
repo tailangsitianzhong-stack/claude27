@@ -5,8 +5,34 @@ export { RULES_VERSION } from "./version";
 export { RULES, goldEquivalent } from "./data/rules";
 export { SHIP_CLASSES, NAMED_SHIP_IDS, getShipClass, isNamedShip } from "./data/ships";
 export type { ShipClassDef, ShipHistory, Rarity, TraitId, HullType } from "./data/ships";
-export { MAP_SIZE, SEAT_QUADRANTS, idx, inBounds, manhattan, neighbors4, neighbors4Of, rotate90, toQuadrant, fromQuadrant, sameCoord } from "./geometry";
-export { generateMap, MapGenError, MAP_PARAMS } from "./map/generate";
+export {
+  MAP_SIZE,
+  HEX_SIDE,
+  SEAT_QUADRANTS,
+  HEX_SEATS,
+  idx,
+  inBounds,
+  onBoard,
+  manhattan,
+  hexDistance,
+  distance,
+  isAdjacent,
+  sameLine,
+  gridOf,
+  neighbors,
+  neighborsOf,
+  neighbors4,
+  neighbors4Of,
+  rotate90,
+  rotate120,
+  seatSymmetry,
+  toQuadrant,
+  fromQuadrant,
+  toSeat,
+  fromSeat,
+  sameCoord,
+} from "./geometry";
+export { generateMap, MapGenError, MAP_PARAMS, HEX_PARAMS, inHexSector0 } from "./map/generate";
 export type { MapGenerator, MapGenInput, MapGenOutput } from "./map/types";
 export { createGame, ConfigError } from "./setup";
 export { applyAction } from "./engine";

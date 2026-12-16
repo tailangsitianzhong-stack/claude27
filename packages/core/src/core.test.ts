@@ -14,6 +14,7 @@ import {
   createGame,
   idx,
   manhattan,
+  distance,
   queries,
   replay,
   rotate90,
@@ -102,13 +103,15 @@ describe("createGame", () => {
     for (const p of s.players) {
       const ships = queries.shipsOf(s, p.id);
       expect(ships.map((x) => x.classId).sort()).toEqual(["destroyer", "patrol"]);
-      for (const sh of ships) expect(manhattan(sh.pos, p.hq.pos)).toBeLessThanOrEqual(2);
+      for (const sh of ships) expect(distance(s.map, sh.pos, p.hq.pos)).toBeLessThanOrEqual(2);
       const owned = Object.values(s.mines).filter((m) => m.owner === p.id);
       expect(owned.map((m) => m.kind).sort()).toEqual(["gold", "iron"]);
       expect(s.map.terrain[idx(s.map, p.hq.pos)]).toBe("hq");
     }
-    // 中立鉱山 = 全 28 − 各プレイヤーの初期 2(使わない象限の初期鉱山も中立になる)
-    expect(Object.values(s.mines).filter((m) => m.owner === null)).toHaveLength(44 - 2 * n);
+    // 中立鉱山 = 全鉱山 − 各プレイヤーの初期 2(使わない象限の初期鉱山も中立になる)
+    // 正方形は 4 象限 × 11、3 人戦の六角の三角盤は 3 席 × 11
+    expect(s.map.grid ?? "square").toBe(n === 3 ? "hex" : "square");
+    expect(Object.values(s.mines).filter((m) => m.owner === null)).toHaveLength((n === 3 ? 33 : 44) - 2 * n);
     // 手番順 k 番目には金ボーナス(1 番手は開始フェーズの収入も入っている)
     s.turnOrder.forEach((pid, k) => {
       const expectedGold = RULES.startResources.gold + RULES.turnOrderGoldBonus[k]! + (k === 0 ? 5 + 7 : 0); // 先手は開始時に収入(母港 5 + 金鉱山 7)

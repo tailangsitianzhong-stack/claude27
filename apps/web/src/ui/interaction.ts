@@ -6,6 +6,7 @@ import {
   type Unit,
   attackableTargets,
   computeAttack,
+  distance,
   hqUnit,
   queries,
   reachableTiles,
@@ -54,7 +55,7 @@ export function planFor(state: GameState, pid: PlayerId, sel: Selection): Plan {
     addAttacks(shipUnit(ship));
     if (!ship.acted && !ship.traitState.explored) {
       for (const c of Object.values(state.chests)) {
-        if (!c.opened && Math.abs(c.pos.x - ship.pos.x) + Math.abs(c.pos.y - ship.pos.y) === 1) plan.explores.set(key(c.pos), c.id);
+        if (!c.opened && distance(state.map, c.pos, ship.pos) === 1) plan.explores.set(key(c.pos), c.id);
       }
     }
   }

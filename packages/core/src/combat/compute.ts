@@ -4,7 +4,7 @@
  */
 import type { ErrorCode } from "../context";
 import type { DamageBreakdown } from "../events";
-import { manhattan } from "../geometry";
+import { distance } from "../geometry";
 import { getPlayer } from "../queries";
 import type { GameState, Ship } from "../types";
 import type { AttackContext, AttackKind, AttackMods, Modifier, Unit } from "../traits/types";
@@ -83,10 +83,10 @@ export function checkAttackLegal(
     return { code: "INVALID_ACTION", message: "停戦交渉中は母港を攻撃できません" };
   }
 
-  const distance = manhattan(unitPos(state, attacker), unitPos(state, target));
+  const d = distance(state.map, unitPos(state, attacker), unitPos(state, target));
   const range = attackRange(state, attacker);
-  if (distance < 1 || distance > range) {
-    return { code: "INVALID_ACTION", message: `射程外です(距離 ${distance}、射程 ${range})` };
+  if (d < 1 || d > range) {
+    return { code: "INVALID_ACTION", message: `射程外です(距離 ${d}、射程 ${range})` };
   }
   const cost = powderCost(state, attacker);
   const have = getPlayer(state, ao).resources.powder;
@@ -108,7 +108,7 @@ export function computeAttack(
     attacker,
     target,
     kind,
-    distance: manhattan(aPos, tPos),
+    distance: distance(state.map, aPos, tPos),
     effectiveRange: attackRange(state, attacker),
     tags: new Set(),
   };
@@ -153,7 +153,7 @@ export function computeAttack(
     const splashAtk = Math.floor(atk * splashFactor);
     for (const ship of Object.values(state.ships)) {
       if (ship.owner === unitOwner(attacker) || sameUnit({ kind: "ship", ship }, target)) continue;
-      if (manhattan(ship.pos, tPos) !== 1) continue;
+      if (distance(state.map, ship.pos, tPos) !== 1) continue;
       const u: Unit = { kind: "ship", ship };
       splash.push({ target: u, damage: computeAttack(state, attacker, u, { kind: "splash", splashAtk }).damage });
     }

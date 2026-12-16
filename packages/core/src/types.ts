@@ -30,7 +30,11 @@ export interface Coord {
   y: number;
 }
 
-export type Terrain = "sea" | "shoal" | "island" | "hq";
+/** void = 盤外(六角の三角盤で、配列には入っているが盤面ではないマス) */
+export type Terrain = "sea" | "shoal" | "island" | "hq" | "void";
+
+/** square = 正方形マス(2・4 人戦)、hex = 六角マスの正三角形の盤(3 人戦) */
+export type Grid = "square" | "hex";
 
 export interface Resources {
   gold: number;
@@ -40,7 +44,10 @@ export interface Resources {
 export type ResourceKind = keyof Resources;
 
 export interface MapState {
+  /** 正方形なら 1 辺。六角なら三角盤の 1 辺(配列は size × size で、x + y >= size は void) */
   size: number;
+  /** 省略時は square。hex の座標は軸座標 (q, r) = (x, y) */
+  grid?: Grid;
   /** index = y * size + x */
   terrain: Terrain[];
 }
@@ -152,6 +159,8 @@ export interface GameConfig {
   seed: number;
   roundLimit?: number;
   turnTimeSec?: number;
+  /** 盤面の種類。省略時は 3 人なら hex、それ以外は square */
+  grid?: Grid;
 }
 
 export type GameStatus = "playing" | "finished";

@@ -3,7 +3,7 @@
  * 戦闘・移動・経済の処理は ModifierSource しか見ないので、DSL を足しても処理の側は変わらない。
  */
 import { getShipClass, isNamedShip } from "../data/ships";
-import { manhattan } from "../geometry";
+import { distance, sameLine } from "../geometry";
 import type { AttackContext, AttackMods, ModifierSource, MutableStats } from "../traits/types";
 import type { Coord, Ship } from "../types";
 import type { Cond, Mod } from "./dsl";
@@ -27,7 +27,7 @@ export function test(ctx: AttackContext, when: readonly Cond[] | undefined): boo
       if (max !== undefined && ctx.distance > max) return false;
     } else if ("sameLine" in c) {
       const a = unitPosOf(ctx, "attacker"), t = unitPosOf(ctx, "target");
-      if (a.x !== t.x && a.y !== t.y) return false;
+      if (!sameLine(ctx.state.map, a, t)) return false;
     } else if ("movedAtLeast" in c) {
       if (ctx.attacker.kind !== "ship" || ctx.attacker.ship.moveUsed < c.movedAtLeast) return false;
     } else if ("target" in c) {
@@ -55,8 +55,8 @@ const attackerShip = (ctx: AttackContext): Ship | null => (ctx.attacker.kind ===
 const targetShip = (ctx: AttackContext): Ship | null => (ctx.target.kind === "ship" ? ctx.target.ship : null);
 
 /** 「self の半径 radius 以内の、self 以外の味方艦か」 */
-const isNearAlly = (self: Ship, other: Ship | null, radius: number): boolean =>
-  !!other && other.id !== self.id && other.owner === self.owner && manhattan(other.pos, self.pos) <= radius;
+const isNearAlly = (ctx: AttackContext, self: Ship, other: Ship | null, radius: number): boolean =>
+  !!other && other.id !== self.id && other.owner === self.owner && distance(ctx.state.map, other.pos, self.pos) <= radius;
 
 /**
  * DSL の補正の並びを、1 つの ModifierSource にまとめる。
@@ -119,12 +119,12 @@ export function compileMods(label: string, mods: readonly Mod[]): ModifierSource
   if (allyAttack.length) {
     src.allyAttackerMods = (ctx, self, out) => {
       if (ctx.kind !== "main") return;
-      for (const m of allyAttack) if (isNearAlly(self, attackerShip(ctx), m.radius) && test(ctx, m.when)) push(out, label, m);
+      for (const m of allyAttack) if (isNearAlly(ctx, self, attackerShip(ctx), m.radius) && test(ctx, m.when)) push(out, label, m);
     };
   }
   if (allyDefend.length) {
     src.allyDefenderMods = (ctx, self, out) => {
-      for (const m of allyDefend) if (isNearAlly(self, targetShip(ctx), m.radius) && test(ctx, m.when)) push(out, label, m);
+      for (const m of allyDefend) if (isNearAlly(ctx, self, targetShip(ctx), m.radius) && test(ctx, m.when)) push(out, label, m);
     };
   }
   if (stats.length) {

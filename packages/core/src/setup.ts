@@ -4,13 +4,13 @@ import { CARD_DEFS } from "./data/cards";
 import { RULES } from "./data/rules";
 import { NAMED_SHIP_IDS } from "./data/ships";
 import type { GameEvent } from "./events";
-import { MAP_SIZE, SEAT_QUADRANTS } from "./geometry";
+import { HEX_SEATS, HEX_SIDE, MAP_SIZE, SEAT_QUADRANTS } from "./geometry";
 import { generateMap } from "./map/generate";
 import type { MapGenerator } from "./map/types";
 import { seedRng, shuffle } from "./rng";
 import { getPlayer } from "./queries";
 import { drawCard, spawnShip, startTurn } from "./turn";
-import type { GameConfig, GameState, PlayerState } from "./types";
+import type { GameConfig, GameState, PlayerState, Quadrant } from "./types";
 import { RULES_VERSION } from "./version";
 
 /** 現行ルールのマップ生成器。差し替えたら RULES_VERSION を上げる */
@@ -26,13 +26,16 @@ export function createGame(config: GameConfig): { state: GameState; events: Game
   const n = config.players.length;
   if (n < 2 || n > 4) throw new ConfigError(`プレイヤー数は 2〜4 人です(指定: ${n})`);
   if (!Number.isInteger(config.seed)) throw new ConfigError("seed は整数で指定してください");
-  const quadrants = SEAT_QUADRANTS[n]!;
+  // 3 人戦は六角マスの三角盤(正方形では 3 席を完全に同じ条件にできないため。docs/m4-0-hex3p.md)
+  const grid = config.grid ?? (n === 3 ? "hex" : "square");
+  if (grid === "hex" && n !== 3) throw new ConfigError("六角マスの盤は 3 人戦専用です");
+  const quadrants: Quadrant[] = grid === "hex" ? HEX_SEATS : SEAT_QUADRANTS[n]!;
 
   const events: GameEvent[] = [];
   const ctx: Ctx = { emit: (e) => events.push(e) };
   const rngHolder = { rng: seedRng(config.seed) };
 
-  const gen = MAP_GENERATOR(rngHolder, { size: MAP_SIZE, activeQuadrants: quadrants });
+  const gen = MAP_GENERATOR(rngHolder, { size: grid === "hex" ? HEX_SIDE : MAP_SIZE, grid, activeQuadrants: quadrants });
 
   const players: PlayerState[] = config.players.map((pc, i) => {
     const quadrant = quadrants[i]!;
@@ -43,7 +46,7 @@ export function createGame(config: GameConfig): { state: GameState; events: Game
       quadrant,
       alive: true,
       resources: { ...RULES.startResources },
-      hq: { pos: gen.hqs[quadrant], hp: RULES.hq.hp, firedThisTurn: false },
+      hq: { pos: gen.hqs[quadrant]!, hp: RULES.hq.hp, firedThisTurn: false },
       dock: { slots: RULES.dock.initialSlots, queue: [] },
       hand: [],
       blueprints: [],
@@ -61,6 +64,7 @@ export function createGame(config: GameConfig): { state: GameState; events: Game
       seed: config.seed,
       roundLimit: config.roundLimit ?? RULES.roundLimit,
       turnTimeSec: config.turnTimeSec ?? RULES.turnTimeSec,
+      grid,
     },
     rng: rngHolder.rng,
     nextId: 1,

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { Coord } from "@kantai/core";
+import { type BoardGeo, HEX_RADIUS, tileToWorld } from "./coords";
 import { HIGHLIGHT_COLORS, type HighlightLayerName } from "./palette";
 
 /**
@@ -11,11 +12,16 @@ export class Highlights {
   private layers = new Map<HighlightLayerName, THREE.InstancedMesh>();
   private order: HighlightLayerName[] = ["trap", "move", "attack", "explore", "card", "select", "hover"];
 
+  private size: number;
+
   constructor(
-    private size: number,
+    private board: BoardGeo,
     private tops: Float32Array,
   ) {
-    const geo = new THREE.PlaneGeometry(0.92, 0.92);
+    const size = board.size;
+    this.size = size;
+    // 正方形は四角い板、六角は六角形の板(頂点が ±z を向く)
+    const geo = board.grid === "hex" ? new THREE.CircleGeometry(HEX_RADIUS * 0.92, 6, Math.PI / 2) : new THREE.PlaneGeometry(0.92, 0.92);
     geo.rotateX(-Math.PI / 2);
     this.order.forEach((name, i) => {
       const mat = new THREE.MeshBasicMaterial({
@@ -46,8 +52,10 @@ export class Highlights {
     let n = 0;
     for (const t of tiles) {
       if (t.x < 0 || t.y < 0 || t.x >= this.size || t.y >= this.size) continue;
+      if (this.board.grid === "hex" && t.x + t.y >= this.size) continue;
       const top = this.tops[t.y * this.size + t.x]!;
-      m.makeTranslation(t.x + 0.5, top + 0.02 + this.order.indexOf(layer) * 0.004, t.y + 0.5);
+      const w = tileToWorld(t, this.board);
+      m.makeTranslation(w.x, top + 0.02 + this.order.indexOf(layer) * 0.004, w.z);
       mesh.setMatrixAt(n++, m);
     }
     mesh.count = n;

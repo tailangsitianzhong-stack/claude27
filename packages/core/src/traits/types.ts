@@ -20,7 +20,7 @@ export interface AttackContext {
   attacker: Unit;
   target: Unit;
   kind: AttackKind;
-  /** 攻撃側と目標のマンハッタン距離 */
+  /** 攻撃側と目標の距離(盤面の種類に応じたマス数) */
   distance: number;
   /** 攻撃側の有効射程(補正後) */
   effectiveRange: number;

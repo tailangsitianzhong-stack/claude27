@@ -1,4 +1,5 @@
 /** カメラの位置計算。three.js に依存しない純粋関数(テスト用に分離) */
+import { type BoardBounds, boardBounds } from "./coords";
 
 export const CAMERA = {
   /** 仰角(度)。design.md §12.6: 約 50° */
@@ -39,10 +40,11 @@ export function panDelta(right: number, forward: number, azimuth: number): { x: 
 
 export const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
-/** 注視点を盤面(+余白)の範囲に収める */
-export function clampTarget(t: { x: number; z: number }, size: number): { x: number; z: number } {
+/** 注視点を盤面(+余白)の範囲に収める。数を渡すと正方形の 1 辺 */
+export function clampTarget(t: { x: number; z: number }, board: number | BoardBounds): { x: number; z: number } {
+  const b = typeof board === "number" ? boardBounds(board) : board;
   const m = CAMERA.panMargin;
-  return { x: clamp(t.x, -m, size + m), z: clamp(t.z, -m, size + m) };
+  return { x: clamp(t.x, b.minX - m, b.maxX + m), z: clamp(t.z, b.minZ - m, b.maxZ + m) };
 }
 
 /** 角度を −π..π に正規化 */

@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import type { MapState } from "@kantai/core";
-import { hash01 } from "../coords";
+import { type MapState, neighbors } from "@kantai/core";
+import { hash01, tileToWorld } from "../coords";
 import { PartBuilder, cone, cyl, dodeca } from "./builder";
 
 const GRASS = [0x5f9c4a, 0x6aa84f, 0x558f43];
@@ -50,14 +50,17 @@ export function buildIslands(map: MapState, occupied: ReadonlySet<number>): THRE
   for (let y = 0; y < n; y++) {
     for (let x = 0; x < n; x++) {
       if (!isIsland(x, y)) continue;
-      const cx = x + 0.5, cz = y + 0.5;
+      const w = tileToWorld({ x, y }, map);
+      const cx = w.x, cz = w.z;
       // 島の砂浜の縁取り: 台より少し小さい薄い砂の岩(縁のぎざぎざ)
       if (hash01(x, y, 5) < 0.5) {
         b.add(dodeca(), SAND, { pos: [cx + (hash01(x, y, 6) - 0.5) * 0.7, ISLAND_TOP - 0.02, cz + (hash01(x, y, 7) - 0.5) * 0.7], scale: [0.13, 0.05, 0.12] });
       }
       if (occupied.has(y * n + x)) continue;
 
-      const nb = [isIsland(x - 1, y), isIsland(x + 1, y), isIsland(x, y - 1), isIsland(x, y + 1)].filter(Boolean).length;
+      // 隣の島マスが多いほど高く(六角は隣が 6 つなので 4 方向相当に縮める)
+      const ns = neighbors(map, { x, y });
+      const nb = (ns.filter((c) => isIsland(c.x, c.y)).length * 4) / ns.length;
       const h = 0.22 + nb * 0.08 + hash01(x, y, 3) * 0.12;
       const r = 0.42;
       b.add(moundGeo, moundColor(x * 31 + y), { pos: [cx, ISLAND_TOP - 0.04, cz], scale: [r, h, r] });

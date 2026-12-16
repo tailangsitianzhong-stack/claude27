@@ -24,7 +24,8 @@ import {
   applyAction,
   attackableTargets,
   effectiveStats,
-  fromQuadrant,
+  distance,
+  fromSeat,
   getShipClass,
   goldEquivalent,
   hqUnit,
@@ -151,7 +152,7 @@ class Ctx {
    * 絶対座標の順で選ぶと、回転対称な盤面でも象限によって選び方が変わり、有利不利が生まれる。
    */
   canon(p: Coord): number {
-    const q = fromQuadrant(p, this.me.quadrant, this.state.map.size);
+    const q = fromSeat(this.state.map, p, this.me.quadrant);
     return q.y * this.state.map.size + q.x;
   }
   at(f: Int16Array, c: Coord): number {
@@ -264,7 +265,7 @@ function battle(c: Ctx): Action | null {
     }
     if (!ship.traitState.explored) {
       for (const ch of Object.values(state.chests)) {
-        if (!ch.opened && Math.abs(ch.pos.x - ship.pos.x) + Math.abs(ch.pos.y - ship.pos.y) === 1) {
+        if (!ch.opened && distance(state.map, ch.pos, ship.pos) === 1) {
           // 哨戒艇の「身軽」は探索しても撃てるので、探索を先にする
           const nimble = getShipClass(ship.classId)!.traits.includes("nimble");
           options.push({ score: c.p.chestValue[ch.tier] + (nimble ? 1000 : 0), key: c.canon(ch.pos), action: { type: "Explore", player: pid, shipId: ship.id, chestId: ch.id } });
@@ -363,7 +364,7 @@ function assignGoals(c: Ctx): Map<string, Goal> {
   const out = new Map<string, Goal>();
   const home = c.me.hq.pos;
   const threats = Object.values(state.ships).filter(
-    (s) => s.owner !== c.pid && c.enemies.includes(s.owner) && Math.abs(s.pos.x - home.x) + Math.abs(s.pos.y - home.y) <= c.p.defendRadius,
+    (s) => s.owner !== c.pid && c.enemies.includes(s.owner) && distance(state.map, s.pos, home) <= c.p.defendRadius,
   );
   for (const ship of c.ships) {
     const def = getShipClass(ship.classId)!;
@@ -379,7 +380,7 @@ function assignGoals(c: Ctx): Map<string, Goal> {
     const role = roleOf(def.model.hull);
     // 防衛: 母港に迫った敵艦がいて、間に合う距離にいるなら迎え撃つ(もっとも近い脅威)
     const threat = threats
-      .map((t) => ({ t, d: Math.abs(t.pos.x - ship.pos.x) + Math.abs(t.pos.y - ship.pos.y) }))
+      .map((t) => ({ t, d: distance(state.map, t.pos, ship.pos) }))
       .filter((x) => x.d <= def.mov * c.p.defendReachMul)
       .sort((a, b) => a.d - b.d || c.canon(a.t.pos) - c.canon(b.t.pos))[0];
     if (threat) {
@@ -403,7 +404,7 @@ function assignGoals(c: Ctx): Map<string, Goal> {
     const cand = goals
       .filter((g) => !taken.has(g.id) || g.kind === "ship" || g.kind === "hq")
       .map((g) => {
-        const m = Math.min(...g.seeds.map((s) => Math.abs(s.x - ship.pos.x) + Math.abs(s.y - ship.pos.y)));
+        const m = Math.min(...g.seeds.map((s) => distance(state.map, s, ship.pos)));
         return { g, rough: (g.value * role[g.kind]) / (1 + m / c.p.distScale) };
       })
       .sort((a, b) => b.rough - a.rough || tieKey(c, a.g).localeCompare(tieKey(c, b.g)))

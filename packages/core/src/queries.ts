@@ -3,7 +3,7 @@
  */
 import { RULES, goldEquivalent } from "./data/rules";
 import { getShipClass } from "./data/ships";
-import { idx, inBounds, manhattan, neighbors4, neighbors4Of, sameCoord } from "./geometry";
+import { distance, idx, inBounds, neighborsOf, sameCoord } from "./geometry";
 import type { Coord, GameState, Mine, PlayerId, Quadrant, Ship, Trap } from "./types";
 
 export function currentPlayerId(state: GameState): PlayerId {
@@ -57,7 +57,7 @@ export function isFreeTile(state: GameState, c: Coord): boolean {
 }
 
 /**
- * 母港から最も近い空きマス(出撃位置)。BFS で探索し、近い順・neighbors4 の順で決定論的に選ぶ。
+ * 母港から最も近い空きマス(出撃位置)。BFS で探索し、近い順・隣接マスの順(席ごとに回転)で決定論的に選ぶ。
  * 見つからなければ null。
  */
 export function findLaunchTile(state: GameState, from: Coord, quadrant: Quadrant = 0): Coord | null {
@@ -66,7 +66,7 @@ export function findLaunchTile(state: GameState, from: Coord, quadrant: Quadrant
   while (frontier.length > 0) {
     const next: Coord[] = [];
     for (const c of frontier) {
-      for (const n of neighbors4Of(c, quadrant)) {
+      for (const n of neighborsOf(state.map, c, quadrant)) {
         if (!inBounds(state.map, n)) continue;
         const k = idx(state.map, n);
         if (seen.has(k)) continue;
@@ -111,5 +111,5 @@ export function score(state: GameState, id: PlayerId): number {
 }
 
 export function isAdjacentToHq(state: GameState, ship: Ship): boolean {
-  return manhattan(ship.pos, getPlayer(state, ship.owner).hq.pos) === 1;
+  return distance(state.map, ship.pos, getPlayer(state, ship.owner).hq.pos) === 1;
 }

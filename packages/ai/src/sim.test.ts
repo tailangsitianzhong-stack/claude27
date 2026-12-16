@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { SEAT_QUADRANTS } from "@kantai/core";
+import { HEX_SEATS, SEAT_QUADRANTS } from "@kantai/core";
 import { simulate } from "./sim";
 
 describe("自己対戦シミュレータ", () => {
   const saved = [...SEAT_QUADRANTS[4]!];
+  const savedHex = [...HEX_SEATS];
   afterEach(() => {
     SEAT_QUADRANTS[4] = [...saved];
+    HEX_SEATS.splice(0, 3, ...savedHex);
   });
 
   it("決定的: 同じ seed なら同じ結果", () => {
@@ -33,6 +35,14 @@ describe("自己対戦シミュレータ", () => {
     const a = simulate(11, 4);
     SEAT_QUADRANTS[4] = [1, 2, 3, 0];
     const b = simulate(11, 4);
+    const pick = (r: typeof a) => ({ rounds: r.rounds, winner: r.winner, players: r.perPlayer.map((p) => [p.score, p.hqHp, p.mines, p.sunkValue]) });
+    expect(pick(b)).toEqual(pick(a));
+  });
+
+  it("3 人戦(六角の三角盤)でも同じ: 席の割り当てを 1 つずらしても、番号ごとの結果がまったく同じ", () => {
+    const a = simulate(5, 3);
+    HEX_SEATS.splice(0, 3, 1, 2, 0);
+    const b = simulate(5, 3);
     const pick = (r: typeof a) => ({ rounds: r.rounds, winner: r.winner, players: r.perPlayer.map((p) => [p.score, p.hqHp, p.mines, p.sunkValue]) });
     expect(pick(b)).toEqual(pick(a));
   });

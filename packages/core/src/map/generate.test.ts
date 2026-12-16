@@ -116,7 +116,7 @@ describe.each([[20, 300], [40, 60]] as const)("generateMap(%i×%i)", (size, coun
     for (const seed of SEEDS) {
       const m = gen(seed);
       for (const q of ALL) {
-        const hq = m.hqs[q];
+        const hq = m.hqs[q]!;
         for (let y = 0; y < SIZE; y++) {
           for (let x = 0; x < SIZE; x++) {
             if (manhattan({ x, y }, hq) <= 4 && (x !== hq.x || y !== hq.y)) {
@@ -131,8 +131,8 @@ describe.each([[20, 300], [40, 60]] as const)("generateMap(%i×%i)", (size, coun
   it("使う象限にだけ母港がある。初期鉱山は象限ごとに金 1・鉄 1", () => {
     const m = gen(3, [0, 2]);
     expect(m.map.terrain.filter((t) => t === "hq")).toHaveLength(2);
-    expect(terrainAt(m, m.hqs[0])).toBe("hq");
-    expect(terrainAt(m, m.hqs[1])).toBe("sea");
+    expect(terrainAt(m, m.hqs[0]!)).toBe("hq");
+    expect(terrainAt(m, m.hqs[1]!)).toBe("sea");
     for (const q of ALL) {
       expect(m.mines.filter((x) => x.homeOf === q).map((x) => x.kind).sort()).toEqual(["gold", "iron"]);
     }

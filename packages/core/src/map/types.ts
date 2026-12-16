@@ -1,8 +1,10 @@
 import type { RngHolder } from "../rng";
-import type { Chest, Coord, MapState, Mine, Quadrant } from "../types";
+import type { Chest, Coord, Grid, MapState, Mine, Quadrant } from "../types";
 
 export interface MapGenInput {
   size: number;
+  /** 省略時は square */
+  grid?: Grid;
   /** 母港を置く象限。置かない象限の初期鉱山は中立になる */
   activeQuadrants: Quadrant[];
 }
@@ -14,8 +16,8 @@ export interface MapGenMine extends Pick<Mine, "kind" | "pos" | "level"> {
 
 export interface MapGenOutput {
   map: MapState;
-  /** 全 4 象限分の母港位置(使わない象限の位置も返す) */
-  hqs: Record<Quadrant, Coord>;
+  /** 全席分の母港位置(使わない象限の位置も返す)。六角の三角盤は席 0〜2 */
+  hqs: Partial<Record<Quadrant, Coord>>;
   mines: MapGenMine[];
   chests: Pick<Chest, "tier" | "pos">[];
 }

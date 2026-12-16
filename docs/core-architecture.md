@@ -57,7 +57,8 @@ replay(record) ─→ 記録から state を再現
 
 設計と差分は [m1-4-traits-design.md](m1-4-traits-design.md)。
 
-- 盤面は 90° 回転対称。「最初に見つかったマスを選ぶ」処理(出撃マスなど)は `neighbors4Of(c, 象限)` の順で探し、絶対座標の順に依存させない(どの象限でも同じ結果にするため。`packages/ai/src/sim.test.ts` で、象限の割り当てをずらしても結果が同じことを確かめている)。
+- 盤面は回転対称(正方形は 90°、3 人戦の六角の三角盤は 120°。[m4-0-hex3p.md](m4-0-hex3p.md))。距離・隣接・回転は必ず `geometry.ts` の `distance` / `neighbors` / `neighborsOf` / `toSeat` / `fromSeat` / `sameLine` を通し、`manhattan` や `neighbors4` を直接使わない。
+- 「最初に見つかったマスを選ぶ」処理(出撃マス、移動の同点の経路など)は、席から見た順(`neighborsOf(map, c, 席)`、`fromSeat` した座標)で探し、絶対座標の順に依存させない(どの席でも同じ結果にするため。`packages/ai/src/sim.test.ts` で、正方形 4 人戦・六角 3 人戦とも、席の割り当てをずらしても結果が同じことを確かめている)。
 - ダメージ計算は `combat/compute.ts` の `computeAttack` に一本化。実際の攻撃・UI の予告・AI の評価はすべてこれを通す。
 - 特性は `traits/registry.ts`。多くは効果 DSL(`effects/dsl.ts`)で書き、`effects/compile.ts` の `compileMods` で `ModifierSource`(フック)に変換する。数値は `data/traits.ts`。
 - 発生源は `traits/sources.ts` で集める: 艦は `sourcesFor`(特性 → フィールド → その艦の効果)、プレイヤー単位(建造費・市場・収入)は `playerSources`。

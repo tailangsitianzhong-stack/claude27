@@ -5,6 +5,7 @@
 import {
   type GameEvent,
   type GameState,
+  type Grid,
   type PlayerId,
   type ShipClassId,
   createGame,
@@ -91,11 +92,17 @@ export interface SimOptions {
   policies?: (Readonly<Policy> | undefined)[];
   /** 打ち切りの手番数(無限ループの保険) */
   maxTurns?: number;
+  /** 盤面の種類(未指定は人数で決まる既定) */
+  grid?: Grid;
 }
 
 export function simulate(seed: number, n: number, opts: SimOptions = {}): GameResult {
   const t0 = Date.now();
-  const created = createGame({ seed, players: Array.from({ length: n }, (_, i) => ({ name: `AI${i}`, kind: "ai" as const })) });
+  const created = createGame({
+    seed,
+    players: Array.from({ length: n }, (_, i) => ({ name: `AI${i}`, kind: "ai" as const })),
+    ...(opts.grid ? { grid: opts.grid } : {}),
+  });
   let state: GameState = created.state;
 
   const classes: Partial<Record<ShipClassId, ClassStat>> = {};

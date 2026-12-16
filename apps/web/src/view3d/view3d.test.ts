@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CAMERA, cameraPosition, clampTarget, normalizeAngle, panDelta } from "./cameraMath";
-import { hash01, indexToTile, tileIndex, tileToWorld, worldToTile } from "./coords";
+import { HEX_ROW, boardBounds, hash01, indexToTile, tileIndex, tileToWorld, worldToTile } from "./coords";
 
 describe("coords", () => {
   it("マスの中心 ↔ ワールド座標が往復できる", () => {
@@ -15,6 +15,26 @@ describe("coords", () => {
     expect(worldToTile(20, 5, 20)).toBeNull();
     expect(worldToTile(-0.001, 5, 20)).toBeNull();
     expect(worldToTile(5, -1, 20)).toBeNull();
+  });
+  it("六角の三角盤: マスの中心 ↔ ワールド座標が往復し、隣のマスは距離 1、盤外は null", () => {
+    const geo = { size: 56, grid: "hex" as const };
+    for (let y = 0; y < 56; y += 5) {
+      for (let x = 0; x + y < 56; x += 3) {
+        const w = tileToWorld({ x, y }, geo);
+        expect(worldToTile(w.x, w.z, geo)).toEqual({ x, y });
+        // 中心から少しずらしても同じマス(内接円の半径 0.5 より内側)
+        expect(worldToTile(w.x + 0.3, w.z - 0.3, geo)).toEqual({ x, y });
+      }
+    }
+    const a = tileToWorld({ x: 10, y: 10 }, geo);
+    for (const [dx, dy] of [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]]) {
+      const b = tileToWorld({ x: 10 + dx!, y: 10 + dy! }, geo);
+      expect(Math.hypot(b.x - a.x, b.z - a.z)).toBeCloseTo(1);
+    }
+    const out = tileToWorld({ x: 30, y: 30 }, geo); // x + y >= 56 は盤外
+    expect(worldToTile(out.x, out.z, geo)).toBeNull();
+    expect(worldToTile(-1, 0.5, geo)).toBeNull();
+    expect(boardBounds(geo).maxZ).toBeCloseTo(55 * HEX_ROW + 1);
   });
   it("添字との変換", () => {
     expect(tileIndex({ x: 3, y: 2 }, 20)).toBe(43);

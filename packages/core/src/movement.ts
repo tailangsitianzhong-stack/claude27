@@ -4,8 +4,8 @@
  */
 import { type ErrorCode, fail } from "./context";
 import { EXPLORED_FLAG } from "./handlers/explore";
-import { idx, inBounds, manhattan, neighbors4 } from "./geometry";
-import { isNavigable, shipAt, terrainAt } from "./queries";
+import { distance, fromSeat, idx, inBounds, neighborsOf } from "./geometry";
+import { getPlayer, isNavigable, shipAt, terrainAt } from "./queries";
 import { effectiveStats, sourcesFor } from "./traits/sources";
 import type { Coord, GameState, Ship } from "./types";
 
@@ -53,13 +53,23 @@ export interface Reachable {
 /**
  * 艦が今ターン、止まれるマスと経路(最小コスト)の一覧。
  * 敵艦のいるマスは通れず、味方艦のいるマスは通過だけできる(止まれない)。
- * 並びは座標順で決定論的。
+ * 同点の選び方と並びは「持ち主の席から見た座標」の順で決定論的(どの席でも同じ選び方になり、回転対称を崩さない)。
  */
 export function reachableTiles(state: GameState, shipId: string): Reachable[] {
   const ship = state.ships[shipId];
   if (!ship || movePermission(state, ship)) return [];
   const budget = remainingMove(state, ship);
   const key = (c: Coord) => idx(state.map, c);
+  const seat = getPlayer(state, ship.owner).quadrant;
+  const canonOf = new Map<number, number>();
+  const canon = (k: number): number => {
+    let v = canonOf.get(k);
+    if (v === undefined) {
+      v = idx(state.map, fromSeat(state.map, coordOf.get(k)!, seat));
+      canonOf.set(k, v);
+    }
+    return v;
+  };
 
   const dist = new Map<number, number>([[key(ship.pos), 0]]);
   const prev = new Map<number, Coord>();
@@ -67,16 +77,16 @@ export function reachableTiles(state: GameState, shipId: string): Reachable[] {
   const coordOf = new Map<number, Coord>([[key(ship.pos), ship.pos]]);
 
   for (;;) {
-    // 未確定のうち最小コスト(同点は添字の小さい方)を選ぶ。盤面は 400 マスなので線形探索で十分
+    // 未確定のうち最小コスト(同点は添字の小さい方)を選ぶ。到達範囲は狭いので線形探索で十分
     let best: number | null = null;
     for (const [k, d] of dist) {
       if (done.has(k)) continue;
-      if (best === null || d < dist.get(best)! || (d === dist.get(best)! && k < best)) best = k;
+      if (best === null || d < dist.get(best)! || (d === dist.get(best)! && canon(k) < canon(best))) best = k;
     }
     if (best === null) break;
     done.add(best);
     const here = coordOf.get(best)!;
-    for (const n of neighbors4(here)) {
+    for (const n of neighborsOf(state.map, here, seat)) {
       if (!inBounds(state.map, n)) continue;
       const step = tileCost(state, ship, n);
       if (step === null) continue;
@@ -94,7 +104,7 @@ export function reachableTiles(state: GameState, shipId: string): Reachable[] {
   }
 
   const out: Reachable[] = [];
-  for (const [k, cost] of [...dist].sort((a, b) => a[0] - b[0])) {
+  for (const [k, cost] of [...dist].sort((a, b) => canon(a[0]) - canon(b[0]))) {
     const pos = coordOf.get(k)!;
     if (k === key(ship.pos)) continue;
     const other = shipAt(state, pos);
@@ -117,7 +127,7 @@ export function validateMovePath(state: GameState, ship: Ship, path: unknown): n
   let total = 0;
   for (const step of path as Coord[]) {
     if (!step || !Number.isInteger(step.x) || !Number.isInteger(step.y)) fail("INVALID_ACTION", "経路の座標が不正です");
-    if (manhattan(at, step) !== 1) fail("INVALID_ACTION", "経路は上下左右に 1 マスずつ進めてください");
+    if (distance(state.map, at, step) !== 1) fail("INVALID_ACTION", "経路は隣のマスへ 1 マスずつ進めてください");
     const cost = tileCost(state, ship, step);
     if (cost === null) fail("INVALID_ACTION", `(${step.x},${step.y}) には入れません`);
     const other = shipAt(state, step);

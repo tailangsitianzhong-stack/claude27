@@ -3,7 +3,7 @@ import { rollChest } from "../chest";
 import { type Ctx, ensure, newId } from "../context";
 import { PITY } from "../data/chests";
 import { getShipClass } from "../data/ships";
-import { manhattan } from "../geometry";
+import { distance } from "../geometry";
 import { getPlayer } from "../queries";
 import type { GameState } from "../types";
 import { gain } from "./economy";
@@ -21,7 +21,7 @@ export function handleExplore(state: GameState, a: ActionOf<"Explore">, ctx: Ctx
   const chest = state.chests[a.chestId];
   ensure(chest, "INVALID_ACTION", "宝箱が見つかりません");
   ensure(!chest.opened, "INVALID_ACTION", "その宝箱はすでに開けられています");
-  ensure(manhattan(ship.pos, chest.pos) === 1, "INVALID_ACTION", "宝箱に隣接していません");
+  ensure(distance(state.map, ship.pos, chest.pos) === 1, "INVALID_ACTION", "宝箱に隣接していません");
   ensure(!ship.acted && !ship.traitState[EXPLORED_FLAG], "INVALID_ACTION", "この艦はすでに行動しました");
 
   const nimble = getShipClass(ship.classId)?.traits.includes("nimble") ?? false;

@@ -3,7 +3,7 @@ import { cardPlayability, cardTargets } from "./cards";
 import { attackableTargets } from "./combat/compute";
 import { hqUnit, shipUnit } from "./combat/units";
 import { RULES } from "./data/rules";
-import { manhattan } from "./geometry";
+import { distance } from "./geometry";
 import { currentPlayerId, getPlayer, shipsOf } from "./queries";
 import { reachableTiles } from "./movement";
 import { listBuildOptions, marketLimits } from "./shop";
@@ -56,7 +56,7 @@ export function getLegalActions(state: GameState, pid: PlayerId): Action[] {
     }
     if (!ship.acted && !ship.traitState.explored) {
       for (const c of Object.values(state.chests)) {
-        if (!c.opened && manhattan(ship.pos, c.pos) === 1) out.push({ type: "Explore", player: pid, shipId: ship.id, chestId: c.id });
+        if (!c.opened && distance(state.map, ship.pos, c.pos) === 1) out.push({ type: "Explore", player: pid, shipId: ship.id, chestId: c.id });
       }
     }
   }

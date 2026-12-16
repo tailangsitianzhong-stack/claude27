@@ -1,9 +1,10 @@
 import * as THREE from "three";
 import { CAMERA, cameraPosition, clamp, clampTarget, defaultDistanceFor, normalizeAngle, panDelta } from "./cameraMath";
+import { type BoardBounds, boardBounds, boundsCenter, boundsSpan } from "./coords";
 
 /**
  * 俯瞰カメラの操作。
- * - Q / E: 90° ずつ回転(なめらかに追従)
+ * - Q / E: 90° ずつ回転(六角の三角盤は 60° ずつ。なめらかに追従)
  * - ホイール: ズーム
  * - 右ドラッグ・中ドラッグ・矢印キー・WASD: 移動
  * 状態は「目標値」に向かって指数的に近づける(rotate や zoom は目標値だけ変える)。
@@ -19,12 +20,13 @@ export class CameraRig {
   private readonly elevation = (CAMERA.elevationDeg * Math.PI) / 180;
   private keys = new Set<string>();
 
-  constructor(
-    private size: number,
-    aspect: number,
-  ) {
+  private bounds: BoardBounds;
+  private rotateStep = Math.PI / 2;
+
+  constructor(size: number, aspect: number) {
+    this.bounds = boardBounds(size);
     this.camera = new THREE.PerspectiveCamera(40, aspect, 0.5, 300);
-    this.target = { x: size / 2, z: size / 2 };
+    this.target = boundsCenter(this.bounds);
     this.targetGoal = { ...this.target };
     this.apply();
   }
@@ -34,12 +36,14 @@ export class CameraRig {
     return this.target;
   }
 
-  /** 盤面の大きさが変わったとき: 中央を向き、距離を初期値に戻す */
-  setBoardSize(size: number): void {
-    if (size === this.size) return;
-    this.size = size;
-    this.targetGoal = { x: size / 2, z: size / 2 };
-    this.distanceGoal = defaultDistanceFor(size);
+  /** 盤面の範囲が変わったとき: 中央を向き、距離を初期値に戻す */
+  setBoard(bounds: BoardBounds, rotateStep = Math.PI / 2): void {
+    this.rotateStep = rotateStep;
+    const b = this.bounds;
+    if (b.minX === bounds.minX && b.maxX === bounds.maxX && b.minZ === bounds.minZ && b.maxZ === bounds.maxZ) return;
+    this.bounds = bounds;
+    this.targetGoal = boundsCenter(bounds);
+    this.distanceGoal = defaultDistanceFor(Math.round(boundsSpan(bounds)));
     this.snap();
   }
 
@@ -48,9 +52,9 @@ export class CameraRig {
     this.camera.updateProjectionMatrix();
   }
 
-  /** 90° 回転。dir = 1 で時計回り(視点が右へ回る) */
+  /** 90°(六角は 60°)回転。dir = 1 で時計回り(視点が右へ回る) */
   rotate(dir: 1 | -1): void {
-    this.azimuthGoal += (dir * Math.PI) / 2;
+    this.azimuthGoal += dir * this.rotateStep;
   }
 
   zoom(factor: number): void {
@@ -60,7 +64,7 @@ export class CameraRig {
   /** 画面の右・奥へ、ワールド単位で移動 */
   pan(right: number, forward: number): void {
     const d = panDelta(right, forward, this.azimuthGoal);
-    this.targetGoal = clampTarget({ x: this.targetGoal.x + d.x, z: this.targetGoal.z + d.z }, this.size);
+    this.targetGoal = clampTarget({ x: this.targetGoal.x + d.x, z: this.targetGoal.z + d.z }, this.bounds);
   }
 
   /** ドラッグの移動量(画面のピクセル)をワールドの移動に変換して動かす */
@@ -99,7 +103,7 @@ export class CameraRig {
 
   /** 注視点だけをなめらかに移す(手番の母港へ寄る用) */
   panTo(x: number, z: number): void {
-    this.targetGoal = clampTarget({ x, z }, this.size);
+    this.targetGoal = clampTarget({ x, z }, this.bounds);
   }
 
   /** 注視点と距離を指定して即座に移す(ギャラリーの接写・スクリーンショット用) */

@@ -8,7 +8,7 @@ export const TRAIT_TEXT: Record<TraitId, { name: string; desc: string }> = {
   nimble: { name: "身軽", desc: "探索した同じターンに攻撃もできる" },
   torpedo: { name: "雷撃", desc: "距離 1 の敵への攻撃は ATK+6、装甲無視" },
   escort: { name: "護衛", desc: "隣接する味方艦が受ける雷撃ダメージを半減" },
-  t_crossing: { name: "T字戦法", desc: "自艦と同じ行・列の敵への攻撃は ATK+5" },
+  t_crossing: { name: "T字戦法", desc: "自艦と同じ行・列(六角マスでは 3 方向の列)の敵への攻撃は ATK+5" },
   dreadnought_origin: { name: "弩級の祖", desc: "就役中、汎用艦の建造コスト −20%" },
   veteran: { name: "歴戦", desc: "攻撃するたび戦歴+1。3 で ATK+2、6 でさらに ATK+2" },
   long_range_hit: { name: "遠距離命中", desc: "ちょうど最大射程の敵への攻撃は ATK+5" },

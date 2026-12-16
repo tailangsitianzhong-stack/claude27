@@ -1,10 +1,11 @@
 # claude27 — 戦艦カードバトル
 
-40×40 マップで最大 4 人が戦う、ターン制の戦艦戦略カードゲーム(Web)。
+40×40 マップで最大 4 人が戦う、ターン制の戦艦戦略カードゲーム(Web)。3 人戦は六角マスの三角盤。
 
 - 設計書: [docs/design.md](docs/design.md)
 - core の実装の約束事: [docs/core-architecture.md](docs/core-architecture.md)
 - M1-4 設計(戦闘・移動・特性): [docs/m1-4-traits-design.md](docs/m1-4-traits-design.md)
+- M4-0 3 人戦の六角マス: [docs/m4-0-hex3p.md](docs/m4-0-hex3p.md)
 
 ## 開発
 
@@ -42,6 +43,8 @@ npm run selfplay -w @kantai/ai -- --games 200 --players 2 --weak 0 --weak-kind n
 ホットシート対戦の通し確認(開始画面・手番交代・移動・攻撃・時間切れ・勝敗)は `apps/web/scripts/check-game.cjs`(Playwright、URL は `?debug&setup`)。
 
 HUD(資源バー・造船・市場・鉱山強化・ターン終了)の操作確認は `apps/web/scripts/check-ui.cjs`(Playwright)。
+
+3 人戦(六角マスの三角盤)の表示・クリック・移動・回転の確認は `apps/web/scripts/check-hex.cjs`(Playwright、URL は `?debug&n=3`)。自己対戦で正方形の 3 人戦と比べるときは `--variant sq3`。
 
 3D モデル(艦 16 種・鉱山・宝箱・母港・島)の見た目は、URL に `?gallery` を付けると全部を並べたギャラリーで確認できる(`?gallery&debug` なら `__kantai.view.rig.focus(x, z, 距離, 方位角°)` で接写できる)。
 モデルは手続き的に生成する低ポリで、外部のモデルファイルは使わない(`apps/web/src/view3d/models/`)。

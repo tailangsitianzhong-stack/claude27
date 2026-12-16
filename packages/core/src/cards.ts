@@ -5,7 +5,7 @@
 import { CARD_DEFS, TRAP_PLACE_RANGE, getCardDef } from "./data/cards";
 import { getShipClass } from "./data/ships";
 import type { CardDef, CardTarget } from "./effects/dsl";
-import { inBounds, manhattan } from "./geometry";
+import { distance, inBounds } from "./geometry";
 import { getPlayer, mineAt, shipAt, shipsOf, terrainAt } from "./queries";
 import type { CardInstanceId, Coord, GameState, PlayerId, Resources } from "./types";
 
@@ -35,7 +35,7 @@ export function checkCardTarget(state: GameState, pid: PlayerId, def: CardDef, t
       if (Object.values(state.traps).some((tr) => tr.owner === pid && tr.pos.x === c.x && tr.pos.y === c.y)) {
         return "そのマスにはもう機雷があります";
       }
-      if (!shipsOf(state, pid).some((s) => manhattan(s.pos, c) <= TRAP_PLACE_RANGE)) {
+      if (!shipsOf(state, pid).some((s) => distance(state.map, s.pos, c) <= TRAP_PLACE_RANGE)) {
         return `自艦から距離 ${TRAP_PLACE_RANGE} 以内のマスを選んでください`;
       }
       return null;
@@ -60,8 +60,8 @@ export function cardTargets(state: GameState, pid: PlayerId, def: CardDef): (Car
   for (const s of shipsOf(state, pid)) {
     for (let dy = -TRAP_PLACE_RANGE; dy <= TRAP_PLACE_RANGE; dy++) {
       for (let dx = -TRAP_PLACE_RANGE; dx <= TRAP_PLACE_RANGE; dx++) {
-        if (Math.abs(dx) + Math.abs(dy) > TRAP_PLACE_RANGE) continue;
         const c = { x: s.pos.x + dx, y: s.pos.y + dy };
+        if (distance(state.map, s.pos, c) > TRAP_PLACE_RANGE) continue;
         if (!inBounds(state.map, c)) continue;
         const k = c.y * state.map.size + c.x;
         if (seen.has(k)) continue;

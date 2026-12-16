@@ -8,7 +8,7 @@
  * seed は 1 から順に使う(players ごとに同じ seed 列)。結果は決定的。
  */
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
-import { RULES, SEAT_QUADRANTS, SHIP_CLASSES, getShipClass } from "@kantai/core";
+import { type Grid, RULES, SEAT_QUADRANTS, SHIP_CLASSES, getShipClass } from "@kantai/core";
 import { POLICY, type Policy } from "../src/policy";
 import { type ClassStat, type GameResult, simulate } from "../src/sim";
 
@@ -36,7 +36,10 @@ const arg = (name: string, def?: string) => {
  * ルールの試験的な変更(--variant a+b)。実行中のプロセスの中だけで数値を書き換える。
  * 調整案を比べるための道具で、採用した変更は data/ の数値へ反映する。
  */
+let gridOverride: Grid | undefined;
 const VARIANTS: Record<string, () => void> = {
+  /** 3 人戦も正方形の盤で遊ぶ(M4-0 以前。六角の三角盤との比較用) */
+  sq3: () => void (gridOverride = "square"),
   /** 2 人戦で隣どうしの象限に置く(既定は対角) */
   adj2p: () => void (SEAT_QUADRANTS[2] = [0, 1]),
   /** 4 人戦の象限の割り当てを 1 つずらす(有利不利が番号と象限のどちらに付くかを調べる) */
@@ -108,7 +111,7 @@ if (argv.includes("--report")) {
       if (g % shards !== shard) continue;
       const weak = (arg("weak", "") ?? "").split(",").filter(Boolean).map(Number);
       const wp = weakPolicy(arg("weak-kind", "weak")!);
-      const r = simulate(seed0 + g, n, { policies: Array.from({ length: n }, (_, i) => (weak.includes(i) ? wp : undefined)) });
+      const r = simulate(seed0 + g, n, { policies: Array.from({ length: n }, (_, i) => (weak.includes(i) ? wp : undefined)), grid: gridOverride });
       results.push(r);
       if (out) appendFileSync(out, JSON.stringify(r) + "\n");
     }
