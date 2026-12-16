@@ -1,4 +1,7 @@
+import type { CardTarget, EffectScope } from "./effects/dsl";
 import type {
+  CardDefId,
+  CardInstanceId,
   ChestId,
   Coord,
   MineId,
@@ -6,6 +9,7 @@ import type {
   Resources,
   ShipClassId,
   ShipId,
+  TrapId,
 } from "./types";
 
 /** 補正 1 件。source は UI に出す名前(「T字戦法」など) */
@@ -44,7 +48,8 @@ export type GameEvent =
       to: ShipId | { hq: PlayerId };
       amount: number;
       hpAfter: number;
-      kind: "main" | "splash";
+      /** main = 通常の攻撃、splash = 副次被害、trap = 機雷 */
+      kind: "main" | "splash" | "trap";
       /** UI の内訳表示用。どの補正がいくつ効いたか */
       breakdown?: DamageBreakdown;
     }
@@ -55,6 +60,16 @@ export type GameEvent =
   | { type: "ChestOpened"; chestId: ChestId; player: PlayerId; tier: 1 | 2 | 3; result: "resources" | "card" | "blueprint" }
   | { type: "BlueprintAcquired"; player: PlayerId; classId: ShipClassId }
   | { type: "CardDrawn"; player: PlayerId }
+  /** 山札が尽きて、捨て札を混ぜ直した */
+  | { type: "DeckReshuffled"; size: number }
+  /** target は機雷の場所を伏せるため、艦を対象にしたときだけ入る */
+  | { type: "CardPlayed"; player: PlayerId; cardId: CardInstanceId; defId: CardDefId; target?: Extract<CardTarget, { shipId: ShipId }> }
+  | { type: "FieldChanged"; defId: CardDefId | null; owner: PlayerId | null }
+  | { type: "EffectAdded"; effectId: string; defId: CardDefId; owner: PlayerId; scope: EffectScope }
+  | { type: "EffectExpired"; effectId: string }
+  /** 機雷を置いた。持ち主以外には見せない(eventVisibleTo) */
+  | { type: "TrapPlaced"; trapId: TrapId; player: PlayerId; pos: Coord }
+  | { type: "TrapTriggered"; trapId: TrapId; owner: PlayerId; shipId: ShipId; pos: Coord; damage: number }
   | { type: "PlayerEliminated"; player: PlayerId; by: PlayerId | null }
   | { type: "GameOver"; winner: PlayerId | null; reason: "elimination" | "roundLimit" };
 

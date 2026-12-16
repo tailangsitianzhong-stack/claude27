@@ -52,8 +52,8 @@ export function listBuildOptions(state: GameState, pid: PlayerId): BuildOption[]
 export function marketLimits(state: GameState, pid: PlayerId): { ironBuy: number; powderBuy: number; ironSell: number } {
   const r = getPlayer(state, pid).resources;
   return {
-    ironBuy: Math.floor(r.gold / marketPrice(state, "iron")),
-    powderBuy: Math.floor(r.gold / marketPrice(state, "powder")),
+    ironBuy: Math.floor(r.gold / marketPrice(state, "iron", pid)),
+    powderBuy: Math.floor(r.gold / marketPrice(state, "powder", pid)),
     ironSell: r.iron,
   };
 }

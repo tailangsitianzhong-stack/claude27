@@ -8,6 +8,10 @@ import { EXPLORED_FLAG } from "./handlers/explore";
 import { getShipClass } from "./data/ships";
 import { TS } from "./data/traits";
 import { sameCoord } from "./geometry";
+import { consumeUses, expireByDuration } from "./effects/lifecycle";
+import { TRAP_STOP_FLAG } from "./movement";
+import { shuffle } from "./rng";
+import { playerSources } from "./traits/sources";
 import {
   alivePlayers,
   currentPlayerId,
@@ -55,6 +59,7 @@ export function startTurn(state: GameState, ctx: Ctx): void {
   const pid = currentPlayerId(state);
   const player = getPlayer(state, pid);
   ctx.emit({ type: "TurnStarted", player: pid, round: state.round, turn: state.turn });
+  expireByDuration(state, ctx, pid, "untilOwnerTurnStart");
 
   resolveCaptures(state, ctx, pid);
   receiveIncome(state, ctx, pid);
@@ -65,7 +70,10 @@ export function startTurn(state: GameState, ctx: Ctx): void {
   // 持続効果・クールダウン
   if (state.field && state.field.owner === pid) {
     state.field.remainingOwnerTurns -= 1;
-    if (state.field.remainingOwnerTurns <= 0) state.field = null;
+    if (state.field.remainingOwnerTurns <= 0) {
+      state.field = null;
+      ctx.emit({ type: "FieldChanged", defId: null, owner: null });
+    }
   }
   if (player.commander) {
     player.commander.cooldown = Math.max(0, player.commander.cooldown - 1);
@@ -77,6 +85,7 @@ export function startTurn(state: GameState, ctx: Ctx): void {
     s.moveUsed = 0;
     s.acted = false;
     delete s.traitState[EXPLORED_FLAG];
+    delete s.traitState[TRAP_STOP_FLAG];
     delete s.traitState[TS.attacksThisTurn];
   }
   player.hq.firedThisTurn = false;
@@ -95,21 +104,29 @@ function resolveCaptures(state: GameState, ctx: Ctx, pid: PlayerId): void {
   }
 }
 
+/**
+ * 次の開始フェーズで受け取る収入。
+ * 母港 + 鉱山(フィールドの黄金の潮などの mineIncome を鉱山ごとに足す)→ 劣勢補正 → 収入倍率(臨時徴税)
+ */
 export function incomeOf(state: GameState, pid: PlayerId): Resources {
+  const sources = playerSources(state, pid);
   const income: Resources = { gold: RULES.hq.goldIncome, iron: 0, powder: 0 };
   for (const mine of Object.values(state.mines)) {
     if (mine.owner !== pid) continue;
     const table = RULES.mineIncome[mine.kind];
     const row: Partial<Resources> = table[Math.min(mine.level, table.length) - 1] ?? {};
-    income.gold += row.gold ?? 0;
-    income.iron += row.iron ?? 0;
-    income.powder += row.powder ?? 0;
+    const m: Resources = { gold: row.gold ?? 0, iron: row.iron ?? 0, powder: row.powder ?? 0 };
+    for (const s of sources) s.mineIncome?.(mine, m);
+    income.gold += m.gold;
+    income.iron += m.iron;
+    income.powder += m.powder;
   }
-  if (isUnderdog(state, pid)) {
-    const r = 1 + RULES.underdog.incomeRate;
-    income.gold = Math.floor(income.gold * r);
-    income.iron = Math.floor(income.iron * r);
-    income.powder = Math.floor(income.powder * r);
+  let rate = isUnderdog(state, pid) ? 1 + RULES.underdog.incomeRate : 1;
+  for (const s of sources) rate *= s.incomeRate ?? 1;
+  if (rate !== 1) {
+    income.gold = Math.floor(income.gold * rate + 1e-9);
+    income.iron = Math.floor(income.iron * rate + 1e-9);
+    income.powder = Math.floor(income.powder * rate + 1e-9);
   }
   return income;
 }
@@ -131,6 +148,7 @@ function receiveIncome(state: GameState, ctx: Ctx, pid: PlayerId): void {
   r.iron += income.iron;
   r.powder += income.powder;
   ctx.emit({ type: "IncomeReceived", player: pid, amount: income });
+  consumeUses(state, ctx, "income", (e) => "player" in e.scope && e.scope.player === pid);
 }
 
 function progressBuilds(state: GameState, ctx: Ctx, pid: PlayerId): void {
@@ -161,9 +179,15 @@ function repairShips(state: GameState, ctx: Ctx, pid: PlayerId): void {
   }
 }
 
+/** 山札から 1 枚引く。山札が尽きていたら捨て札を混ぜて山札にする。手札が上限なら引いたカードは捨て札へ */
 export function drawCard(state: GameState, ctx: Ctx, pid: PlayerId): void {
+  if (state.deck.length === 0 && state.discard.length > 0) {
+    state.deck = shuffle(state, state.discard);
+    state.discard = [];
+    ctx.emit({ type: "DeckReshuffled", size: state.deck.length });
+  }
   const cardId = state.deck.shift();
-  if (cardId === undefined) return; // 山札切れ(再構築ルールは M3 で決める)
+  if (cardId === undefined) return; // 全員が手札に抱えていて山札も捨て札も空
   const hand = getPlayer(state, pid).hand;
   if (hand.length >= RULES.handLimit) {
     state.discard.push(cardId);
@@ -187,6 +211,7 @@ export function endTurn(state: GameState, ctx: Ctx, reason: "manual" | "timeout"
     mine.capture = { by: pid, shipId: ship.id };
     ctx.emit({ type: "CaptureStarted", mineId: mine.id, player: pid, shipId: ship.id });
   }
+  expireByDuration(state, ctx, pid, "thisTurn");
   ctx.emit({ type: "TurnEnded", player: pid, reason });
 
   advanceTurn(state, ctx);

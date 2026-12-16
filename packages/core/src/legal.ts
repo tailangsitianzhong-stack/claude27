@@ -1,4 +1,5 @@
 import type { Action } from "./actions";
+import { cardPlayability, cardTargets } from "./cards";
 import { attackableTargets } from "./combat/compute";
 import { hqUnit, shipUnit } from "./combat/units";
 import { RULES } from "./data/rules";
@@ -18,7 +19,8 @@ function quantities(max: number): number[] {
  * ここに載る行動は必ず applyAction が受理する(legal.test.ts で全状態を検証)。
  * 手番でないプレイヤー・終了後のゲームでは空。
  * 数量つきの行動(Buy・Sell)は、代表的な数量(1・5・10・最大)だけを列挙する。
- * カード・指揮官(M3・M4)の行動は、実装したらここに足す。
+ * カードは、出せる手札 × 正しい対象をすべて列挙する(機雷は置けるマスすべて)。
+ * 指揮官(M4)の行動は、実装したらここに足す。
  */
 export function getLegalActions(state: GameState, pid: PlayerId): Action[] {
   if (state.status !== "playing" || currentPlayerId(state) !== pid) return [];
@@ -61,6 +63,17 @@ export function getLegalActions(state: GameState, pid: PlayerId): Action[] {
   // 母港の砲撃
   for (const t of attackableTargets(state, hqUnit(pid))) {
     if (t.target.kind === "ship") out.push({ type: "HQFire", player: pid, targetId: t.target.ship.id });
+  }
+
+  // カード(同じ種類のカードが手札に何枚あっても、1 枚分だけ列挙する)
+  const seenDefs = new Set<string>();
+  for (const cardId of player.hand) {
+    const p = cardPlayability(state, pid, cardId);
+    if (!p || p.reason !== null || seenDefs.has(p.def.id)) continue;
+    seenDefs.add(p.def.id);
+    for (const target of cardTargets(state, pid, p.def)) {
+      out.push(target === undefined ? { type: "PlayCard", player: pid, cardId } : { type: "PlayCard", player: pid, cardId, target });
+    }
   }
 
   out.push({ type: "EndTurn", player: pid, reason: "manual" });

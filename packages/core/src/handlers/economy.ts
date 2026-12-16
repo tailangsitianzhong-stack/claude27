@@ -3,14 +3,14 @@ import { type Ctx, ensure } from "../context";
 import { RULES } from "../data/rules";
 import { type ShipClassDef, getShipClass, isNamedShip } from "../data/ships";
 import { fleetCount, getPlayer, shipsOf } from "../queries";
-import { ownerSources } from "../traits/sources";
+import { fieldSource, playerSources } from "../traits/sources";
 import type { GameState, PlayerId, Resources } from "../types";
 
 function isPositiveInt(n: unknown): n is number {
   return typeof n === "number" && Number.isInteger(n) && n > 0;
 }
 
-function pay(state: GameState, pid: PlayerId, cost: Partial<Resources>, ctx: Ctx, reason: string): void {
+export function pay(state: GameState, pid: PlayerId, cost: Partial<Resources>, ctx: Ctx, reason: string): void {
   const r = getPlayer(state, pid).resources;
   for (const k of ["gold", "iron", "powder"] as const) {
     ensure((cost[k] ?? 0) <= r[k], "INSUFFICIENT_RESOURCES", `${k} が足りません(必要 ${cost[k]}、所持 ${r[k]})`);
@@ -30,21 +30,27 @@ export function gain(state: GameState, pid: PlayerId, amount: Partial<Resources>
   ctx.emit({ type: "ResourcesChanged", player: pid, delta: amount, reason });
 }
 
-/** 市場価格(フィールドカードによる変動は M3 でここに足す) */
-export function marketPrice(_state: GameState, item: "iron" | "powder"): number {
-  return item === "iron" ? RULES.market.ironPrice : RULES.market.powderPrice;
+/**
+ * 市場で買う値段。フィールド(鉄不足・火薬景気)などの marketPrice フックを順に通す。
+ * pid を渡すと、その人だけに効く効果(M4 の指揮官など)も含める。
+ */
+export function marketPrice(state: GameState, item: "iron" | "powder", pid?: PlayerId): number {
+  const base: number = item === "iron" ? RULES.market.ironPrice : RULES.market.powderPrice;
+  const field = fieldSource(state);
+  const sources = pid !== undefined ? playerSources(state, pid) : field ? [field.source] : [];
+  return sources.reduce((p, s) => s.marketPrice?.(item, p) ?? p, base);
 }
 
 /** 建造費。ドレッドノート「弩級の祖」などの割引は、就役中の艦の特性(buildCostRate)から集める */
 export function buildCost(state: GameState, pid: PlayerId, def: ShipClassDef): { iron: number; gold: number } {
-  const rate = ownerSources(state, pid).reduce((r, s) => r * (s.buildCostRate?.(state, pid, def) ?? 1), 1);
+  const rate = playerSources(state, pid).reduce((r, s) => r * (s.buildCostRate?.(state, pid, def) ?? 1), 1);
   return { iron: Math.floor(def.cost.iron * rate), gold: Math.floor(def.cost.gold * rate) };
 }
 
 export function handleBuy(state: GameState, a: ActionOf<"Buy">, ctx: Ctx): void {
   ensure(a.item === "iron" || a.item === "powder", "INVALID_ACTION", "購入できるのは鉄と火薬だけです");
   ensure(isPositiveInt(a.qty), "INVALID_ACTION", "数量は 1 以上の整数で指定してください");
-  pay(state, a.player, { gold: marketPrice(state, a.item) * a.qty }, ctx, `buy:${a.item}`);
+  pay(state, a.player, { gold: marketPrice(state, a.item, a.player) * a.qty }, ctx, `buy:${a.item}`);
   gain(state, a.player, { [a.item]: a.qty }, ctx, `buy:${a.item}`);
 }
 

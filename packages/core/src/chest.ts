@@ -9,7 +9,7 @@ import {
   EXHAUSTED_MULTIPLIER,
   RARITY_DOWN,
 } from "./data/chests";
-import { TACTICAL_CARDS } from "./data/cards";
+import { CARD_DEFS } from "./data/cards";
 import { type Rarity, getShipClass } from "./data/ships";
 import { type RngHolder, pick, pickWeighted } from "./rng";
 import type { Resources, ShipClassId } from "./types";
@@ -60,7 +60,7 @@ export function rollChest(
   ]);
 
   if (category === "resource") return rollResources(rng, tier);
-  if (category === "card") return { kind: "card", defId: pick(rng, TACTICAL_CARDS).id };
+  if (category === "card") return { kind: "card", defId: pick(rng, CARD_DEFS).id };
 
   const rarityWeights = Object.entries(CHEST_DROP[tier].rarity) as [Rarity, number][];
   let rarity: Rarity | undefined = pickWeighted(

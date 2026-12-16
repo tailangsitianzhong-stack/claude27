@@ -1,6 +1,7 @@
 import type { ModifierInfo } from "../events";
 import type { ShipClassDef } from "../data/ships";
-import type { GameState, PlayerId, Ship, Terrain } from "../types";
+import type { FieldTag } from "../effects/dsl";
+import type { GameState, Mine, PlayerId, Resources, Ship, Terrain } from "../types";
 
 /** 戦闘の当事者。母港も攻撃し・攻撃される */
 export type Unit = { kind: "ship"; ship: Ship } | { kind: "hq"; owner: PlayerId };
@@ -8,7 +9,8 @@ export type Unit = { kind: "ship"; ship: Ship } | { kind: "hq"; owner: PlayerId 
 /** main = 通常の攻撃、splash = 大和の副次被害 */
 export type AttackKind = "main" | "splash";
 /** 攻撃に付く印。護衛が「雷撃か」を見るのに使う */
-export type AttackTag = "torpedo";
+export type { AttackTag } from "../effects/dsl";
+import type { AttackTag } from "../effects/dsl";
 
 export type Modifier = ModifierInfo;
 
@@ -64,7 +66,7 @@ export interface ModifierSource {
   preventSinking?: { available(state: GameState, ship: Ship): boolean; consume(ship: Ship): void };
 
   // 周囲の味方として。self はこの発生源を持つ艦
-  /** 目標に隣接する味方が攻撃されたとき(護衛) */
+  /** 味方艦が攻撃されたとき(護衛)。距離の判定は発生源の側で行う */
   allyDefenderMods?(ctx: AttackContext, self: Ship, mods: AttackMods): void;
   /** 味方艦が攻撃するとき(長門の旗艦オーラ)。距離の判定は発生源の側で行う */
   allyAttackerMods?(ctx: AttackContext, self: Ship, mods: AttackMods): void;
@@ -79,4 +81,18 @@ export interface ModifierSource {
   buildCostRate?(state: GameState, owner: PlayerId, def: ShipClassDef): number;
   /** この艦がとどめを刺して母港を破壊したときの略奪率 */
   eliminationLootRate?: number;
+
+  // M3-1(効果 DSL)で追加
+  /** 攻撃・母港砲の対象にできない(煙幕) */
+  untargetable?: boolean;
+  /** このタグのフィールドの効果を受けない(全天候艦) */
+  ignoreFieldTags?: readonly FieldTag[];
+  /** 市場で買う値段(base は規則の値、または前の発生源が決めた値) */
+  marketPrice?(item: "iron" | "powder", base: number): number;
+  /** 鉱山 1 つの収入への加算(黄金の潮) */
+  mineIncome?(mine: Mine, income: Resources): void;
+  /** 収入全体への倍率(臨時徴税の次の手番) */
+  incomeRate?: number;
+  /** 母港への攻撃を禁じる(停戦交渉) */
+  forbidsHqAttack?: boolean;
 }

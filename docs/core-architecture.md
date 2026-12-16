@@ -51,7 +51,7 @@ replay(record) ─→ 記録から state を再現
 
 ## 隠し情報
 
-`viewFor` が伏せるもの: 乱数状態と seed(宝箱やドローを先読みできるため)、他人の手札と山札の中身、他人の機雷。オンライン化(M5)ではサーバーが本物の state を持ち、クライアントには `viewFor` の結果だけを送る。
+`viewFor` が伏せるもの: 乱数状態と seed(宝箱やドローを先読みできるため)、他人の手札と山札の中身、他人の機雷。オンライン化(M5)ではサーバーが本物の state を持ち、クライアントには `viewFor` の結果だけを送る。イベントも `eventVisibleTo(event, viewer)` で絞ってから送る(機雷を置いた場所 `TrapPlaced` は持ち主だけ)。
 
 ## 戦闘・移動・特性(M1-4 で実装済み)
 
@@ -59,17 +59,26 @@ replay(record) ─→ 記録から state を再現
 
 - 盤面は 90° 回転対称。「最初に見つかったマスを選ぶ」処理(出撃マスなど)は `neighbors4Of(c, 象限)` の順で探し、絶対座標の順に依存させない(どの象限でも同じ結果にするため。`packages/ai/src/sim.test.ts` で、象限の割り当てをずらしても結果が同じことを確かめている)。
 - ダメージ計算は `combat/compute.ts` の `computeAttack` に一本化。実際の攻撃・UI の予告・AI の評価はすべてこれを通す。
-- 特性は `traits/registry.ts` の `ModifierSource`(フックの登録表)。数値は `data/traits.ts`。M3・M4 では `traits/sources.ts` の `sourcesFor` に発生源を足す。
+- 特性は `traits/registry.ts`。多くは効果 DSL(`effects/dsl.ts`)で書き、`effects/compile.ts` の `compileMods` で `ModifierSource`(フック)に変換する。数値は `data/traits.ts`。
+- 発生源は `traits/sources.ts` で集める: 艦は `sourcesFor`(特性 → フィールド → その艦の効果)、プレイヤー単位(建造費・市場・収入)は `playerSources`。
 - 移動は `movement.ts`(`reachableTiles` の経路はそのまま `MoveShip` に使える)。
 - 艦の `acted` が立つと移動できない(アイオワを除く)。探索した哨戒艇は `traitState.explored` で移動不可、攻撃は可。
 - 脱落・略奪・勝利は `combat/apply.ts`。
-- カードの ID と名前は `data/cards.ts` に仮置き。効果は M3-1 で足す。
+
+## カード(M3-1 で実装済み)
+
+設計は [m3-1-effects-dsl.md](m3-1-effects-dsl.md)。
+
+- 定義は `data/cards.ts` の `CARD_DEFS`(18 種。効果は DSL)。出せるか・対象の一覧は `cards.ts`(`cardTargets`・`cardPlayability`。UI・AI・`getLegalActions` 共通)。
+- 使用は `handlers/cards.ts`。残る効果は `state.effects`、寿命は `effects/lifecycle.ts`(手番の始め・終わり、攻撃・収入での回数消費、撃沈・脱落)。
+- 山札は `setup.ts` で組み、`turn.ts` の `drawCard` が尽きたら捨て札を混ぜ直す。
+- 機雷は `state.traps`。踏む処理は `handlers/move.ts`(経路の検証は機雷を見ない)。
 
 ## 未実装(担当マイルストーン)
 
 | 内容 | 担当 |
 |---|---|
-| カード(山札構築・使用・フィールド) | M3 |
+| カード(山札構築・使用・フィールド) | M3-1 済(画面と AI のカード使用は M3-2) |
 | 指揮官 | M4 |
 | `getLegalActions`(AI 用の合法手列挙。`reachableTiles` と `attackableTargets` が部品) | M2-1 済(`legal.ts`。市場の数量は 1/5/10/最大のみ列挙) |
 | 自己対戦シミュレータ(`packages/ai/src/sim.ts`、`scripts/selfplay.ts`) | M2-2 済 |

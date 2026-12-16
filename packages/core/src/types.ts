@@ -13,6 +13,8 @@ export type Quadrant = 0 | 1 | 2 | 3;
 export type ShipId = string;
 export type MineId = string;
 export type ChestId = string;
+import type { ActiveEffect } from "./effects/dsl";
+
 export type CardInstanceId = string;
 export type TrapId = string;
 
@@ -135,6 +137,8 @@ export interface Trap {
   id: TrapId;
   owner: PlayerId;
   pos: Coord;
+  /** 入った艦に与えるダメージ(装甲無視) */
+  damage: number;
 }
 
 export interface PlayerConfig {
@@ -178,6 +182,8 @@ export interface GameState {
   discard: CardInstanceId[];
   field: ActiveField | null;
   traps: Record<TrapId, Trap>;
+  /** カードなどで付いた、いま効いている効果(docs/m3-1-effects-dsl.md §3.1・§5) */
+  effects: ActiveEffect[];
   /** まだ誰も入手していない名艦設計図(試合内で唯一) */
   blueprintPool: ShipClassId[];
 }

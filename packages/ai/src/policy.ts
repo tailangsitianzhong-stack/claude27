@@ -35,6 +35,7 @@ import {
   reachableTiles,
   shipPower,
   shipUnit,
+  marketPrice,
 } from "@kantai/core";
 import { distanceField, navigableNeighbors } from "./nav";
 
@@ -203,7 +204,7 @@ function incomeGoldEq(kind: keyof typeof RULES.mineIncome, level: number): numbe
 function pickBuild(c: Ctx): { classId: string; buyIron: number } | null {
   const { state, pid, me } = c;
   if (me.dock.queue.length >= me.dock.slots || queries.fleetCount(state, pid) >= RULES.fleetCap) return null;
-  const ironPrice = 3;
+  const ironPrice = marketPrice(state, "iron", pid); // フィールド(鉄不足)で変わる
   let best: { classId: string; buyIron: number; score: number } | null = null;
   for (const o of listBuildOptions(state, pid)) {
     if (o.blockedBy === "other") continue;

@@ -1,4 +1,4 @@
-import { type GameEvent, type GameState, getShipClass } from "@kantai/core";
+import { type GameEvent, type GameState, getCardDef, getShipClass } from "@kantai/core";
 import { PLAYER_SHAPES } from "../view3d/palette";
 
 /**
@@ -20,7 +20,7 @@ export function describeEvent(e: GameEvent, before: GameState, after: GameState)
     case "TurnStarted": return `── ${who(e.player)} の手番(ラウンド ${e.round})──`;
     case "ShipMoved": return `${ship(e.shipId)}が移動`;
     case "DamageDealt":
-      return `${target(e.to)}に ${e.amount} ダメージ${e.kind === "splash" ? "(副次被害)" : ""}(残 ${e.hpAfter})`;
+      return `${target(e.to)}に ${e.amount} ダメージ${e.kind === "splash" ? "(副次被害)" : e.kind === "trap" ? "(機雷)" : ""}(残 ${e.hpAfter})`;
     case "ShipSurvived": return `${ship(e.shipId)}は不沈艦の力で HP 1 で残った!`;
     case "ShipSunk": return `${ship(e.shipId)}が撃沈!`;
     case "CaptureStarted": return `${who(e.player)}が鉱山の占領を開始`;
@@ -33,6 +33,13 @@ export function describeEvent(e: GameEvent, before: GameState, after: GameState)
     case "ShipLaunched": return `${who(e.player)}の${getShipClass(e.classId)?.name}が就役`;
     case "PlayerEliminated": return `☠ ${who(e.player)}が脱落${e.by !== null ? `(${who(e.by)}が撃破)` : ""}`;
     case "GameOver": return e.winner === null ? "ゲーム終了(勝者なし)" : `ゲーム終了: ${who(e.winner)}の勝ち`;
+    case "CardPlayed": {
+      const name = getCardDef(e.defId)?.name ?? e.defId;
+      return `🂠 ${who(e.player)}がカード「${name}」${e.target ? `を${ship(e.target.shipId)}に` : ""}使用`;
+    }
+    case "FieldChanged": return e.defId === null ? "フィールドの効果が切れた" : `フィールド「${getCardDef(e.defId)?.name ?? e.defId}」が場に出た`;
+    case "TrapTriggered": return `💥 ${ship(e.shipId)}が機雷に触れた!`;
+    // TrapPlaced は持ち主以外に見せない(同じ画面を共有するホットシートでも出さない)
     case "ShotFired": return `${source(e.from)}が砲撃 → ${target(e.to)}`;
     default: return null;
   }

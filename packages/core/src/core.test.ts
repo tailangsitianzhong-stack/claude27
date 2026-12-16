@@ -284,7 +284,7 @@ describe("リプレイと隠し情報", () => {
     s.cards = { k1: { id: "k1", defId: "x" }, k2: { id: "k2", defId: "y" } };
     s.players[0]!.hand = ["k1"];
     s.players[1]!.hand = ["k2"];
-    s.traps = { t1: { id: "t1", owner: 1, pos: { x: 5, y: 5 } } };
+    s.traps = { t1: { id: "t1", owner: 1, pos: { x: 5, y: 5 }, damage: 15 } };
     const v = viewFor(s, 0);
     expect(v.rng).toBe(0);
     expect(v.config.seed).toBe(0);

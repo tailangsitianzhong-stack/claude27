@@ -11,6 +11,7 @@ import { finishGame } from "../turn";
 import type { GameState, PlayerId, Ship } from "../types";
 import type { AttackKind, Unit } from "../traits/types";
 import { sourcesFor } from "../traits/sources";
+import { consumeUses, onPlayerEliminated, onShipGone } from "../effects/lifecycle";
 import type { AttackPreview } from "./compute";
 import { shipUnit, unitOwner, unitRef, unitSources } from "./units";
 
@@ -33,7 +34,7 @@ export function applyDamage(
   target: Unit,
   amount: number,
   killer: Killer,
-  kind: AttackKind,
+  kind: AttackKind | "trap",
   breakdown?: DamageBreakdown,
 ): void {
   const to = unitRef(target);
@@ -69,6 +70,7 @@ export function applyDamage(
 export function sinkShip(state: GameState, ctx: Ctx, ship: Ship, by: PlayerId | null): void {
   delete state.ships[ship.id];
   ctx.emit({ type: "ShipSunk", shipId: ship.id, by });
+  onShipGone(state, ctx, ship.id);
   const def = getShipClass(ship.classId);
   if (by !== null && def) getPlayer(state, by).stats.sunkValue += goldEquivalent(def.cost);
 }
@@ -102,6 +104,8 @@ export function resolveAttack(
     const ship = attacker.ship;
     for (const s of sourcesFor(state, ship)) s.afterAttack?.(state, ship);
     ship.traitState[TS.attacksThisTurn] = (ship.traitState[TS.attacksThisTurn] ?? 0) + 1;
+    // 回数つきの効果(徹甲弾)を 1 回使う。艦が沈んでいれば効果はもう消えている
+    consumeUses(state, ctx, "attack", (e) => "ship" in e.scope && e.scope.ship === ship.id);
   }
 
   // 副次被害。主目標の処理で消えた艦(脱落など)は飛ばす
@@ -169,6 +173,7 @@ export function eliminatePlayer(state: GameState, ctx: Ctx, victimId: PlayerId, 
   state.discard.push(...victim.hand);
   victim.hand = [];
   victim.hq.hp = 0;
+  onPlayerEliminated(state, ctx, victimId);
 
   ctx.emit({ type: "PlayerEliminated", player: victimId, by: lootedBy });
 }

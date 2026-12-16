@@ -11,6 +11,9 @@ import type { Coord, GameState, Ship } from "./types";
 
 const BASE_COST = { sea: 1, shoal: 2 } as const;
 
+/** 機雷で止められた艦に付く印(そのターンはもう動けない)。手番の始めに消す */
+export const TRAP_STOP_FLAG = "trapStopped";
+
 /** そのマスに入るコスト。航行できないマスは null */
 export function tileCost(state: GameState, ship: Ship, c: Coord): number | null {
   if (!isNavigable(state, c)) return null;
@@ -32,6 +35,7 @@ export function canMoveAfterAction(state: GameState, ship: Ship): boolean {
 
 /** いま移動してよい艦か。だめなら理由 */
 export function movePermission(state: GameState, ship: Ship): { code: ErrorCode; message: string } | null {
+  if (ship.traitState[TRAP_STOP_FLAG]) return { code: "INVALID_ACTION", message: "機雷で損傷した艦は、そのターンはもう移動できません" };
   if (ship.traitState[EXPLORED_FLAG]) return { code: "INVALID_ACTION", message: "探索した艦は、そのターンはもう移動できません" };
   if (ship.acted && !canMoveAfterAction(state, ship)) {
     return { code: "INVALID_ACTION", message: "行動した艦は、そのターンはもう移動できません" };

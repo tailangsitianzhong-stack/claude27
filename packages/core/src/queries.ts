@@ -4,7 +4,7 @@
 import { RULES, goldEquivalent } from "./data/rules";
 import { getShipClass } from "./data/ships";
 import { idx, inBounds, manhattan, neighbors4, neighbors4Of, sameCoord } from "./geometry";
-import type { Coord, GameState, Mine, PlayerId, Quadrant, Ship } from "./types";
+import type { Coord, GameState, Mine, PlayerId, Quadrant, Ship, Trap } from "./types";
 
 export function currentPlayerId(state: GameState): PlayerId {
   const id = state.turnOrder[state.turnIndex];
@@ -42,6 +42,16 @@ export function isNavigable(state: GameState, c: Coord): boolean {
 }
 
 /** 艦が止まれるマスか(地形 + 他艦なし) */
+/**
+ * そのマスの機雷。forPlayer を渡すと「その人が踏む機雷」(他人のもの)だけを返す。
+ * 他人の機雷は見えないので、同じマスに複数の持ち主の機雷が重なることがある。
+ */
+export function trapAt(state: GameState, c: Coord, forPlayer?: PlayerId): Trap | undefined {
+  return Object.values(state.traps).find(
+    (t) => t.pos.x === c.x && t.pos.y === c.y && (forPlayer === undefined || t.owner !== forPlayer),
+  );
+}
+
 export function isFreeTile(state: GameState, c: Coord): boolean {
   return isNavigable(state, c) && !shipAt(state, c);
 }
@@ -61,7 +71,8 @@ export function findLaunchTile(state: GameState, from: Coord, quadrant: Quadrant
         const k = idx(state.map, n);
         if (seen.has(k)) continue;
         seen.add(k);
-        if (isFreeTile(state, n)) return n;
+        // 機雷のあるマスには出撃しない(docs/m3-1-effects-dsl.md §3.4)
+        if (isFreeTile(state, n) && !trapAt(state, n)) return n;
         if (isNavigable(state, n)) next.push(n);
       }
     }

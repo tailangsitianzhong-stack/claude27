@@ -19,7 +19,7 @@ import {
   unitPos,
   unitSources,
 } from "./units";
-import { sourcesFor } from "../traits/sources";
+import { playerSources, sourcesFor } from "../traits/sources";
 
 export interface AttackPreview {
   /** いま撃てるか(射程・火薬・行動済みなど) */
@@ -76,6 +76,13 @@ export function checkAttackLegal(
     return { code: "INVALID_ACTION", message: "目標の艦は存在しません" };
   }
 
+  if (target.kind === "ship" && sourcesFor(state, target.ship).some((s) => s.untargetable)) {
+    return { code: "INVALID_ACTION", message: "その艦は煙幕に隠れていて狙えません" };
+  }
+  if (target.kind === "hq" && playerSources(state, ao).some((s) => s.forbidsHqAttack)) {
+    return { code: "INVALID_ACTION", message: "停戦交渉中は母港を攻撃できません" };
+  }
+
   const distance = manhattan(unitPos(state, attacker), unitPos(state, target));
   const range = attackRange(state, attacker);
   if (distance < 1 || distance > range) {
@@ -119,10 +126,9 @@ export function computeAttack(
   }
   for (const s of unitSources(state, target)) s.defenderMods?.(ctx, mods);
   if (target.kind === "ship") {
-    // 目標に隣接する、目標の味方艦(目標自身は含まない)
+    // 目標の味方艦(目標自身は含まない)からの支援(護衛)。距離などの条件は発生源が判定する
     for (const ally of Object.values(state.ships)) {
       if (ally.owner !== target.ship.owner || ally.id === target.ship.id) continue;
-      if (manhattan(ally.pos, tPos) !== 1) continue;
       for (const s of sourcesFor(state, ally)) s.allyDefenderMods?.(ctx, ally, mods);
     }
   }

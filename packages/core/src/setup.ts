@@ -1,5 +1,6 @@
 import type { Ctx } from "./context";
 import { newId } from "./context";
+import { CARD_DEFS } from "./data/cards";
 import { RULES } from "./data/rules";
 import { NAMED_SHIP_IDS } from "./data/ships";
 import type { GameEvent } from "./events";
@@ -75,10 +76,11 @@ export function createGame(config: GameConfig): { state: GameState; events: Game
     mines: {},
     chests: {},
     cards: {},
-    deck: [], // M3 で山札を構築する
+    deck: [],
     discard: [],
     field: null,
     traps: {},
+    effects: [],
     blueprintPool: [...NAMED_SHIP_IDS],
   };
 
@@ -96,6 +98,17 @@ export function createGame(config: GameConfig): { state: GameState; events: Game
   state.turnOrder.forEach((pid, order) => {
     getPlayer(state, pid).resources.gold += RULES.turnOrderGoldBonus[order] ?? 0;
   });
+
+  // 山札(全員共通): 各カードを copies 枚ずつ入れて混ぜる
+  const deck: string[] = [];
+  for (const def of CARD_DEFS) {
+    for (let i = 0; i < def.copies; i++) {
+      const id = newId(state, "k");
+      state.cards[id] = { id, defId: def.id };
+      deck.push(id);
+    }
+  }
+  state.deck = shuffle(state, deck);
 
   for (const p of players) {
     for (const classId of RULES.startShips) {

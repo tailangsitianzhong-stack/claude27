@@ -1,3 +1,4 @@
+import type { CardTarget } from "./effects/dsl";
 import type { CardInstanceId, ChestId, Coord, MineId, PlayerId, ShipClassId, ShipId } from "./types";
 
 /**
@@ -16,7 +17,8 @@ export type Action =
   | { type: "CancelBuild"; player: PlayerId; index: number }
   | { type: "UpgradeMine"; player: PlayerId; mineId: MineId }
   | { type: "ExpandDock"; player: PlayerId }
-  | { type: "PlayCard"; player: PlayerId; cardId: CardInstanceId; targets: unknown[] }
+  /** target: 対象が自艦なら { shipId }、海マスなら { tile }。対象の無いカードは省く */
+  | { type: "PlayCard"; player: PlayerId; cardId: CardInstanceId; target?: CardTarget }
   | { type: "AssignCommander"; player: PlayerId; shipId: ShipId }
   | { type: "CommanderSkill"; player: PlayerId; targets: unknown[] }
   | { type: "EndTurn"; player: PlayerId; reason?: "manual" | "timeout" };
