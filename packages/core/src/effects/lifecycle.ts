@@ -3,11 +3,11 @@
  */
 import type { Ctx } from "../context";
 import type { GameState, PlayerId, ShipId } from "../types";
-import type { ActiveEffect, Duration } from "./dsl";
+import { type ActiveEffect, type Duration, effectDefId } from "./dsl";
 
 export function addEffect(state: GameState, ctx: Ctx, effect: ActiveEffect): void {
   state.effects.push(effect);
-  ctx.emit({ type: "EffectAdded", effectId: effect.id, defId: effect.source.card, owner: effect.owner, scope: effect.scope });
+  ctx.emit({ type: "EffectAdded", effectId: effect.id, defId: effectDefId(effect), owner: effect.owner, scope: effect.scope });
 }
 
 /** 条件に合う効果を消す */

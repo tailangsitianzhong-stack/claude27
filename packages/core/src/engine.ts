@@ -11,6 +11,7 @@ import {
 } from "./handlers/economy";
 import { handleAttack, handleHQFire } from "./handlers/attack";
 import { handlePlayCard, handleSellCard } from "./handlers/cards";
+import { handleAssignCommander, handleChooseCommander, handleCommanderSkill } from "./handlers/commander";
 import { handleExplore } from "./handlers/explore";
 import { handleMove } from "./handlers/move";
 import { currentPlayerId } from "./queries";
@@ -49,8 +50,9 @@ const HANDLERS: { [T in ActionType]: Handler<T> } = {
   ExpandDock: handleExpandDock,
   PlayCard: handlePlayCard,
   SellCard: handleSellCard,
-  AssignCommander: notYet("M4"),
-  CommanderSkill: notYet("M4"),
+  ChooseCommander: handleChooseCommander,
+  AssignCommander: handleAssignCommander,
+  CommanderSkill: handleCommanderSkill,
   EndTurn: (s, a, ctx) => endTurn(s, ctx, a.reason ?? "manual"),
 };
 

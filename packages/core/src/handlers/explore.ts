@@ -1,5 +1,6 @@
 import type { ActionOf } from "../actions";
 import { rollChest } from "../chest";
+import { playerSources } from "../traits/sources";
 import { type Ctx, ensure, newId } from "../context";
 import { PITY } from "../data/chests";
 import { getShipClass } from "../data/ships";
@@ -30,7 +31,9 @@ export function handleExplore(state: GameState, a: ActionOf<"Explore">, ctx: Ctx
 
   const player = getPlayer(state, a.player);
   chest.opened = true;
-  const outcome = rollChest(state, chest.tier, player.pityBonus, state.blueprintPool);
+  // 救済ボーナス + 指揮官(智将)などの設計図ボーナス
+  const bonus = playerSources(state, a.player).reduce((s, src) => s + (src.chestBlueprintBonus ?? 0), player.pityBonus);
+  const outcome = rollChest(state, chest.tier, bonus, state.blueprintPool);
 
   ctx.emit({ type: "ChestOpened", chestId: chest.id, player: a.player, tier: chest.tier, result: outcome.kind });
 

@@ -96,9 +96,13 @@ export interface BuildOrder {
 
 export interface CommanderState {
   defId: CommanderDefId;
+  /** 乗っている艦(旗艦)。null = 母港にいる */
   shipId: ShipId | null;
+  /** 0 より大きい間は負傷中(効果もスキルも無し)。自分の手番の始めに 1 減る */
   injuredTurns: number;
+  /** 0 になるとスキルを使える。自分の手番の始めに 1 減る */
   cooldown: number;
+  /** 旗艦とオーラ内の艦が沈めた敵艦の数(レベル用) */
   kills: number;
 }
 
@@ -120,6 +124,8 @@ export interface PlayerState {
   /** 入手済みの名艦設計図 */
   blueprints: ShipClassId[];
   commander: CommanderState | null;
+  /** 開始時に配られた指揮官の候補(選ぶと空になる)。他人には伏せる */
+  commanderOffers: CommanderDefId[];
   /** 宝箱の救済ボーナス(%) */
   pityBonus: number;
   /** 連続タイムアウト回数 */

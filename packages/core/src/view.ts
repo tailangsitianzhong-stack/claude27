@@ -11,6 +11,7 @@ export const HIDDEN = "?";
  * - rng と seed: 分かると宝箱の中身やドローを先読みできてしまう
  * - 他人の手札・山札の中身(枚数は残す)
  * - 他人の機雷
+ * - 他人の指揮官の候補(選んだ指揮官は見える)
  * 見せるもの: 残る効果(state.effects)・フィールドは全員に見える。
  *
  * 戻り値はルール処理には使わないこと(applyAction には本物の state を渡す)。
@@ -23,7 +24,10 @@ export function viewFor(state: GameState, viewer: PlayerId | null): GameState {
   const visibleCards = new Set<string>(state.discard);
   for (const p of v.players) {
     if (p.id === viewer) p.hand.forEach((id) => visibleCards.add(id));
-    else p.hand = p.hand.map(() => HIDDEN);
+    else {
+      p.hand = p.hand.map(() => HIDDEN);
+      p.commanderOffers = p.commanderOffers.map(() => HIDDEN);
+    }
   }
   v.deck = v.deck.map(() => HIDDEN);
   v.cards = Object.fromEntries(Object.entries(v.cards).filter(([id]) => visibleCards.has(id)));

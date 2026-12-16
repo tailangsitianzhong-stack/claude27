@@ -10,7 +10,9 @@ import { alivePlayers, getPlayer } from "../queries";
 import { finishGame } from "../turn";
 import type { GameState, PlayerId, Ship } from "../types";
 import type { AttackKind, Unit } from "../traits/types";
-import { sourcesFor } from "../traits/sources";
+import { playerSources, sourcesFor } from "../traits/sources";
+import { onShipSunk } from "../commander";
+import { gain } from "../handlers/economy";
 import { consumeUses, onPlayerEliminated, onShipGone } from "../effects/lifecycle";
 import type { AttackPreview } from "./compute";
 import { shipUnit, unitOwner, unitRef, unitSources } from "./units";
@@ -59,20 +61,28 @@ export function applyDamage(
       return;
     }
     ctx.emit({ type: "DamageDealt", to, amount: ship.hp, hpAfter: 0, kind, ...extra });
-    sinkShip(state, ctx, ship, killer.player);
+    sinkShip(state, ctx, ship, killer.player, killer.ship);
     return;
   }
   ship.hp -= amount;
   ctx.emit({ type: "DamageDealt", to, amount, hpAfter: ship.hp, kind, ...extra });
 }
 
-/** 艦を沈める。killer が分かれば、その撃沈数(スコア用の金換算)に加える */
-export function sinkShip(state: GameState, ctx: Ctx, ship: Ship, by: PlayerId | null): void {
+/**
+ * 艦を沈める。沈めた側(by)が分かれば、その撃沈数(スコア用の金換算)に加え、撃沈の報酬(海賊上がり)を払う。
+ * 旗艦なら指揮官は負傷し、沈めた艦(byShip)が旗艦かオーラ内なら沈めた側の指揮官の撃沈数が増える。
+ */
+export function sinkShip(state: GameState, ctx: Ctx, ship: Ship, by: PlayerId | null, byShip?: Ship): void {
   delete state.ships[ship.id];
   ctx.emit({ type: "ShipSunk", shipId: ship.id, by });
   onShipGone(state, ctx, ship.id);
+  onShipSunk(state, ctx, ship, by, byShip);
   const def = getShipClass(ship.classId);
   if (by !== null && def) getPlayer(state, by).stats.sunkValue += goldEquivalent(def.cost);
+  if (by !== null && by !== ship.owner) {
+    const bounty = playerSources(state, by).reduce((s, src) => s + (src.sinkGold ?? 0), 0);
+    if (bounty > 0) gain(state, by, { gold: bounty }, ctx, "bounty");
+  }
 }
 
 // ---------------------------------------------------------------- 攻撃の解決

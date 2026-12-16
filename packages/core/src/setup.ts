@@ -1,6 +1,7 @@
 import type { Ctx } from "./context";
 import { newId } from "./context";
 import { CARD_DEFS } from "./data/cards";
+import { COMMANDER_DEFS } from "./data/commanders";
 import { RULES } from "./data/rules";
 import { NAMED_SHIP_IDS } from "./data/ships";
 import type { GameEvent } from "./events";
@@ -51,6 +52,7 @@ export function createGame(config: GameConfig): { state: GameState; events: Game
       hand: [],
       blueprints: [],
       commander: null,
+      commanderOffers: [],
       pityBonus: 0,
       consecutiveTimeouts: 0,
       stats: { sunkValue: 0 },
@@ -113,6 +115,11 @@ export function createGame(config: GameConfig): { state: GameState; events: Game
     }
   }
   state.deck = shuffle(state, deck);
+
+  // 指揮官の候補: 1 人 3 人ずつ(人どうしの重複はあり。design.md §9.3)
+  for (const p of players) {
+    p.commanderOffers = shuffle(state, COMMANDER_DEFS.map((d) => d.id)).slice(0, RULES.commander.offers);
+  }
 
   for (const p of players) {
     for (const classId of RULES.startShips) {

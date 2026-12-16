@@ -1,5 +1,5 @@
 import type { CardTarget } from "./effects/dsl";
-import type { CardInstanceId, ChestId, Coord, MineId, PlayerId, ShipClassId, ShipId } from "./types";
+import type { CardInstanceId, ChestId, CommanderDefId, Coord, MineId, PlayerId, ShipClassId, ShipId } from "./types";
 
 /**
  * プレイヤーが発行するアクション。
@@ -21,8 +21,12 @@ export type Action =
   | { type: "PlayCard"; player: PlayerId; cardId: CardInstanceId; target?: CardTarget }
   /** 手札を 1 枚捨てて金を得る(使わない札の入れ替え用。RULES.cardSellGold) */
   | { type: "SellCard"; player: PlayerId; cardId: CardInstanceId }
+  /** 配られた候補から指揮官を選ぶ(1 試合に 1 回。選んだ指揮官は母港にいる) */
+  | { type: "ChooseCommander"; player: PlayerId; defId: CommanderDefId }
+  /** 指揮官を母港に隣接した自艦に乗せる(乗せ替えも同じ) */
   | { type: "AssignCommander"; player: PlayerId; shipId: ShipId }
-  | { type: "CommanderSkill"; player: PlayerId; targets: unknown[] }
+  /** 指揮官のスキル。対象が鉱山のスキル(強奪)は mineId を付ける */
+  | { type: "CommanderSkill"; player: PlayerId; mineId?: MineId }
   | { type: "EndTurn"; player: PlayerId; reason?: "manual" | "timeout" };
 
 export type ActionType = Action["type"];

@@ -95,4 +95,10 @@ export interface ModifierSource {
   incomeRate?: number;
   /** 母港への攻撃を禁じる(停戦交渉) */
   forbidsHqAttack?: boolean;
+
+  // M4-1(指揮官)で追加
+  /** 宝箱で設計図が出る確率に足す %(智将) */
+  chestBlueprintBonus?: number;
+  /** 敵艦を沈めるたびに得る金(海賊上がり) */
+  sinkGold?: number;
 }

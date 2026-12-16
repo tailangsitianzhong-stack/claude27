@@ -182,6 +182,9 @@ interface CardDef {
 
 - パッシブ(オーラ)は `allyAttack` / `allyDefend` / `stats` の DSL で書ける。旗艦に付けた効果(scope `ship`)にし、`radius` で範囲を表す。「オーラ内の味方の MOV +1」のような能力値のオーラは、今の DSL にはない(`stats` は自分だけ)。M4 で `allyStats`(radius)を足す。
 - アクティブスキルは「カードと同じ onPlay + effect」で書き、クールダウンだけ指揮官側で持つ。
+- **M4-1 での実装**([m4-1-commanders.md](m4-1-commanders.md)): `allyStats` は足さず、指揮官の定義に `aura: Mod[]` を持たせた。
+  `sourcesFor` が「旗艦から距離 2 以内の艦」にだけ、その Mod を発生源として足す。
+  こうすると `stats` / `defend` などの既存の Mod がそのままオーラになる。
 
 ## 7. 実装メモ(M3-1)
 

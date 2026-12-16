@@ -3,6 +3,7 @@ import type {
   CardDefId,
   CardInstanceId,
   ChestId,
+  CommanderDefId,
   Coord,
   MineId,
   PlayerId,
@@ -66,12 +67,23 @@ export type GameEvent =
   | { type: "CardPlayed"; player: PlayerId; cardId: CardInstanceId; defId: CardDefId; target?: Extract<CardTarget, { shipId: ShipId }> }
   | { type: "CardSold"; player: PlayerId; cardId: CardInstanceId; defId: CardDefId; gold: number }
   | { type: "FieldChanged"; defId: CardDefId | null; owner: PlayerId | null }
-  | { type: "EffectAdded"; effectId: string; defId: CardDefId; owner: PlayerId; scope: EffectScope }
+  /** defId はカードの定義 ID、または指揮官の定義 ID */
+  | { type: "EffectAdded"; effectId: string; defId: CardDefId | CommanderDefId; owner: PlayerId; scope: EffectScope }
   | { type: "EffectExpired"; effectId: string }
   /** 機雷を置いた。持ち主以外には見せない(eventVisibleTo) */
   | { type: "TrapPlaced"; trapId: TrapId; player: PlayerId; pos: Coord }
   | { type: "TrapTriggered"; trapId: TrapId; owner: PlayerId; shipId: ShipId; pos: Coord; damage: number }
   | { type: "PlayerEliminated"; player: PlayerId; by: PlayerId | null }
+  // 指揮官(M4-1)
+  | { type: "CommanderChosen"; player: PlayerId; defId: CommanderDefId }
+  /** from = 前に乗っていた艦(母港からなら null) */
+  | { type: "CommanderAssigned"; player: PlayerId; defId: CommanderDefId; shipId: ShipId; from: ShipId | null }
+  | { type: "CommanderSkillUsed"; player: PlayerId; defId: CommanderDefId; mineId?: MineId }
+  | { type: "CommanderInjured"; player: PlayerId; defId: CommanderDefId; turns: number }
+  | { type: "CommanderRecovered"; player: PlayerId; defId: CommanderDefId }
+  | { type: "CommanderLevelUp"; player: PlayerId; defId: CommanderDefId; level: 2 | 3 }
+  /** 突貫工事: 建造中の艦の残りターンを減らした */
+  | { type: "BuildHastened"; player: PlayerId; turns: number }
   | { type: "GameOver"; winner: PlayerId | null; reason: "elimination" | "roundLimit" };
 
 export type GameEventType = GameEvent["type"];

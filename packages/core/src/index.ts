@@ -51,7 +51,20 @@ export type { ChestOutcome, ChestTier } from "./chest";
 export { CHEST_DROP, PITY } from "./data/chests";
 export { CARD_DEFS, TACTICAL_CARDS, getCardDef, FIELD_OWNER_TURNS, TRAP_PLACE_RANGE } from "./data/cards";
 export { cardTargets, cardPlayability, checkCardTarget } from "./cards";
+export { COMMANDER_DEFS, getCommanderDef } from "./data/commanders";
+export {
+  activeCommander,
+  assignProblem,
+  auraRadius,
+  commanderLevel,
+  flagshipOf,
+  inCommanderAura,
+  skillCooldown,
+  skillMineTargets,
+  skillProblem,
+} from "./commander";
 export type * from "./effects/dsl";
+export { effectDefId } from "./effects/dsl";
 export { compileMods } from "./effects/compile";
 export { computeAttack, checkAttackLegal, attackableTargets, baseDamage } from "./combat/compute";
 export type { AttackPreview } from "./combat/compute";

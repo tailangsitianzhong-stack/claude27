@@ -1,5 +1,7 @@
 import type { Action } from "./actions";
 import { cardPlayability, cardTargets } from "./cards";
+import { assignProblem, skillMineTargets, skillProblem } from "./commander";
+import { getCommanderDef } from "./data/commanders";
 import { attackableTargets } from "./combat/compute";
 import { hqUnit, shipUnit } from "./combat/units";
 import { RULES } from "./data/rules";
@@ -20,7 +22,7 @@ function quantities(max: number): number[] {
  * 手番でないプレイヤー・終了後のゲームでは空。
  * 数量つきの行動(Buy・Sell)は、代表的な数量(1・5・10・最大)だけを列挙する。
  * カードは、出せる手札 × 正しい対象をすべて列挙する(機雷は置けるマスすべて)。
- * 指揮官(M4)の行動は、実装したらここに足す。
+ * 指揮官は、選ぶ(候補ごと)・乗せる(乗せられる艦ごと)・スキル(強奪は対象の鉱山ごと)を列挙する。
  */
 export function getLegalActions(state: GameState, pid: PlayerId): Action[] {
   if (state.status !== "playing" || currentPlayerId(state) !== pid) return [];
@@ -73,6 +75,23 @@ export function getLegalActions(state: GameState, pid: PlayerId): Action[] {
     seenDefs.add(p.def.id);
     for (const target of cardTargets(state, pid, p.def)) {
       out.push(target === undefined ? { type: "PlayCard", player: pid, cardId } : { type: "PlayCard", player: pid, cardId, target });
+    }
+  }
+
+  // 指揮官
+  if (player.commander === null) {
+    for (const defId of player.commanderOffers) out.push({ type: "ChooseCommander", player: pid, defId });
+  } else {
+    for (const ship of shipsOf(state, pid)) {
+      if (assignProblem(state, pid, ship) === null) out.push({ type: "AssignCommander", player: pid, shipId: ship.id });
+    }
+    if (skillProblem(state, pid) === null) {
+      const def = getCommanderDef(player.commander.defId);
+      if (def?.skill.target === "mine") {
+        for (const m of skillMineTargets(state, pid)) out.push({ type: "CommanderSkill", player: pid, mineId: m.id });
+      } else {
+        out.push({ type: "CommanderSkill", player: pid });
+      }
     }
   }
 

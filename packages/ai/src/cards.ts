@@ -29,6 +29,7 @@ import {
   cardPlayability,
   cardTargets,
   computeAttack,
+  effectDefId,
   effectiveStats,
   getCardDef,
   getShipClass,
@@ -119,7 +120,7 @@ const play = (c: CardCtx, cardId: string, target?: { shipId: string } | { tile: 
 /** この艦・この持ち主に、同じカードの効果がすでに付いているか */
 const hasEffect = (c: CardCtx, defId: string, ship?: Ship): boolean =>
   c.state.effects.some((e) => {
-    if (e.source.card !== defId || e.owner !== c.pid) return false;
+    if (effectDefId(e) !== defId || e.owner !== c.pid) return false;
     return ship === undefined || ("ship" in e.scope && e.scope.ship === ship.id);
   });
 

@@ -44,6 +44,24 @@ export const RULES = {
   repair: { rate: 0.25, hpPerIron: 5 },
 
   score: { mineLevel: 20, fleetValue: 0.2, sunkValue: 0.3, hqHp: 0.5 },
+
+  /** 指揮官(design.md §9.3、docs/m4-1-commanders.md) */
+  commander: {
+    /** 開始時に配られる候補の数 */
+    offers: 3,
+    /** オーラの半径(旗艦からの距離) */
+    auraRadius: 2,
+    /** 旗艦が沈んだときの負傷: 自分の手番がこの回数始まると母港で復帰 */
+    injuryTurns: 3,
+    /** レベルが上がる撃沈数 [Lv2, Lv3] */
+    levelKills: [2, 5],
+    /** Lv2 以上: スキルのクールダウン −1 */
+    lv2CooldownCut: 1,
+    /** Lv3: オーラの半径 +1 */
+    lv3AuraBonus: 1,
+    /** クールダウンの下限 */
+    minCooldown: 1,
+  },
 } as const;
 
 /** 金換算 = 金 + 鉄 × 鉄の購入価格 */

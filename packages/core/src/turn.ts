@@ -9,6 +9,7 @@ import { getShipClass } from "./data/ships";
 import { TS } from "./data/traits";
 import { sameCoord } from "./geometry";
 import { consumeUses, expireByDuration } from "./effects/lifecycle";
+import { tickCommander } from "./commander";
 import { TRAP_STOP_FLAG } from "./movement";
 import { shuffle } from "./rng";
 import { playerSources } from "./traits/sources";
@@ -75,10 +76,7 @@ export function startTurn(state: GameState, ctx: Ctx): void {
       ctx.emit({ type: "FieldChanged", defId: null, owner: null });
     }
   }
-  if (player.commander) {
-    player.commander.cooldown = Math.max(0, player.commander.cooldown - 1);
-    player.commander.injuredTurns = Math.max(0, player.commander.injuredTurns - 1);
-  }
+  tickCommander(state, ctx, pid);
 
   // 手番ごとのリセット
   for (const s of shipsOf(state, pid)) {

@@ -97,6 +97,8 @@ export function compileMods(label: string, mods: readonly Mod[]): ModifierSource
       }
       case "lootRate": src.eliminationLootRate = Math.max(src.eliminationLootRate ?? 0, m.rate); break;
       case "rule": if (m.noHqAttack) src.forbidsHqAttack = true; break;
+      case "chest": src.chestBlueprintBonus = (src.chestBlueprintBonus ?? 0) + m.blueprint; break;
+      case "bounty": src.sinkGold = (src.sinkGold ?? 0) + m.gold; break;
       default: throw new Error(`unknown mod ${JSON.stringify(m)}`);
     }
   }
