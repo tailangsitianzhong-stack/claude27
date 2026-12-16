@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HIDDEN, queries } from "@kantai/core";
+import { type GameState, HIDDEN, queries, shipVisibleTo } from "@kantai/core";
 import { AI_STEP_MS, type ClientMsg, type ServerMsg } from "./protocol";
 import { type Conn, OFFLINE_GRACE_MS, Room, type Transport } from "./room";
 
@@ -118,13 +118,13 @@ describe("待合室", () => {
 
 describe("試合", () => {
   /** 部屋主(席 0)が先手になる seed で始める(手番順は seed で決まる) */
-  function started(cpu = false) {
+  function started(cpu = false, fog = false) {
     for (let seed = 1; ; seed++) {
       const t = setup();
       t.join("a", "A", true);
       if (cpu) t.send("a", { t: "cpu", add: true });
       else t.join("b", "B");
-      t.send("a", { t: "start", seed });
+      t.send("a", { t: "start", seed, ...(fog ? { fog: true } : {}) });
       if (queries.currentPlayerId(t.room.data!.state!) === 0) return t;
     }
   }
@@ -263,5 +263,29 @@ describe("試合", () => {
     send("a", { t: "rematch" });
     expect(room.data!.phase).toBe("lobby");
     expect(io.last("a", "lobby")!.seats.map((s) => s.kind)).toEqual(["human", "cpu"]);
+  });
+
+  it("戦場の霧: 人 vs CPU を最後まで。人に届く盤面には、見えている敵艦しか入らない", () => {
+    const { io, room, tick } = started(true, true);
+    expect(room.data!.state!.config.fog).toBe(true);
+    const sync = io.last("a", "sync")!;
+    let hiddenSeen = 0;
+    let n = 0;
+    while (room.data!.phase === "playing" && n++ < 2000) {
+      io.clear();
+      tick();
+      const real = room.data!.state!;
+      hiddenSeen += Object.values(real.ships).filter((x) => x.owner !== 0 && !shipVisibleTo(real, x, 0)).length;
+      for (const m of io.inbox.get("a")!) {
+        if (m.t !== "steps") continue;
+        for (const st of m.steps) {
+          const v = { ...st.state, map: sync.state.map } as GameState;
+          if (v.status === "finished") continue;
+          for (const ship of Object.values(v.ships)) expect(shipVisibleTo(v, ship, 0)).toBe(true);
+        }
+      }
+    }
+    expect(room.data!.phase).toBe("finished");
+    expect(hiddenSeen).toBeGreaterThan(0); // 霧で実際に隠れた艦があった
   });
 });

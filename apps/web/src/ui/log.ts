@@ -11,6 +11,8 @@ const CARD_END = "\uE003";
 /** 指揮官名の前の目印 */
 const CMD_MARK = "\uE004";
 const CMD_END = "\uE005";
+/** 発見の印(霧の中で敵艦を見つけた) */
+const SPOT_MARK = "\uE006";
 const cmdName = (id: string) => `${CMD_MARK}${id}${CMD_END}${getCommanderDef(id)?.name ?? id}`;
 const card = (id: string) => `${CARD_MARK}${id}${CARD_END}${getCardDef(id)?.name ?? id}`;
 
@@ -53,6 +55,7 @@ export function describeEvent(e: GameEvent, before: GameState, after: GameState)
     case "FieldChanged": return e.defId === null ? "フィールドの効果が切れた" : `フィールド「${card(e.defId)}」が場に出た`;
     case "DeckReshuffled": return `山札が尽きたので、捨て札を混ぜ直した(${e.size} 枚)`;
     case "TrapTriggered": return `※ ${ship(e.shipId)}が機雷に触れた!`;
+    case "EnemySpotted": return `${SPOT_MARK}${ship(e.shipId)}が霧の中に${ship(e.spotted)}を発見!(移動はここまで)`;
     case "CommanderChosen": return `${who(e.player)}が指揮官「${cmdName(e.defId)}」を選んだ`;
     case "CommanderAssigned": return `${who(e.player)}が指揮官を${ship(e.shipId)}に乗せた`;
     case "CommanderSkillUsed": {
@@ -90,7 +93,7 @@ export class Log {
     this.render();
   }
   private render(): void {
-    this.el.innerHTML = this.lines.slice(-14).map((l) => `<div>${l.replace(/[<>&]/g, "").replace(/\uE000(\w+)\uE001/g, (_, id: string) => icon(`ship:${id}`, { size: 22, tip: false })).replace(/\uE002(\w+)\uE003/g, (_, id: string) => icon(`card:${id}`, { size: 20, tip: false })).replace(/\uE004(\w+)\uE005/g, (_, id: string) => icon(`cmd:${id}`, { size: 20, tip: false }))}</div>`).join("");
+    this.el.innerHTML = this.lines.slice(-14).map((l) => `<div>${l.replace(/[<>&]/g, "").replace(/\uE000(\w+)\uE001/g, (_, id: string) => icon(`ship:${id}`, { size: 22, tip: false })).replace(/\uE002(\w+)\uE003/g, (_, id: string) => icon(`card:${id}`, { size: 20, tip: false })).replace(/\uE004(\w+)\uE005/g, (_, id: string) => icon(`cmd:${id}`, { size: 20, tip: false })).replace(/\uE006/g, () => icon("map:spotted", { size: 20, tip: false }))}</div>`).join("");
     this.el.scrollTop = this.el.scrollHeight;
   }
 }

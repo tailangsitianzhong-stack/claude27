@@ -9,6 +9,28 @@ export interface SetupPlayer {
   ai: boolean;
 }
 
+/** 任意ルール(開始画面・待合室で選ぶ) */
+export interface SetupOptions {
+  /** 戦場の霧(docs/m6-fog.md) */
+  fog: boolean;
+}
+
+/** 霧の切り替えボタン(開始画面と待合室で同じ見た目) */
+const fogButton = (on: boolean) =>
+  `<div class="seg">戦場の霧 <button id="fog" class="kind ${on ? "on" : ""}" aria-pressed="${on}">${icon("ui:fog", { size: 18, tip: false })} ${on ? "あり" : "なし"}</button></div>`;
+const FOG_HINT = "霧あり: 自分の艦・母港・鉱山の近くしか見えません。";
+
+/** 霧のボタンを押したら切り替えて、見た目も直す */
+function bindFog(root: HTMLElement, get: () => boolean, set: (v: boolean) => void): void {
+  const b = root.querySelector<HTMLButtonElement>("#fog");
+  b?.addEventListener("click", () => {
+    set(!get());
+    b.classList.toggle("on", get());
+    b.setAttribute("aria-pressed", String(get()));
+    b.innerHTML = `${icon("ui:fog", { size: 18, tip: false })} ${get() ? "あり" : "なし"}`;
+  });
+}
+
 const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
 
 /** 全画面のオーバーレイ(開始画面・手番の交代・結果)。1 つだけ表示する */
@@ -21,9 +43,10 @@ export class Overlay {
   }
 
   /** 開始画面: 人数と名前、マップの seed */
-  showSetup(defaultSeed: number, onStart: (players: SetupPlayer[], seed: number) => void, onOnline?: () => void): void {
+  showSetup(defaultSeed: number, onStart: (players: SetupPlayer[], seed: number, opts: SetupOptions) => void, onOnline?: () => void): void {
     this.el.className = "show";
     let count = 4;
+    let fog = false;
     const ai = [false, false, false, false];
     const render = () => {
       const rows = Array.from({ length: count }, (_, i) => `
@@ -36,9 +59,11 @@ export class Overlay {
         <div class="seg">人数 ${[2, 3, 4].map((n) => `<button data-n="${n}" class="${n === count ? "on" : ""}">${n} 人</button>`).join("")}</div>
         ${rows}
         <label class="prow">マップ seed <input id="seed" type="number" value="${defaultSeed}" min="1"></label>
+        ${fogButton(fog)}
         <button id="start" class="big">ゲーム開始</button>
         ${onOnline ? `<button id="online" class="big alt">オンライン対戦へ</button>` : ""}
-        <p class="hint">右のボタンで「人」と「CPU」を切り替え。人の持ち時間は 120 秒。母港を最後まで守った人の勝ち。40 ラウンドで決着しなければスコア判定。</p></div>`;
+        <p class="hint">右のボタンで「人」と「CPU」を切り替え。人の持ち時間は 120 秒。母港を最後まで守った人の勝ち。40 ラウンドで決着しなければスコア判定。${FOG_HINT}</p></div>`;
+      bindFog(this.el, () => fog, (v) => (fog = v));
       if (onOnline) this.el.querySelector("#online")!.addEventListener("click", onOnline);
       this.el.querySelectorAll<HTMLButtonElement>("[data-ai]").forEach((b) =>
         b.addEventListener("click", () => {
@@ -64,7 +89,7 @@ export class Overlay {
       this.el.querySelector("#start")!.addEventListener("click", () => {
         const players = Array.from(this.el.querySelectorAll<HTMLInputElement>("[data-name]")).map((i, k) => ({ name: i.value.trim() || `P${k + 1}`, ai: ai[k]! }));
         const seed = Math.max(1, Math.floor(Number((this.el.querySelector("#seed") as HTMLInputElement).value)) || 1);
-        onStart(players, seed);
+        onStart(players, seed, { fog });
       });
     };
     render();
@@ -73,7 +98,8 @@ export class Overlay {
   /** 手番の交代: 次の人に画面を渡す(持ち時間は「開始」を押してから) */
   showHandoff(state: GameState, onReady: () => void): void {
     const p = queries.getPlayer(state, queries.currentPlayerId(state));
-    this.el.className = "show dim";
+    // 霧ありでは、次の人の見え方が後ろに透けないよう、覆いを不透明にする
+    this.el.className = state.config.fog ? "show dim solid" : "show dim";
     this.el.innerHTML = `<div class="card small">
       <div class="big-chip" style="background:${hex(PLAYER_COLORS[p.id]!)}">${PLAYER_SHAPES[p.id]}</div>
       <h2>${esc(p.name)} の手番</h2>
@@ -128,9 +154,11 @@ export class Overlay {
   }
 
   /** 待合室: 部屋コード・席の一覧。部屋主は CPU の増減と開始ができる */
-  showLobby(v: { code: string; seats: SeatInfo[]; you: number; host: number; link: string }, h: { onCpu: (add: boolean) => void; onStart: (seed: number | undefined) => void; onLeave: () => void }): void {
+  showLobby(v: { code: string; seats: SeatInfo[]; you: number; host: number; link: string }, h: { onCpu: (add: boolean) => void; onStart: (seed: number | undefined, opts: SetupOptions) => void; onLeave: () => void }): void {
     const isHost = v.you === v.host;
     const keepSeed = (this.el.querySelector("#lseed") as HTMLInputElement | null)?.value ?? "";
+    // 待合室は人の出入りで描き直すので、霧の選択は前の画面から引き継ぐ
+    let fog = this.el.querySelector("#fog")?.classList.contains("on") ?? false;
     this.el.className = "show";
     const rows = v.seats.map((s, i) => `<div class="prow seat"><span class="chip" style="background:${hex(PLAYER_COLORS[i]!)}">${PLAYER_SHAPES[i]}</span>
       <b>${esc(s.name)}</b>${s.kind === "cpu" ? ` <small>${icon("st:cpu", { size: 16 })}CPU</small>` : ""}${i === v.host ? ` <small>部屋主</small>` : ""}${i === v.you ? ` <small class="you">あなた</small>` : ""}</div>`).join("");
@@ -142,6 +170,7 @@ export class Overlay {
       ${isHost ? `<div class="seg"><button id="cpuadd" class="kind" ${v.seats.length >= 4 ? "disabled" : ""}>CPU を足す</button>
         <button id="cpurm" class="kind" ${v.seats.some((s) => s.kind === "cpu") ? "" : "disabled"}>CPU を外す</button></div>
         <label class="prow">マップ seed <input id="lseed" type="number" min="1" placeholder="おまかせ" value="${esc(keepSeed)}"></label>
+        ${fogButton(fog)}
         <button id="lstart" class="big" ${v.seats.length < 2 ? "disabled" : ""}>試合開始(${v.seats.length} 人)</button>`
         : `<p class="hint">部屋主が試合を始めるのを待っています</p>`}
       <button id="leave" class="kind">部屋を出る</button></div>`;
@@ -150,9 +179,10 @@ export class Overlay {
     if (!isHost) return;
     this.el.querySelector("#cpuadd")!.addEventListener("click", () => h.onCpu(true));
     this.el.querySelector("#cpurm")!.addEventListener("click", () => h.onCpu(false));
+    bindFog(this.el, () => fog, (x) => (fog = x));
     this.el.querySelector("#lstart")!.addEventListener("click", () => {
       const n = Math.floor(Number((this.el.querySelector("#lseed") as HTMLInputElement).value));
-      h.onStart(n > 0 ? n : undefined);
+      h.onStart(n > 0 ? n : undefined, { fog });
     });
   }
 

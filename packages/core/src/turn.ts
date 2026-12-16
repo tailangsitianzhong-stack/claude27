@@ -10,7 +10,8 @@ import { TS } from "./data/traits";
 import { sameCoord } from "./geometry";
 import { consumeUses, expireByDuration } from "./effects/lifecycle";
 import { tickCommander } from "./commander";
-import { TRAP_STOP_FLAG } from "./movement";
+import { clearReveals } from "./fog";
+import { AMBUSH_STOP_FLAG, TRAP_STOP_FLAG } from "./movement";
 import { shuffle } from "./rng";
 import { playerSources } from "./traits/sources";
 import {
@@ -84,6 +85,8 @@ export function startTurn(state: GameState, ctx: Ctx): void {
     s.acted = false;
     delete s.traitState[EXPLORED_FLAG];
     delete s.traitState[TRAP_STOP_FLAG];
+    delete s.traitState[AMBUSH_STOP_FLAG];
+    clearReveals(s);
     delete s.traitState[TS.attacksThisTurn];
   }
   player.hq.firedThisTurn = false;

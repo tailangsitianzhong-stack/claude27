@@ -67,6 +67,7 @@ export function createGame(config: GameConfig): { state: GameState; events: Game
       roundLimit: config.roundLimit ?? RULES.roundLimit,
       turnTimeSec: config.turnTimeSec ?? RULES.turnTimeSec,
       grid,
+      fog: config.fog === true,
     },
     rng: rngHolder.rng,
     nextId: 1,

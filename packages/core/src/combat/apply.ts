@@ -16,6 +16,7 @@ import { gain } from "../handlers/economy";
 import { consumeUses, onPlayerEliminated, onShipGone } from "../effects/lifecycle";
 import type { AttackPreview } from "./compute";
 import { shipUnit, unitOwner, unitRef, unitSources } from "./units";
+import { reveal } from "../fog";
 
 /** とどめを刺した側。艦が分かれば略奪率などの特性を見る */
 export interface Killer {
@@ -108,6 +109,10 @@ export function resolveAttack(
 
   const killer: Killer = attacker.kind === "ship" ? { player: owner, ship: attacker.ship } : { player: owner };
   ctx.emit({ type: "ShotFired", from: unitRef(attacker), to: unitRef(target) });
+  // 霧(docs/m6-fog.md §4): 撃った艦は、撃たれた側(副次被害を含む)に見つかる
+  if (attacker.kind === "ship") {
+    for (const t of [target, ...preview.splash.map((x) => x.target)]) reveal(state, attacker.ship, unitOwner(t));
+  }
   applyDamage(state, ctx, target, preview.damage, killer, "main", preview.breakdown);
 
   if (attacker.kind === "ship") {

@@ -167,6 +167,8 @@ export interface GameConfig {
   turnTimeSec?: number;
   /** 盤面の種類。省略時は 3 人なら hex、それ以外は square */
   grid?: Grid;
+  /** 戦場の霧(任意ルール、docs/m6-fog.md)。省略時は false */
+  fog?: boolean;
 }
 
 export type GameStatus = "playing" | "finished";

@@ -72,6 +72,8 @@ export type GameEvent =
   | { type: "EffectExpired"; effectId: string }
   /** 機雷を置いた。持ち主以外には見せない(eventVisibleTo) */
   | { type: "TrapPlaced"; trapId: TrapId; player: PlayerId; pos: Coord }
+  /** 霧(M6): 進路の先に見えていなかった敵艦がいて、手前で止まった。spotted は持ち主の次の手番の始めまで player に見える */
+  | { type: "EnemySpotted"; player: PlayerId; shipId: ShipId; spotted: ShipId; pos: Coord }
   | { type: "TrapTriggered"; trapId: TrapId; owner: PlayerId; shipId: ShipId; pos: Coord; damage: number }
   | { type: "PlayerEliminated"; player: PlayerId; by: PlayerId | null }
   // 指揮官(M4-1)

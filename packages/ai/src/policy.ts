@@ -22,6 +22,7 @@ import {
   type Unit,
   RULES,
   applyAction,
+  withoutHiddenShips,
   attackableTargets,
   effectiveStats,
   distance,
@@ -112,7 +113,8 @@ export const POLICY: Readonly<Policy> = DEFAULT_POLICY;
 export function decide(state: GameState, pid: PlayerId, policy: Readonly<Policy> = POLICY): Action {
   const end: Action = { type: "EndTurn", player: pid, reason: "manual" };
   if (state.status !== "playing" || queries.currentPlayerId(state) !== pid) return end;
-  const ctx = new Ctx(state, pid, policy);
+  // 戦場の霧: 見えない敵艦は知らないものとして考える(docs/m6-fog.md §6)
+  const ctx = new Ctx(withoutHiddenShips(state, pid), pid, policy);
   // 指揮官を選ぶ・乗せる → 建造 → 指揮官の早いスキル → カード(火薬の補充より先に。補給船団などは買う代わりになる)
   // → 補充・強化 → 戦闘(直前に集中砲火・連続攻撃)→ 移動 → 指揮官の遅いスキル(鉄壁・強奪)
   // 最後に、使わない札を売る(次の手番に引く札が手札の上限で捨てられないように)

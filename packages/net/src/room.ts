@@ -4,7 +4,7 @@
  * - 行動は core の applyAction で検証する(手番・資源・射程など)。席と action.player が違えば拒否する。
  * - 持ち時間・CPU の手番・切断した人の代打は、nextAlarm() の時刻に alarm() を呼んでもらって進める。
  */
-import { type Action, type Coord, type GameEvent, type GameState, type PlayerId, ConfigError, applyAction, createGame, eventVisibleTo, queries, viewFor } from "@kantai/core";
+import { type Action, type Coord, type GameEvent, type GameState, type PlayerId, ConfigError, applyAction, createGame, eventsFor, queries, viewFor, visibleTiles, seesAll } from "@kantai/core";
 import { decide } from "@kantai/ai";
 import { AFK_TIMEOUTS, AI_STEP_MS, type ClientMsg, MAX_SEATS, MIN_SEATS, NAME_MAX, type SeatInfo, type ServerMsg, type Step } from "./protocol";
 
@@ -85,8 +85,24 @@ function viewWithoutMap(state: GameState, viewer: PlayerId | null): Omit<GameSta
 
 interface RawStep {
   events: GameEvent[];
+  /** この手の前の state(霧のとき、見えていた艦を判定するのに使う) */
+  before: GameState;
   state: GameState;
   focus?: Coord;
+}
+
+/** 移動なら、カメラを寄せる先(実際に止まったマス。霧や機雷で手前に止まることがある) */
+function moveFocus(action: Action, after: GameState): { focus?: Coord } {
+  if (action.type !== "MoveShip") return {};
+  const pos = after.ships[action.shipId]?.pos ?? action.path[action.path.length - 1];
+  return pos ? { focus: { ...pos } } : {};
+}
+
+/** カメラを寄せる先を見せてよいか(霧の中の行き先は伏せる) */
+function focusVisible(st: RawStep, viewer: PlayerId | null): boolean {
+  if (!st.focus || seesAll(st.state, viewer) || viewer === null) return true;
+  const i = st.focus.y * st.state.map.size + st.focus.x;
+  return visibleTiles(st.state, viewer).has(i);
 }
 
 export class Room {
@@ -105,7 +121,7 @@ export class Room {
     switch (msg.t) {
       case "hello": return this.hello(conn, msg, now);
       case "cpu": return this.cpu(conn, msg.add);
-      case "start": return this.start(conn, msg.seed, now);
+      case "start": return this.start(conn, msg.seed, now, msg.fog === true);
       case "act": return this.act(conn, msg.id, msg.action, now);
       case "rematch": return this.rematch(conn);
       case "back": return this.back(conn, now);
@@ -209,7 +225,7 @@ export class Room {
     this.broadcastLobby();
   }
 
-  private start(conn: Conn, seed: number | undefined, now: number): void {
+  private start(conn: Conn, seed: number | undefined, now: number, fog = false): void {
     const d = this.data;
     if (!d || d.phase !== "lobby") return this.err(conn, "待合室でだけ始められます");
     if (conn.seat !== d.host) return this.err(conn, "部屋主だけが始められます");
@@ -219,6 +235,7 @@ export class Room {
       d.state = createGame({
         seed: s,
         players: d.seats.map((p) => ({ name: p.name, kind: p.kind === "cpu" ? ("ai" as const) : ("human" as const) })),
+        ...(fog ? { fog: true } : {}),
         ...(this.opts.turnTimeMs ? { turnTimeSec: Math.round(this.opts.turnTimeMs / 1000) } : {}),
       }).state;
     } catch (e) {
@@ -282,14 +299,15 @@ export class Room {
   /** 1 手を進めて配る */
   private apply(action: Action, now: number, reply?: { connId: string; id: number }): boolean {
     const d = this.data!;
-    const r = applyAction(d.state!, action);
+    const before = d.state!;
+    const r = applyAction(before, action);
     if (!r.ok) {
       if (reply) this.io.send(reply.connId, { t: "error", message: r.error.message, reply: reply.id });
       return false;
     }
     d.state = r.state;
     this.schedule(now);
-    this.broadcastSteps([{ events: r.events, state: r.state, ...(action.type === "MoveShip" ? { focus: action.path[action.path.length - 1]! } : {}) }], false, now, reply);
+    this.broadcastSteps([{ events: r.events, before, state: r.state, ...moveFocus(action, r.state) }], false, now, reply);
     return true;
   }
 
@@ -307,8 +325,8 @@ export class Room {
         r = applyAction(state, action);
         if (!r.ok) break; // 起こらないはず
       }
+      steps.push({ events: r.events, before: state, state: r.state, ...moveFocus(action, r.state) });
       state = r.state;
-      steps.push({ events: r.events, state, ...(action.type === "MoveShip" ? { focus: action.path[action.path.length - 1]! } : {}) });
     }
     d.state = state;
     d.aiAt = null;
@@ -379,9 +397,9 @@ export class Room {
       let steps = cache.get(c.seat);
       if (!steps) {
         steps = raw.map((st) => ({
-          events: st.events.filter((e) => eventVisibleTo(e, c.seat)),
+          events: eventsFor(st.before, st.state, st.events, c.seat),
           state: viewWithoutMap(st.state, c.seat),
-          ...(st.focus ? { focus: st.focus } : {}),
+          ...(st.focus && focusVisible(st, c.seat) ? { focus: st.focus } : {}),
         }));
         cache.set(c.seat, steps);
       }

@@ -61,6 +61,8 @@ export const DRAWN: Record<string, string> = {
   // CPU: 足の生えた半導体の板
   "st:cpu": `${line("M9 6V2.6M12 6V2.6M15 6V2.6M9 21.4V18M12 21.4V18M15 21.4V18M6 9H2.6M6 12H2.6M6 15H2.6M21.4 9H18M21.4 12H18M21.4 15H18", "#cfd8dc", 1.3)}<rect x="5.6" y="5.6" width="12.8" height="12.8" rx="2" fill="#26a69a" ${stroke}/><rect x="9" y="9" width="6" height="6" rx="1" fill="#80cbc4" stroke="${L}" stroke-width="1.1"/>`,
   // ---- 操作
+  // 戦場の霧(任意ルール): 霧の帯に半分隠れた艦影
+  "ui:fog": `${hull(4.4, 6.4, 1.1, "#78909c")}<path d="M2.4 13.6c2.4-1.2 4.4 1.2 6.8 0s4.4 1.2 6.8 0 3.4.4 5.6 0v3.2c-2.2.4-3.4-.4-5.6 0s-4.4-1.2-6.8 0-4.4-1.2-6.8 0z" fill="#cfd8dc" ${stroke}/><path d="M4 18.6c2.4-1.2 4.4 1.2 6.8 0s4.4 1.2 6.8 0 1.8.4 3 0v2.8c-1.2.4-1.8-.4-3 0s-4.4-1.2-6.8 0-4.4-1.2-6.8 0z" fill="#b0bec5" ${stroke}/>`,
   "ui:menu": line("M4.4 6.4h15.2M4.4 12h15.2M4.4 17.6h15.2", "#e8f1fa", 2.4),
   "ui:info": `<circle cx="12" cy="12" r="9.4" fill="#42a5f5" ${stroke}/><circle cx="12" cy="7.4" r="1.6" fill="${HI}"/><path d="M12 11v6.6" stroke="${HI}" stroke-width="2.8" stroke-linecap="round"/>`,
   "ui:rotr": rotCw,
@@ -89,5 +91,7 @@ export const DRAWN: Record<string, string> = {
   // 機雷: 角の生えた球
   "map:trap": `${line("M12 7V3.6M7 9.2 4.6 7.2M17 9.2l2.4-2M6 13.6H3M18 13.6h3M12 19.8v2.6", "#90a4ae", 1.4)}<circle cx="12" cy="13.4" r="6.4" fill="#37474f" ${stroke}/>${[[12, 3.4], [4.4, 7], [19.6, 7], [2.8, 13.6], [21.2, 13.6]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.4" fill="#ef5350" stroke="${L}" stroke-width="1"/>`).join("")}<path d="M8.8 11.6a3.8 3.8 0 0 1 2.4-2.2" fill="none" stroke="${HI}" stroke-width="1.3" stroke-linecap="round" opacity=".6"/>`,
   // 母港: 錨
+  // 発見(霧の中で敵艦を見つけた): ギザギザの吹き出しに「!」
+  "map:spotted": `<path d="m12 1.8 2.2 4.4 4.8-1.6-1.2 4.8 4.4 2.6-4.4 2.6 1.2 4.8-4.8-1.6L12 22.2l-2.2-4.4-4.8 1.6 1.2-4.8L1.8 12l4.4-2.6L5 4.6l4.8 1.6z" fill="#ffca28" ${stroke}/><path d="M12 7.6v5.6" stroke="#bf360c" stroke-width="2.6" stroke-linecap="round"/><circle cx="12" cy="16.4" r="1.5" fill="#bf360c"/>`,
   "map:hq": `${line("M12 6.8v13.6M7.8 9.8h8.4M4.2 13.2c.6 4.2 3.6 7.2 7.8 7.2s7.2-3 7.8-7.2", "#ffd166", 2.2)}${line("M2.4 15.4 4.2 13l2.4 1.4M21.6 15.4 19.8 13l-2.4 1.4", "#ffd166", 2.2)}<circle cx="12" cy="4.4" r="2.2" fill="none" stroke="${L}" stroke-width="4.4"/><circle cx="12" cy="4.4" r="2.2" fill="none" stroke="#ffd166" stroke-width="1.8"/>`,
 };

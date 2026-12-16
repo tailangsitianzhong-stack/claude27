@@ -52,8 +52,11 @@ const S = (p) => p.evaluate(() => {
   expect("A の待合室に 2 人", await A.$$eval("#overlay .seat b", (e) => e.map((x) => x.textContent)), ["Alice", "Bob"]);
   expect("B には開始ボタンがない", await B.$("#lstart"), null);
 
+  await A.click("#fog"); // 戦場の霧(M6)
   await A.click("#cpuadd");
   await B.waitForFunction(() => document.querySelectorAll("#overlay .seat").length === 3);
+  await A.waitForFunction(() => document.querySelectorAll("#overlay .seat").length === 3);
+  expect("待合室を描き直しても霧ありのまま", await A.$eval("#fog", (e) => e.classList.contains("on")), true);
   expect("B にも CPU の席が見える", await B.$$eval("#overlay .seat", (e) => e.map((x) => x.textContent.includes("CPU"))), [false, false, true]);
   await A.screenshot({ path: `${out}/o1-lobby.png` });
 
@@ -67,6 +70,9 @@ const S = (p) => p.evaluate(() => {
   expect("B から見て自分の手札は見える", sb.hands[1].some((c) => c !== "?"), true);
   expect("資源バーは自分の名前", [await A.textContent("#bar .who"), await B.textContent("#bar .who")].map((t) => t.slice(1).trim()), ["Alice", "Bob"]);
   expect("情報パネルに部屋コード", (await A.textContent("#info")).includes(code), true);
+  const fogView = (P, other) => P.evaluate((o) => { const s = window.__kantai.state; return { fog: s.config.fog, other: Object.values(s.ships).filter((x) => x.owner === o).length, layer: window.__kantai.view.highlights.layers.get("fog").count > 0 }; }, other);
+  expect("霧あり: A から B の艦は見えない", await fogView(A, 1), { fog: true, other: 0, layer: true });
+  expect("霧あり: B から A の艦は見えない", await fogView(B, 0), { fog: true, other: 0, layer: true });
 
   // 数手番まわす: 手番の人は「ターン終了」、相手のボタンは押せない。CPU はサーバが打ち、画面は 1 手ずつ見せる
   let sawCpu = false;
@@ -104,7 +110,9 @@ const S = (p) => p.evaluate(() => {
   expect("再読み込み後も手番が一致", (await S(B)).turn, (await S(A)).turn);
   await B.screenshot({ path: `${out}/o3-rejoin.png` });
 
-  // 存在しない部屋
+  // 存在しない部屋(描画の重い A・B は閉じてから。ソフトウェア描画では 3 枚目の読み込みが遅れる)
+  await A.close();
+  await B.close();
   const C = await page();
   await C.goto(`${BASE}/?debug&room=ZZZZZ`);
   await C.fill("#oname", "Carol");

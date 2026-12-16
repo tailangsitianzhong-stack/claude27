@@ -1,4 +1,4 @@
-import { type Action, type Coord, type GameEvent, type GameState, applyAction, cardPlayability, createGame, getShipClass, queries } from "@kantai/core";
+import { type Action, type Coord, type GameEvent, type GameState, type PlayerId, applyAction, cardPlayability, createGame, eventsFor, getShipClass, queries, seesAll, visibleTiles, withoutHiddenShips } from "@kantai/core";
 import { decide } from "@kantai/ai";
 import { AI_STEP_MS as NET_STEP_MS, type SeatInfo, type ServerMsg, type Step, isRoomCode } from "@kantai/net";
 import { NAME_KEY, OnlineClient, newRoomCode } from "./net/online";
@@ -10,7 +10,8 @@ import { buildGalleryState } from "./gallery";
 import { Hud } from "./ui/hud";
 import { type Selection, key, planFor, previewAt, resolveClick } from "./ui/interaction";
 import { Log } from "./ui/log";
-import { Overlay, type SetupPlayer } from "./ui/overlay";
+import { FogMemory } from "./ui/fogMemory";
+import { Overlay, type SetupOptions, type SetupPlayer } from "./ui/overlay";
 import { renderUnitPanel } from "./ui/unitPanel";
 import { GameView } from "./view3d/GameView";
 import { PLAYER_SHAPES } from "./view3d/palette";
@@ -55,7 +56,16 @@ function seedFromUrl(): number {
 }
 
 let seed = seedFromUrl();
+/** 画面に出す盤面。ホットシートで霧があるときは、見る人(fogViewer)に見えない敵艦を除いたもの。オンラインではサーバの見え方 */
 let state: GameState;
+/** ホットシートの本当の盤面(行動の適用と CPU の判断に使う)。オンラインでは使わない */
+let truth: GameState;
+/** 霧の画面の主(ホットシート: いま操作している人、CPU の手番中は直前の人。人がいなければ null = 全部見える) */
+let fogViewer: PlayerId | null = null;
+/** 見失った敵艦の記憶(見る人ごと) */
+const memories = new Map<PlayerId, FogMemory>();
+/** ?fog を付けると、開始画面を省いた試合も霧ありにする(検証用) */
+const QUICK_FOG = params.has("fog");
 let sel: Selection = null;
 let hoverTile: Coord | null = null;
 /** 対象を選んでいる最中のカード(手札の ID)。盤面をクリックすると、そのマスを対象に出す */
@@ -105,12 +115,19 @@ const me = () => (net && net.client.seat !== null ? net.client.seat : currentPid
 /** 進行中の CPU 手番を識別する番号。ゲームを開始し直すと進み、古い CPU の続きは捨てられる */
 let aiRun = 0;
 
-function startGame(players: SetupPlayer[], newSeed: number): void {
+function startGame(players: SetupPlayer[], newSeed: number, opts: SetupOptions = { fog: QUICK_FOG }): void {
   seed = newSeed;
   aiRun++;
-  state = GALLERY
+  truth = GALLERY
     ? buildGalleryState()
-    : createGame({ seed, players: players.map((p) => ({ name: p.name, kind: p.ai ? ("ai" as const) : ("human" as const) })) }).state;
+    : createGame({ seed, players: players.map((p) => ({ name: p.name, kind: p.ai ? ("ai" as const) : ("human" as const) })), ...(opts.fog ? { fog: true } : {}) }).state;
+  memories.clear();
+  const humans = truth.players.filter((p) => p.kind === "human").map((p) => p.id);
+  for (const pid of humans) memories.set(pid, new FogMemory(pid));
+  const first = queries.currentPlayerId(truth);
+  fogViewer = humans.includes(first) ? first : (humans[0] ?? null);
+  state = shownFor(truth, fogViewer);
+  observeFog(truth, truth, []);
   sel = null;
   pendingCard = null;
   deadline = null;
@@ -128,6 +145,12 @@ function beginTurn(): void {
   const cur = queries.getPlayer(state, currentPid());
   if (!GALLERY) view.focusOn(cur.hq.pos);
   if (cur.kind === "ai") return runAi();
+  if (fogViewer !== cur.id) {
+    // 霧: 次の人の見え方に切り替える(霧ありの交代画面は不透明なので、前の人には見えない)
+    fogViewer = cur.id;
+    state = shownFor(truth, fogViewer);
+    view.updateEntities(state, ghostsNow());
+  }
   // 指揮官をまだ選んでいない人には、指揮官タブを開いておく
   if (!cur.commander && cur.commanderOffers.length > 0) {
     hud.openTab("commander");
@@ -162,7 +185,7 @@ function runAi(): void {
   let steps = 0;
   const step = () => {
     if (run !== aiRun || state.status !== "playing" || currentPid() !== pid) return;
-    let action = decide(state, pid);
+    let action = decide(truth, pid); // CPU も霧に従う(見えない艦は decide の中で除く)
     if (++steps > 60) action = { type: "EndTurn", player: pid, reason: "manual" }; // 暴走の保険
     const err = dispatch(action);
     if (err) {
@@ -170,7 +193,8 @@ function runAi(): void {
       return;
     }
     if (run === aiRun && state.status === "playing" && currentPid() === pid) {
-      if (action.type === "MoveShip") view.focusOn(action.path[action.path.length - 1]!);
+      // 霧の中の行き先には寄せない(見えている艦だけ)
+      if (action.type === "MoveShip" && state.ships[action.shipId]) view.focusOn(state.ships[action.shipId]!.pos);
       setTimeout(step, AI_STEP_MS);
     }
   };
@@ -208,11 +232,14 @@ const CHANGES_BOARD = new Set<Action["type"]>(["MoveShip", "Attack", "Explore", 
 /** 行動を core に渡す。失敗したら理由の文字列を返す */
 function dispatch(action: Action): string | null {
   const before = state;
-  const r = applyAction(state, action);
+  const beforeTruth = truth;
+  const r = applyAction(truth, action);
   if (!r.ok) return r.error.message;
-  state = r.state;
-  log.addEvents(r.events, before, state);
-  if (CHANGES_BOARD.has(action.type)) view.updateEntities(state);
+  truth = r.state;
+  state = shownFor(truth, fogViewer);
+  log.addEvents(fogViewer === null ? r.events : eventsFor(beforeTruth, truth, r.events, fogViewer), before, state);
+  observeFog(beforeTruth, truth, r.events);
+  if (CHANGES_BOARD.has(action.type)) view.updateEntities(state, ghostsNow());
 
   if (state.status === "finished") return finish(r.events);
   if (action.type === "EndTurn") {
@@ -223,6 +250,40 @@ function dispatch(action: Action): string | null {
   } else if (sel?.kind === "ship" && !state.ships[sel.shipId]) sel = null; // 選択中の艦が沈んだ
   renderAll();
   return null;
+}
+
+// ------------------------------------------------------------ 戦場の霧(M6)
+
+/** ホットシートで、pid に見せる盤面 */
+function shownFor(s: GameState, pid: PlayerId | null): GameState {
+  return pid === null ? s : withoutHiddenShips(s, pid);
+}
+
+/** ホットシート: 1 手ごとに、人それぞれの記憶を更新する(自分の番でない間に見えた敵艦も覚える) */
+function observeFog(before: GameState, after: GameState, events: GameEvent[]): void {
+  if (!after.config.fog) return;
+  for (const [pid, mem] of memories) mem.observe(shownFor(after, pid), eventsFor(before, after, events, pid));
+}
+
+/** 霧の画面の主(オンラインは自分の席) */
+const fogPid = (): PlayerId | null => (net ? net.client.seat : fogViewer);
+
+/** いま出す影(霧なし・全部見える人には出さない) */
+function ghostsNow() {
+  const pid = fogPid();
+  if (pid === null || !state?.config.fog || seesAll(state, pid)) return [];
+  return memories.get(pid)?.ghosts(state) ?? [];
+}
+
+/** 見えないマスを暗く覆う */
+function renderFog(): void {
+  const pid = fogPid();
+  if (pid === null || !state.config.fog || seesAll(state, pid)) return view.setFog([]);
+  const seen = visibleTiles(state, pid);
+  const n = state.map.size;
+  const hidden: Coord[] = [];
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (!seen.has(y * n + x) && state.map.terrain[y * n + x] !== "void") hidden.push({ x, y });
+  view.setFog(hidden);
 }
 
 function finish(events: GameEvent[]): null {
@@ -238,6 +299,7 @@ function finish(events: GameEvent[]): null {
 // ------------------------------------------------------------ 表示の更新
 
 function renderAll(): void {
+  renderFog();
   hud.setLocked(net ? lockReason() : null);
   el("tb-end").toggleAttribute("disabled", lockReason() !== null);
   renderInfo();
@@ -252,6 +314,7 @@ function renderInfo(): void {
   const cmdLine = commanderSummary(state, cur.id);
   infoEl.innerHTML = `<h1>戦艦カードバトル</h1>
     ${net ? netInfo() : `<div class="row">マップ seed <b>${seed}</b>(${state.players.length} 人)</div>`}
+    ${state.config.fog ? `<div class="row">${icon("ui:fog", { size: 22 })} 戦場の霧 <b>あり</b></div>` : ""}
     <div class="row">手番 <b>${PLAYER_SHAPES[cur.id]} ${cur.name}</b></div>
     <div class="row">${state.field ? icon(`card:${state.field.defId}`, { size: 28 }) : "場"} <b>${field ? esc(field) : "なし"}</b></div>
     ${cmdLine ? `<div class="row">${icon(cur.commander ? `cmd:${cur.commander.defId}` : "ui:commander", { size: 22 })} 指揮官 <b>${esc(cmdLine)}</b></div>` : ""}
@@ -351,6 +414,10 @@ function describeTile(t: Coord): string {
   if (ship) lines.push(`${ic(`ship:${ship.classId}`)} ${getShipClass(ship.classId)?.name} ${ic("stat:hp")}${ship.hp}・${owner(ship.owner)}`);
   const trap = Object.values(state.traps).find((tr) => tr.owner === me() && tr.pos.x === t.x && tr.pos.y === t.y);
   if (trap) lines.push(`${ic("map:trap")} 自分の機雷(${trap.damage} ダメージ)`);
+  const ghost = !ship && ghostsNow().find((g) => g.pos.x === t.x && g.pos.y === t.y);
+  if (ghost) lines.push(`${ic(`ship:${ghost.classId}`)} 見失った ${getShipClass(ghost.classId)?.name}・${owner(ghost.owner)}(${ghost.age === 0 ? "さっき" : `${ghost.age} 手番前`}に見た位置)`);
+  const pid = fogPid();
+  if (pid !== null && state.config.fog && !seesAll(state, pid) && !visibleTiles(state, pid).has(t.y * state.map.size + t.x)) lines.push(`${ic("ui:fog")} 霧で見えない`);
   const hq = state.players.find((p) => p.hq.pos.x === t.x && p.hq.pos.y === t.y);
   if (hq) lines.push(`${ic("map:hq")} 母港 ${ic("stat:hp")}${hq.hq.hp}・${owner(hq.id)}`);
   return lines.join("<br>");
@@ -448,9 +515,9 @@ function startSetup(): void {
   hud.setTimer(null);
   overlay.showSetup(
     seed,
-    (players, s) => {
+    (players, s, opts) => {
       overlay.hide();
-      startGame(players, s);
+      startGame(players, s, opts);
     },
     () => openOnlineEntry(),
   );
@@ -558,7 +625,7 @@ function onNet(m: ServerMsg): void {
       hud.setTimer(null);
       overlay.showLobby(
         { code: s.client.code, seats: m.seats, you: m.you, host: m.host, link: `${location.origin}${location.pathname}?room=${s.client.code}` },
-        { onCpu: (add) => s.client.send({ t: "cpu", add }), onStart: (sd) => s.client.send({ t: "start", ...(sd ? { seed: sd } : {}) }), onLeave: () => openOnlineEntry() },
+        { onCpu: (add) => s.client.send({ t: "cpu", add }), onStart: (sd, opts) => s.client.send({ t: "start", ...(sd ? { seed: sd } : {}), ...(opts.fog ? { fog: true } : {}) }), onLeave: () => openOnlineEntry() },
       );
       return;
     case "sync":
@@ -595,12 +662,18 @@ function enterOnlineGame(m: Extract<ServerMsg, { t: "sync" }>): void {
   s.playing = false;
   aiRun++;
   state = m.state;
+  truth = m.state;
+  if (fresh || !memories.has(m.you)) {
+    memories.clear();
+    memories.set(m.you, new FogMemory(m.you));
+  }
+  memories.get(m.you)!.observe(state, []);
   sel = null;
   pendingCard = null;
   hud.setPendingCard(null);
   hud.viewer = m.you;
   if (fresh) log.clear();
-  view.setState(state);
+  view.setState(state, ghostsNow());
   if (COMPACT() && fresh) view.zoom(PHONE_ZOOM);
   overlay.hide();
   hoverEl.style.display = "none";
@@ -629,8 +702,10 @@ function pump(): void {
 function applyStep(step: Step): void {
   const before = state;
   state = { ...step.state, map: before.map } as GameState;
+  truth = state;
   log.addEvents(step.events, before, state);
-  view.updateEntities(state);
+  if (net?.client.seat != null) memories.get(net.client.seat)?.observe(state, step.events);
+  view.updateEntities(state, ghostsNow());
   if (step.focus) view.focusOn(step.focus);
   if (state.status === "finished") return finishOnline(step.events);
   if (step.events.some((e) => e.type === "TurnStarted")) {
@@ -698,5 +773,5 @@ if (params.has("room")) {
 
 // URL に ?debug を付けたときだけ、検証用にビューを公開する(ブラウザでの自動検証が使う)
 if (params.has("debug")) {
-  (window as unknown as { __kantai: unknown }).__kantai = { view, hud, get state() { return state; }, dispatch, get net() { return net; } };
+  (window as unknown as { __kantai: unknown }).__kantai = { view, hud, get state() { return state; }, get truth() { return truth; }, dispatch, get net() { return net; }, get ghosts() { return ghostsNow(); } };
 }

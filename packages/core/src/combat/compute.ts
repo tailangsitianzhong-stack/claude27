@@ -20,6 +20,7 @@ import {
   unitSources,
 } from "./units";
 import { playerSources, sourcesFor } from "../traits/sources";
+import { fogOn, shipVisibleTo } from "../fog";
 
 export interface AttackPreview {
   /** いま撃てるか(射程・火薬・行動済みなど) */
@@ -76,6 +77,9 @@ export function checkAttackLegal(
     return { code: "INVALID_ACTION", message: "目標の艦は存在しません" };
   }
 
+  if (target.kind === "ship" && fogOn(state) && !shipVisibleTo(state, target.ship, ao)) {
+    return { code: "INVALID_ACTION", message: "霧で見えない艦は狙えません" };
+  }
   if (target.kind === "ship" && sourcesFor(state, target.ship).some((s) => s.untargetable)) {
     return { code: "INVALID_ACTION", message: "その艦は煙幕に隠れていて狙えません" };
   }

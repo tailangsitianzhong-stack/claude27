@@ -3,7 +3,7 @@ import type { Coord, GameState } from "@kantai/core";
 import { CameraRig } from "./cameraRig";
 import { type BoardGeo, boardBounds, boundsCenter, boundsSpan, tileToWorld, indexToTile } from "./coords";
 import { Highlights } from "./highlights";
-import { buildEntities, type Entities } from "./models/entities";
+import { buildEntities, type Entities, type GhostShip } from "./models/entities";
 import { disposeGroup } from "./dispose";
 import type { HighlightLayerName } from "./palette";
 import { buildTiles } from "./terrain";
@@ -38,6 +38,8 @@ export class GameView {
   private hovered: Coord | null = null;
   private clock = new THREE.Clock();
   private disposed = false;
+  /** 霧の中の影(updateEntities で受け取ったもの。setState で作り直すときにも使う) */
+  private ghosts: readonly GhostShip[] = [];
   private cleanups: (() => void)[] = [];
   private dragging: { x: number; y: number; moved: boolean; button: number; touch: boolean } | null = null;
   /** 画面に触れている指(タッチ操作: 1 本 = タップで選択・ドラッグで移動、2 本 = ピンチで拡大縮小・平行移動) */
@@ -66,8 +68,9 @@ export class GameView {
 
   // ------------------------------------------------------------ 公開 API
 
-  /** 盤面を作り直して描く */
-  setState(state: GameState): void {
+  /** 盤面を作り直して描く。ghosts = 霧の中の影 */
+  setState(state: GameState, ghosts: readonly GhostShip[] = []): void {
+    this.ghosts = ghosts;
     this.size = state.map.size;
     this.geo = { size: state.map.size, ...(state.map.grid ? { grid: state.map.grid } : {}) };
     const bounds = boardBounds(this.geo);
@@ -86,22 +89,28 @@ export class GameView {
     this.tiles = mesh;
     this.tops = tops;
     this.scene.add(mesh);
-    this.entities = buildEntities(state, tops);
+    this.entities = buildEntities(state, tops, this.ghosts);
     this.scene.add(this.entities.group);
     this.highlights = new Highlights(this.geo, tops);
     this.scene.add(this.highlights.group);
     this.setHover(null);
   }
 
-  /** 地形はそのままで、艦・鉱山・宝箱だけ作り直す(毎ターンの更新用。タイル全体を作り直すより軽い) */
-  updateEntities(state: GameState): void {
-    if (!this.tiles) return this.setState(state);
+  /** 地形はそのままで、艦・鉱山・宝箱だけ作り直す(毎ターンの更新用。タイル全体を作り直すより軽い)。ghosts = 霧の中の影 */
+  updateEntities(state: GameState, ghosts: readonly GhostShip[] = []): void {
+    if (!this.tiles) return this.setState(state, ghosts);
+    this.ghosts = ghosts;
     if (this.entities) {
       this.scene.remove(this.entities.group);
       disposeGroup(this.entities.group);
     }
-    this.entities = buildEntities(state, this.tops);
+    this.entities = buildEntities(state, this.tops, ghosts);
     this.scene.add(this.entities.group);
+  }
+
+  /** 霧で見えないマス(暗く覆う)。空配列で消す。clearHighlights では消えない */
+  setFog(tiles: readonly Coord[]): void {
+    this.highlights?.set("fog", tiles);
   }
 
   /** ハイライト層のマスを置き換える。空配列で消す */

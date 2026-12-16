@@ -5,6 +5,55 @@ import { buildIslands } from "./island";
 import { buildChest, buildHQ, buildMine, type Animated } from "./props";
 import { buildHpBar } from "./hpBar";
 import { buildShip, type Heading } from "./ship";
+import { sharedMaterial } from "./builder";
+import { PLAYER_COLORS } from "../palette";
+
+/** 霧の中の影(見失った敵艦の最後に見た位置、docs/m6-fog.md §7) */
+export interface GhostShip {
+  classId: string;
+  owner: number;
+  pos: Coord;
+}
+
+/** 影の濃さ(元の不透明度に掛ける) */
+export const GHOST_OPACITY = 0.32;
+
+let ghostMat: THREE.MeshStandardMaterial | null = null;
+/** 共有の材質(頂点色)の、影用の半透明版 */
+function ghostShared(): THREE.MeshStandardMaterial {
+  if (!ghostMat) {
+    ghostMat = sharedMaterial().clone();
+    ghostMat.transparent = true;
+    ghostMat.opacity = GHOST_OPACITY;
+    ghostMat.depthWrite = false;
+  }
+  return ghostMat;
+}
+
+/** 影の艦: 旗と航跡のない艦を半透明にする */
+export function buildGhost(state: GameState, g: GhostShip): THREE.Object3D {
+  const ship = buildShip(g.classId, g.owner, headingFor(state, g.owner, g.pos), 0, { icon: { tint: PLAYER_COLORS[g.owner % 4]! } });
+  // 材質は他の艦や島と共有しているので、書き換えずに半透明の写しに差し替える
+  const shared = sharedMaterial();
+  ship.object.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (mesh.material) {
+      const ghostOf = (m: THREE.Material): THREE.Material => {
+        if (m === shared) return ghostShared();
+        const c = m.clone();
+        c.transparent = true;
+        c.opacity *= GHOST_OPACITY;
+        c.depthWrite = false;
+        return c;
+      };
+      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(ghostOf) : ghostOf(mesh.material);
+    }
+    o.castShadow = false;
+    o.renderOrder = 5;
+  });
+  ship.object.userData.ghost = true;
+  return ship.object;
+}
 
 /**
  * 艦の向き: 最寄りの敵の母港の方向。敵がいなければ盤面の中心。
@@ -46,7 +95,7 @@ export interface Entities {
  * 盤面の上のものを全部まとめて作る: 島の装飾・鉱山・宝箱・母港・艦。
  * tops = マスの上面の高さ。ユニットはその高さに置く。
  */
-export function buildEntities(state: GameState, tops: Float32Array): Entities {
+export function buildEntities(state: GameState, tops: Float32Array, ghosts: readonly GhostShip[] = []): Entities {
   const group = new THREE.Group();
   const anims: Animated[] = [];
   const size = state.map.size;
@@ -80,6 +129,7 @@ export function buildEntities(state: GameState, tops: Float32Array): Entities {
     if (bar) ship.object.add(bar); // 頭上の HP の棒(減っているときだけ)
     place({ object: ship.object, update: ship.update }, s.pos);
   }
+  for (const g of ghosts) place({ object: buildGhost(state, g), update: () => {} }, g.pos);
   // 旗艦の印: 金の輪(負傷中の指揮官は艦にいない)
   for (const p of state.players) {
     const cmd = p.commander;

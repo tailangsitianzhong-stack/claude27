@@ -6,6 +6,7 @@ import { CARD_DEFS, TRAP_PLACE_RANGE, getCardDef } from "./data/cards";
 import { getShipClass } from "./data/ships";
 import type { CardDef, CardTarget } from "./effects/dsl";
 import { distance, inBounds } from "./geometry";
+import { fogOn, visibleShipAt } from "./fog";
 import { getPlayer, mineAt, shipAt, shipsOf, terrainAt } from "./queries";
 import type { CardInstanceId, Coord, GameState, PlayerId, Resources } from "./types";
 
@@ -29,7 +30,8 @@ export function checkCardTarget(state: GameState, pid: PlayerId, def: CardDef, t
       if (!c || !Number.isInteger(c.x) || !Number.isInteger(c.y) || !inBounds(state.map, c)) return "マスの座標が不正です";
       const t = terrainAt(state, c);
       if (t !== "sea" && t !== "shoal") return "海か浅瀬のマスを選んでください";
-      if (shipAt(state, c)) return "艦のいるマスには置けません";
+      // 霧の中の見えない敵艦は、いないものとして扱う(置けるかどうかで居場所が分かってはいけない)
+      if (fogOn(state) ? visibleShipAt(state, c, pid) : shipAt(state, c)) return "艦のいるマスには置けません";
       if (mineAt(state, c)) return "鉱山のマスには置けません";
       // 自分の機雷とだけ比べる(他人の機雷は見えないので、置けるかどうかで分かってはいけない)
       if (Object.values(state.traps).some((tr) => tr.owner === pid && tr.pos.x === c.x && tr.pos.y === c.y)) {

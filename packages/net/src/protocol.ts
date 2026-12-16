@@ -26,8 +26,8 @@ export type ClientMsg =
   | { t: "hello"; name: string; token?: string; create?: boolean }
   /** (部屋主・待合室)CPU の席を足す / 最後の CPU の席を外す */
   | { t: "cpu"; add: boolean }
-  /** (部屋主・待合室)試合を始める */
-  | { t: "start"; seed?: number }
+  /** (部屋主・待合室)試合を始める。fog = 戦場の霧(任意ルール) */
+  | { t: "start"; seed?: number; fog?: boolean }
   /** 行動。id は返事(エラー・反映)と対応させる番号 */
   | { t: "act"; id: number; action: Action }
   /** (部屋主・試合後)同じ顔ぶれで待合室に戻る */
