@@ -1,5 +1,6 @@
 import { type GameState, queries } from "@kantai/core";
 import type { SeatInfo } from "@kantai/net";
+import { icon } from "../icons";
 import { PLAYER_COLORS, PLAYER_SHAPES } from "../view3d/palette";
 import { esc } from "./text";
 
@@ -132,7 +133,7 @@ export class Overlay {
     const keepSeed = (this.el.querySelector("#lseed") as HTMLInputElement | null)?.value ?? "";
     this.el.className = "show";
     const rows = v.seats.map((s, i) => `<div class="prow seat"><span class="chip" style="background:${hex(PLAYER_COLORS[i]!)}">${PLAYER_SHAPES[i]}</span>
-      <b>${esc(s.name)}</b>${s.kind === "cpu" ? ` <small>CPU</small>` : ""}${i === v.host ? ` <small>部屋主</small>` : ""}${i === v.you ? ` <small class="you">あなた</small>` : ""}</div>`).join("");
+      <b>${esc(s.name)}</b>${s.kind === "cpu" ? ` <small>${icon("st:cpu", { size: 16 })}CPU</small>` : ""}${i === v.host ? ` <small>部屋主</small>` : ""}${i === v.you ? ` <small class="you">あなた</small>` : ""}</div>`).join("");
     this.el.innerHTML = `<div class="card">
       <h1>待合室</h1>
       <p class="sub">部屋コード <b class="code">${esc(v.code)}</b></p>

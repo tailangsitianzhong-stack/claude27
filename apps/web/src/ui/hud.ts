@@ -12,6 +12,7 @@ import {
   marketPrice,
   queries,
 } from "@kantai/core";
+import { icon, iconStat as statHtml, iconValue } from "../icons";
 import { PLAYER_COLORS, PLAYER_SHAPES } from "../view3d/palette";
 import { type HandCard, handOf, needsBoardTarget } from "./cards";
 import { type CommanderView, commanderView } from "./commander";
@@ -127,26 +128,25 @@ export class Hud {
     const inc = incomeOf(state, pid);
     const res = (key: keyof Resources, label: string, cls: string) => {
       const plus = inc[key] > 0 ? `<small>+${inc[key]}</small>` : "";
-      return `<span class="res ${cls}" title="${label}(ターン開始時の収入 ${inc[key]})"><i></i>${label} <b>${p.resources[key]}</b>${plus}</span>`;
+      return `<span class="res ${cls}" data-tip="${label}(ターン開始時の収入 +${inc[key]})">${icon(`res:${key}`, { size: 22, tip: false })}<b>${p.resources[key]}</b>${plus}</span>`;
     };
     const fleet = queries.fleetCount(state, pid);
     this.bar.innerHTML = `
       <span class="who" style="--pc:${hex(PLAYER_COLORS[pid]!)}"><span class="shape">${PLAYER_SHAPES[pid]}</span>${esc(p.name)}</span>
-      <span class="timer" title="持ち時間"></span>
-      <span class="round">ラウンド <b>${state.round}</b>/${state.config.roundLimit}</span>
+      <span class="tm" data-tip="持ち時間">${icon("st:time", { size: 18, tip: false })}<span class="timer"></span></span>
+      <span class="round" data-tip="ラウンド ${state.round}/${state.config.roundLimit}">${icon("st:round", { size: 18, tip: false })}<b>${state.round}</b>/${state.config.roundLimit}</span>
       ${res("gold", "金", "gold")}${res("iron", "鉄", "iron")}${res("powder", "火薬", "powder")}
-      <span class="fleet" title="艦隊(建造中を含む)">艦隊 <b>${fleet}</b>/${RULES.fleetCap}</span>
+      <span class="fleet" data-tip="艦隊(建造中を含む)${fleet}/${RULES.fleetCap}">${icon("st:fleet", { size: 20, tip: false })}<b>${fleet}</b>/${RULES.fleetCap}</span>
       ${this.lockedText ? `<span class="wait">${esc(this.lockedText)}</span>` : ""}
-      <button class="end" data-act="end" ${this.lockedText ? "disabled" : ""}>ターン終了</button>`;
+      <button class="end" data-act="end" ${this.lockedText ? "disabled" : ""}>${icon("ui:endturn", { size: 16, tip: false })}ターン終了</button>`;
     this.paintTimer();
   }
 
   private renderShop(state: GameState, pid: PlayerId): void {
-    const tabs = `<div class="tabs">
-      <button data-act="tab" data-tab="build" class="${this.tab === "build" ? "on" : ""}">造船</button>
-      <button data-act="tab" data-tab="market" class="${this.tab === "market" ? "on" : ""}">市場</button>
-      <button data-act="tab" data-tab="hand" class="${this.tab === "hand" ? "on" : ""}">手札 ${queries.getPlayer(state, pid).hand.length}</button>
-      <button data-act="tab" data-tab="commander" class="${this.tab === "commander" ? "on" : ""}">指揮官${queries.getPlayer(state, pid).commander ? "" : " !"}</button></div>`;
+    const tab = (t: Tab, id: string, label: string) =>
+      `<button data-act="tab" data-tab="${t}" class="${this.tab === t ? "on" : ""}">${icon(id, { size: 20, tip: false })}<span>${label}</span></button>`;
+    const p = queries.getPlayer(state, pid);
+    const tabs = `<div class="tabs">${tab("build", "ui:build", "造船")}${tab("market", "ui:market", "市場")}${tab("hand", "ui:hand", `手札 ${p.hand.length}`)}${tab("commander", "ui:commander", `指揮官${p.commander ? "" : " !"}`)}</div>`;
     const body =
       this.tab === "build" ? this.buildTab(state, pid)
       : this.tab === "market" ? this.marketTab(state, pid)
@@ -161,14 +161,14 @@ export class Hud {
     const p = queries.getPlayer(state, pid);
     const queue = p.dock.queue
       .map(
-        (o, i) => `<div class="q"><b>${esc(nameOf(o.classId))}</b><span>あと ${o.remaining} ターン</span>
+        (o, i) => `<div class="q"><b>${esc(nameOf(o.classId))}</b><span data-tip="完成まであと ${o.remaining} ターン">${iconValue("st:cooldown", o.remaining, { size: 16, tip: false })}</span>
           <button data-act="cancel" data-index="${i}" title="返金 50%">取消</button></div>`,
       )
       .join("");
     const empty = Array.from({ length: p.dock.slots - p.dock.queue.length }, () => `<div class="q empty">空きドック</div>`).join("");
     const canExpand = p.dock.slots < RULES.dock.maxSlots;
     const expand = canExpand
-      ? `<button data-act="expand" ${p.resources.gold < RULES.dock.expandCost ? "disabled" : ""}>ドック拡張(金 ${RULES.dock.expandCost})</button>`
+      ? `<button data-act="expand" ${p.resources.gold < RULES.dock.expandCost ? "disabled" : ""}>ドック拡張 ${iconValue("res:gold", RULES.dock.expandCost, { size: 16 })}</button>`
       : "";
     const opts = listBuildOptions(state, pid);
     const named = opts.filter((o) => o.def.nation).length;
@@ -182,12 +182,12 @@ export class Hud {
   private mineSection(state: GameState, pid: PlayerId): string {
     const m = this.selectedMineId ? state.mines[this.selectedMineId] : undefined;
     if (!m || m.owner !== pid) return "";
-    const kind = { gold: "金鉱山", iron: "鉄鉱山", rich: "大鉱脈" }[m.kind];
+    const kind = `${icon(`map:mine-${m.kind}`, { size: 22 })} ${{ gold: "金鉱山", iron: "鉄鉱山", rich: "大鉱脈" }[m.kind]}`;
     if (m.kind === "rich" || m.level >= 3) return `<div class="mine"><b>${kind} Lv${m.level}</b> <small>${m.kind === "rich" ? "強化できません" : "最大レベル"}</small></div>`;
     const cost = RULES.mineUpgradeCost[m.level + 1] ?? 0;
     const ok = queries.getPlayer(state, pid).resources.gold >= cost;
     return `<div class="mine"><b>${kind} Lv${m.level}</b>
-      <button data-act="upgrade" data-mine="${m.id}" ${ok ? "" : "disabled"}>Lv${m.level + 1} に強化(金 ${cost})</button></div>`;
+      <button data-act="upgrade" data-mine="${m.id}" ${ok ? "" : "disabled"}>Lv${m.level + 1} に強化 ${iconValue("res:gold", cost, { size: 16 })}</button></div>`;
   }
 
   private handTab(state: GameState, pid: PlayerId): string {
@@ -209,11 +209,14 @@ export class Hud {
       `<div class="mrow"><span>${label}</span><small>${price}</small>
         <button data-act="${act}" ${enabled ? "" : "disabled"}>${extra}</button></div>`;
     const ironP = marketPrice(state, "iron", pid), powP = marketPrice(state, "powder", pid);
+    const v = (id: string, n: number) => iconValue(id, n, { size: 18 });
+    const per = (id: string, n: number) => `1 個 = ${iconValue(id, n, { size: 14 })}`;
+    const trade = (from: string, a: number, to: string, b: number) => `${v(from, a)} <span class="arr">→</span> ${v(to, b)}`;
     return `<h3>数量</h3><div class="qty">${qtyBtns}</div>
       <h3>取引</h3>
-      ${row("鉄を買う", `金 ${ironP}/個`, "buy-iron", lim.ironBuy >= q, `金 ${ironP * q} → 鉄 ${q}`)}
-      ${row("火薬を買う", `金 ${powP}/個`, "buy-powder", lim.powderBuy >= q, `金 ${powP * q} → 火薬 ${q}`)}
-      ${row("鉄を売る", `金 ${RULES.market.ironSellPrice}/個`, "sell-iron", lim.ironSell >= q, `鉄 ${q} → 金 ${RULES.market.ironSellPrice * q}`)}
+      ${row(`${icon("res:iron", { size: 24 })} 買う`, per("res:gold", ironP), "buy-iron", lim.ironBuy >= q, trade("res:gold", ironP * q, "res:iron", q))}
+      ${row(`${icon("res:powder", { size: 24 })} 買う`, per("res:gold", powP), "buy-powder", lim.powderBuy >= q, trade("res:gold", powP * q, "res:powder", q))}
+      ${row(`${icon("res:iron", { size: 24 })} 売る`, per("res:gold", RULES.market.ironSellPrice), "sell-iron", lim.ironSell >= q, trade("res:iron", q, "res:gold", RULES.market.ironSellPrice * q))}
       <p class="note">火薬は金でしか買えず、売れません。鉄は鉱山からも得られます。</p>`;
   }
 
@@ -271,7 +274,7 @@ function commanderTab(v: CommanderView): string {
         .join("")}</div>`;
   }
   const c = v.chosen;
-  const status = c.injuredTurns > 0 ? `<b class="warn">負傷中</b>(あと ${c.injuredTurns} 手番で母港に復帰)` : c.flagship ? `旗艦 <b>${esc(c.flagship)}</b>・オーラ半径 ${c.aura}` : "母港にいます。下の艦に乗せてください";
+  const status = c.injuredTurns > 0 ? `${icon("st:injured", { size: 16 })} <b class="warn">負傷中</b>(あと ${c.injuredTurns} 手番で母港に復帰)` : c.flagship ? `旗艦 <b>${esc(c.flagship)}</b>・オーラ半径 ${c.aura}` : "母港にいます。下の艦に乗せてください";
   const level = c.toNext === null ? "最大" : `あと ${c.toNext} 隻で Lv${c.level + 1}`;
   const sk = c.skill;
   const cd = sk.cooldownNow > 0 ? `あと ${sk.cooldownNow} 手番` : "使えます";
@@ -284,15 +287,15 @@ function commanderTab(v: CommanderView): string {
   const assign = c.assignable.length
     ? c.assignable
         .map(
-          (a) => `<div class="q"><b>${esc(a.name)}</b><span>HP ${a.hp}${a.current ? "・旗艦" : ""}</span>
+          (a) => `<div class="q"><b>${esc(a.name)}</b><span>${statHtml("stat:hp", a.hp)}${a.current ? "・旗艦" : ""}</span>
           ${a.current ? "" : `<button data-act="cmd-assign" data-ship="${a.shipId}" ${a.reason ? `disabled title="${esc(a.reason)}"` : ""}>乗せる</button>`}</div>`,
         )
         .join("")
     : `<div class="q empty">母港に隣接した艦がいません</div>`;
-  return `<div class="card k-cmd"><div class="head"><span class="badge">${esc(c.theme)}</span><b>${esc(c.name)}</b> <small>Lv${c.level}・撃沈 ${c.kills} 隻(${level})</small></div>
+  return `<div class="card k-cmd"><div class="head"><span class="badge">${esc(c.theme)}</span><b>${esc(c.name)}</b> <small><span data-tip="指揮官のレベル">${iconValue("st:level", c.level, { size: 14, tip: false })}</span> <span data-tip="オーラ内の撃沈数">${iconValue("st:kills", c.kills, { size: 14, tip: false })}</span>(${level})</small></div>
       <div class="ctext">${status}</div>
       <div class="ctext">${esc(c.passiveText)}</div></div>
-    <h3>スキル <small>CD ${sk.cooldown}${sk.nextCooldown !== sk.cooldown ? `(今は ${sk.nextCooldown})` : ""}・${cd}</small></h3>
+    <h3>スキル <small><span data-tip="使ったあと待つ手番">${iconValue("st:cooldown", sk.cooldown, { size: 14, tip: false })}</span>${sk.nextCooldown !== sk.cooldown ? `(今は ${sk.nextCooldown})` : ""}・${cd}</small></h3>
     <div class="ctext">${esc(sk.text)}</div>
     <div class="cmdbtns">${skillBtn}</div>
     ${sk.problem ? `<small class="why">${esc(sk.problem)}</small>` : ""}
@@ -307,14 +310,14 @@ function cardHtml(h: HandCard, picking: boolean): string {
   const d = h.def;
   const cost = (Object.keys(COST_LABEL) as (keyof typeof COST_LABEL)[])
     .filter((k) => (d.cost[k] ?? 0) > 0)
-    .map((k) => `${COST_LABEL[k]} ${d.cost[k]}`)
-    .join(" ・ ");
+    .map((k) => iconValue(`res:${k}`, d.cost[k]!, { size: 16 }))
+    .join(" ");
   return `<div class="card k-${d.kind} ${h.reason ? "off" : ""} ${picking ? "picking" : ""}">
     <div class="head"><span class="badge">${d.kind === "field" ? (d.field?.tags?.includes("weather") ? "天候" : "場") : "戦術"}</span><b>${esc(d.name)}</b>
       <span class="cost">${cost || "無料"}</span></div>
     <div class="ctext">${esc(d.text)}</div>
     <div class="foot">${h.reason ? `<small class="why">${esc(h.reason)}</small>` : "<span></span>"}
-      <span class="btns"><button class="sell" data-act="sell" data-card="${h.cardId}" title="捨て札にして金 ${RULES.cardSellGold}">売る</button>
+      <span class="btns"><button class="sell" data-act="sell" data-card="${h.cardId}" data-tip="捨て札にして金 ${RULES.cardSellGold}">${icon("ui:sell", { size: 16, tip: false })}売る</button>
       <button data-act="card" data-card="${h.cardId}" ${h.reason ? "disabled" : ""}>${h.reason ? "使えない" : picking ? "選択中" : needsBoardTarget(d) ? "対象を選ぶ" : "使う"}</button></span></div></div>`;
 }
 function nameOf(classId: string): string {
@@ -331,10 +334,9 @@ function shipCard(o: BuildOption, have: Resources): string {
   const nation = d.nation ? `<small>${NATION_NAME[d.nation]}</small>` : "";
   return `<div class="ship r-${d.rarity} ${o.canBuild ? "" : "off"}">
     <div class="head"><span class="badge">${RARITY_LABEL[d.rarity]}</span><b>${esc(d.name)}</b>${nation}
-      <span class="cost"><span class="${short(o.cost.iron, have.iron)}">鉄 ${o.cost.iron}</span>
-      <span class="${short(o.cost.gold, have.gold)}">金 ${o.cost.gold}</span><small>${d.buildTurns}T</small></span></div>
-    <div class="stats"><span>HP <b>${d.hp}</b></span><span>ATK <b>${d.atk}</b></span><span>ARM <b>${d.arm}</b></span>
-      <span>射程 <b>${d.rng}</b></span><span>移動 <b>${d.mov}</b></span><span>火薬 <b>${d.powder}</b></span></div>
+      <span class="cost"><span class="${short(o.cost.iron, have.iron)}">${iconValue("res:iron", o.cost.iron, { size: 16 })}</span>
+      <span class="${short(o.cost.gold, have.gold)}">${iconValue("res:gold", o.cost.gold, { size: 16 })}</span><span data-tip="建造に ${d.buildTurns} ターン">${iconValue("st:cooldown", d.buildTurns, { size: 14, tip: false })}</span></span></div>
+    <div class="stats">${statHtml("stat:hp", d.hp)}${statHtml("stat:atk", d.atk)}${statHtml("stat:arm", d.arm)}${statHtml("stat:rng", d.rng)}${statHtml("stat:mov", d.mov)}${statHtml("stat:powder", d.powder)}</div>
     ${traits}${historyHtml(d)}
     <div class="foot">${o.reason ? `<small class="why">${esc(o.reason)}</small>` : "<span></span>"}
       <button data-act="build" data-cls="${d.id}" ${o.canBuild ? "" : "disabled"}>建造</button></div></div>`;

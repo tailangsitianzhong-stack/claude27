@@ -3,7 +3,7 @@ import { decide } from "@kantai/ai";
 import { AI_STEP_MS as NET_STEP_MS, type SeatInfo, type ServerMsg, type Step, isRoomCode } from "@kantai/net";
 import { NAME_KEY, OnlineClient, newRoomCode } from "./net/online";
 import "./icons/icons.css";
-import { installSprite, installTooltips } from "./icons/index";
+import { icon, installSprite, installTooltips } from "./icons/index";
 import { activeSummary, cardTargetTiles, needsBoardTarget, playAction } from "./ui/cards";
 import { auraTiles, commanderSummary } from "./ui/commander";
 import { buildGalleryState } from "./gallery";
@@ -16,6 +16,18 @@ import { GameView } from "./view3d/GameView";
 import { PLAYER_SHAPES } from "./view3d/palette";
 
 installSprite();
+// 操作バー(スマホ): 絵 + 小さな 2〜3 文字
+for (const [sel, id, label] of [
+  ['[data-panel="sheet"]', "ui:menu", "メニュー"],
+  ['[data-panel="info"]', "ui:info", "情報"],
+  ["#tb-rot-l", "ui:rotl", ""],
+  ["#tb-rot-r", "ui:rotr", ""],
+  ["#tb-clear", "ui:clear", "解除"],
+  ["#tb-end", "ui:endturn", "終了"],
+] as const) {
+  const b = document.querySelector(`#touchbar ${sel}`);
+  if (b) b.innerHTML = icon(id, { size: 22, tip: false }) + (label ? `<span>${label}</span>` : "");
+}
 installTooltips();
 const el = (id: string) => document.getElementById(id)!;
 const stage = el("stage");
@@ -242,7 +254,7 @@ function renderInfo(): void {
     ${net ? netInfo() : `<div class="row">マップ seed <b>${seed}</b>(${state.players.length} 人)</div>`}
     <div class="row">手番 <b>${PLAYER_SHAPES[cur.id]} ${cur.name}</b></div>
     <div class="row">場 <b>${field ? esc(field) : "なし"}</b></div>
-    ${cmdLine ? `<div class="row">指揮官 <b>${esc(cmdLine)}</b></div>` : ""}
+    ${cmdLine ? `<div class="row">${icon("ui:commander", { size: 18 })} 指揮官 <b>${esc(cmdLine)}</b></div>` : ""}
     ${effects.length ? `<div class="row eff">効果 ${effects.map((e) => `<b>${esc(e)}</b>`).join(" ・ ")}</div>` : ""}`;
 }
 
@@ -331,15 +343,16 @@ function describeTile(t: Coord): string {
   const lines = [`(${t.x}, ${t.y}) ${TERRAIN_NAMES[state.map.terrain[t.y * state.map.size + t.x]!]}`];
   const owner = (id: number | null) => (id === null ? "中立" : `${PLAYER_SHAPES[id]} ${state.players[id]!.name}`);
   const mine = queries.mineAt(state, t);
-  if (mine) lines.push(`${KIND_NAMES[mine.kind]} Lv${mine.level}・${owner(mine.owner)}${mine.capture ? `(${owner(mine.capture.by)}が占領中)` : ""}`);
+  const ic = (id: string) => icon(id, { size: 16, tip: false });
+  if (mine) lines.push(`${ic(`map:mine-${mine.kind}`)} ${KIND_NAMES[mine.kind]} Lv${mine.level}・${owner(mine.owner)}${mine.capture ? `(${owner(mine.capture.by)}が占領中)` : ""}`);
   const chest = Object.values(state.chests).find((c) => c.pos.x === t.x && c.pos.y === t.y);
-  if (chest) lines.push(`宝箱 T${chest.tier}${chest.opened ? "(開封済み)" : ""}`);
+  if (chest) lines.push(`${ic("map:chest")} 宝箱 T${chest.tier}${chest.opened ? "(開封済み)" : ""}`);
   const ship = queries.shipAt(state, t);
-  if (ship) lines.push(`${getShipClass(ship.classId)?.name} HP ${ship.hp}・${owner(ship.owner)}`);
+  if (ship) lines.push(`${getShipClass(ship.classId)?.name} ${ic("stat:hp")}${ship.hp}・${owner(ship.owner)}`);
   const trap = Object.values(state.traps).find((tr) => tr.owner === me() && tr.pos.x === t.x && tr.pos.y === t.y);
-  if (trap) lines.push(`自分の機雷(${trap.damage} ダメージ)`);
+  if (trap) lines.push(`${ic("map:trap")} 自分の機雷(${trap.damage} ダメージ)`);
   const hq = state.players.find((p) => p.hq.pos.x === t.x && p.hq.pos.y === t.y);
-  if (hq) lines.push(`母港 HP ${hq.hq.hp}・${owner(hq.id)}`);
+  if (hq) lines.push(`${ic("map:hq")} 母港 ${ic("stat:hp")}${hq.hq.hp}・${owner(hq.id)}`);
   return lines.join("<br>");
 }
 
@@ -659,7 +672,7 @@ function netInfo(): string {
   const you = s.client.seat;
   const off = s.seats.filter((p) => !p.online).map((p) => esc(p.name));
   const afk = s.seats.filter((p) => p.online && p.afk).map((p) => esc(p.name));
-  return `<div class="row net">部屋 <b>${esc(s.client.code)}</b> <small>あなた ${you === null ? "" : `${PLAYER_SHAPES[you]} ${esc(s.seats[you]?.name ?? "")}`}</small>${off.length ? ` <span class="off">切断中: ${off.join("・")}</span>` : ""}${afk.length ? ` <span class="off">CPU が代打: ${afk.join("・")}</span>` : ""}</div>`;
+  return `<div class="row net">部屋 <b>${esc(s.client.code)}</b> <small>あなた ${you === null ? "" : `${PLAYER_SHAPES[you]} ${esc(s.seats[you]?.name ?? "")}`}</small>${off.length ? ` <span class="off">${icon("st:offline", { size: 16 })}切断中: ${off.join("・")}</span>` : ""}${afk.length ? ` <span class="off">${icon("st:cpu", { size: 16 })}CPU が代打: ${afk.join("・")}</span>` : ""}</div>`;
 }
 
 /** 時間切れが続いて CPU に代わってもらっている人が、画面を触ったら自分の操作に戻す */

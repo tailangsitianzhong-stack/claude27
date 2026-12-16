@@ -4,3 +4,6 @@
 .icv b { font-variant-numeric: tabular-nums; }
 #tip { position: fixed; z-index: 100; pointer-events: none; padding: 4px 9px; border-radius: 6px; background: rgba(5, 15, 28, .96); border: 1px solid rgba(160, 200, 235, .45); color: #fff; font-size: 12px; line-height: 1.4; max-width: 240px; opacity: 0; transition: opacity .12s; }
 #tip.show { opacity: 1; }
+.sv { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
+.sv b { font-variant-numeric: tabular-nums; }
+.sv small { opacity: .7; }

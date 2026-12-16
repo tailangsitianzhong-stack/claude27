@@ -43,6 +43,10 @@ export function icon(id: string, opts: IconOptions = {}): string {
 }
 
 /** 絵 + 数字(資源・能力値の表示) */
+/** 能力値 1 つ(絵 + 数 + 最大値)。名前は長押し・マウスを重ねると出る */
+export function iconStat(id: string, value: string | number, max?: string | number, size = 16): string {
+  return `<span class="sv">${icon(id, { size })}<b>${value}</b>${max !== undefined ? `<small>/${max}</small>` : ""}</span>`;
+}
 export function iconValue(id: string, value: string | number, opts: IconOptions = {}): string {
   return `<span class="icv">${icon(id, opts)}<b>${value}</b></span>`;
 }

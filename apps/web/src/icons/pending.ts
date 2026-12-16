@@ -4,17 +4,6 @@
  * ここにも DRAWN にも無い ID ができると、テストが落ちる(描き忘れの検出)。
  */
 export const PENDING: ReadonlySet<string> = new Set([
-  // 状態・指標(P1)
-  "st:round", "st:time", "st:fleet", "st:level",
-  "st:kills", "st:cooldown", "st:acted", "st:injured",
-  "st:offline", "st:cpu",
-  // 操作(P1)
-  "ui:menu", "ui:info", "ui:rotl", "ui:rotr",
-  "ui:clear", "ui:endturn", "ui:build", "ui:market",
-  "ui:hand", "ui:commander", "ui:sell",
-  // 盤面の物(P1)
-  "map:mine-gold", "map:mine-iron", "map:mine-rich", "map:chest",
-  "map:trap", "map:hq",
   // 指揮官の系統(P4)
   "theme:attack", "theme:economy", "theme:mobility", "theme:defense",
   "theme:intel", "theme:raid",
