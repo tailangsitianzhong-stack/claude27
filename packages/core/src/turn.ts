@@ -31,7 +31,8 @@ export function spawnShip(
 ): Ship | null {
   const def = getShipClass(classId);
   if (!def) throw new Error(`unknown ship class ${classId}`);
-  const pos = findLaunchTile(state, getPlayer(state, owner).hq.pos);
+  const p = getPlayer(state, owner);
+  const pos = findLaunchTile(state, p.hq.pos, p.quadrant);
   if (!pos) return null;
   const ship: Ship = {
     id: newId(state, "s"),

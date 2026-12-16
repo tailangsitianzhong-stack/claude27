@@ -24,6 +24,7 @@ import {
   applyAction,
   attackableTargets,
   effectiveStats,
+  fromQuadrant,
   getShipClass,
   goldEquivalent,
   hqUnit,
@@ -38,7 +39,7 @@ import {
 import { distanceField, navigableNeighbors } from "./nav";
 
 /** 調整用の数字。バランスや強さを変えるときはここだけ触る */
-export const POLICY = {
+const DEFAULT_POLICY = {
   /** 建造・強化のあとに手元に残す金 */
   goldReserve: 12,
   /** 火薬の目標在庫 = 艦の火薬消費の合計 × この倍率 + base */
@@ -47,6 +48,8 @@ export const POLICY = {
   powderMax: 60,
   /** 鉱山を強化する条件: 強化費 + この額が手元にあるとき */
   upgradeMargin: 25,
+  /** 鉱山の強化は「回収ラウンド数 × この倍率」が残りラウンド以下のときだけ行う */
+  upgradeRoi: 1.5,
   /** ドック拡張: 拡張費 + この額が手元にあるとき */
   expandMargin: 150,
   /** 宝箱の価値(ティア別。T3 は設計図が出やすい) */
@@ -68,15 +71,29 @@ export const POLICY = {
   distScale: 7,
   /** 攻撃の評価で、火薬 1 を金いくつとみなすか */
   powderGold: 3,
-} as const;
+  /** 敵の母港への 1 ダメージの価値(攻勢の狙いの母港はさらに ×campaignHqMul) */
+  hqHpValue: 1.6,
+  campaignHqMul: 2,
+  /** 攻勢: 大型艦がこの隻数以上、またはこのラウンド以降は、大型艦を狙いの敵母港へ集める */
+  campaignShips: 3,
+  campaignRound: 12,
+  /** 防衛: 敵艦が母港からこの距離(マンハッタン)以内に入ったら、近くの艦で迎え撃つ */
+  defendRadius: 10,
+  /** 防衛に向かう艦: 脅威までの距離が「移動力 × この倍率」以内の艦 */
+  defendReachMul: 2,
+  /** 母港までこの航行距離より遠い艦は、傷ついても修理に戻らない(往復で戦力が遊ぶため) */
+  retreatMaxDist: 12,
+};
+export type Policy = typeof DEFAULT_POLICY;
+export const POLICY: Readonly<Policy> = DEFAULT_POLICY;
 
 // ------------------------------------------------------------------ 公開 API
 
 /** 次の 1 手。手番でない・ゲーム終了のときは EndTurn を返す(適用すると core が拒否する) */
-export function decide(state: GameState, pid: PlayerId): Action {
+export function decide(state: GameState, pid: PlayerId, policy: Readonly<Policy> = POLICY): Action {
   const end: Action = { type: "EndTurn", player: pid, reason: "manual" };
   if (state.status !== "playing" || queries.currentPlayerId(state) !== pid) return end;
-  const ctx = new Ctx(state, pid);
+  const ctx = new Ctx(state, pid, policy);
   return economy(ctx) ?? battle(ctx) ?? movement(ctx) ?? end;
 }
 
@@ -90,10 +107,17 @@ class Ctx {
   constructor(
     readonly state: GameState,
     readonly pid: PlayerId,
+    readonly p: Readonly<Policy>,
   ) {
     this.me = queries.getPlayer(state, pid);
-    this.ships = queries.shipsOf(state, pid).sort((a, b) => a.id.localeCompare(b.id));
+    this.ships = queries.shipsOf(state, pid).sort((a, b) => idNum(a.id) - idNum(b.id));
     this.enemies = state.players.filter((p) => p.id !== pid && p.alive).map((p) => p.id);
+  }
+  private _campaign: PlayerId | null | undefined;
+  /** 攻勢の狙いの敵(未発動なら null) */
+  get campaign(): PlayerId | null {
+    if (this._campaign === undefined) this._campaign = campaignTarget(this);
+    return this._campaign;
   }
   field(seeds: readonly Coord[]): Int16Array {
     const k = seeds.map((s) => `${s.x},${s.y}`).join(";");
@@ -103,6 +127,14 @@ class Ctx {
       this.fields.set(k, f);
     }
     return f;
+  }
+  /**
+   * 同点のマスを選ぶための順位。自分の象限から見た座標(象限 0 へ戻した座標)で比べる。
+   * 絶対座標の順で選ぶと、回転対称な盤面でも象限によって選び方が変わり、有利不利が生まれる。
+   */
+  canon(p: Coord): number {
+    const q = fromQuadrant(p, this.me.quadrant, this.state.map.size);
+    return q.y * this.state.map.size + q.x;
   }
   at(f: Int16Array, c: Coord): number {
     return f[c.y * this.state.map.size + c.x]!;
@@ -127,8 +159,8 @@ function economy(c: Ctx): Action | null {
 
   // 火薬の補充(建造のあとに残った金で)
   const want = Math.min(
-    POLICY.powderMax,
-    c.ships.reduce((s, x) => s + effectiveStats(state, x).powder, 0) * POLICY.powderPerShot + POLICY.powderBase,
+    c.p.powderMax,
+    c.ships.reduce((s, x) => s + effectiveStats(state, x).powder, 0) * c.p.powderPerShot + c.p.powderBase,
   );
   if (res.powder < want) {
     const afford = marketLimits(state, pid).powderBuy;
@@ -136,20 +168,35 @@ function economy(c: Ctx): Action | null {
     if (qty > 0) return { type: "Buy", player: pid, item: "powder", qty };
   }
 
-  // 鉱山の強化(費用の安い順 = 金鉱山の低レベルから)
-  const upgradable = Object.values(state.mines)
+  // 鉱山の強化: 元が取れる(残りラウンドで回収できる)ものを、回収の早い順に
+  const left = state.config.roundLimit - state.round;
+  const upgrades = Object.values(state.mines)
     .filter((m) => m.owner === pid && m.kind !== "rich" && m.level < 3)
-    .sort((a, b) => a.level - b.level || (a.kind === "gold" ? -1 : 1) - (b.kind === "gold" ? -1 : 1) || a.id.localeCompare(b.id));
-  for (const m of upgradable) {
-    const cost = RULES.mineUpgradeCost[m.level + 1] ?? Infinity;
-    if (res.gold >= cost + POLICY.upgradeMargin) return { type: "UpgradeMine", player: pid, mineId: m.id };
+    .map((m) => {
+      const cost = RULES.mineUpgradeCost[m.level + 1] ?? Infinity;
+      const gain = incomeGoldEq(m.kind, m.level + 1) - incomeGoldEq(m.kind, m.level);
+      return { m, cost, payback: gain > 0 ? cost / gain : Infinity };
+    })
+    .filter((u) => u.payback * c.p.upgradeRoi <= left)
+    .sort((a, b) => a.payback - b.payback || c.canon(a.m.pos) - c.canon(b.m.pos));
+  for (const u of upgrades) {
+    if (res.gold >= u.cost + c.p.upgradeMargin) return { type: "UpgradeMine", player: pid, mineId: u.m.id };
   }
 
   // ドック拡張(金が余っているときだけ)
-  if (me.dock.slots < RULES.dock.maxSlots && res.gold >= RULES.dock.expandCost + POLICY.expandMargin && queries.fleetCount(state, pid) < RULES.fleetCap - 1) {
+  if (me.dock.slots < RULES.dock.maxSlots && res.gold >= RULES.dock.expandCost + c.p.expandMargin && queries.fleetCount(state, pid) < RULES.fleetCap - 1) {
     return { type: "ExpandDock", player: pid };
   }
   return null;
+}
+
+/** "s12" → 12(ID の生成順。文字列で比べると s10 < s9 になる) */
+const idNum = (id: string) => Number(id.replace(/\D/g, "")) || 0;
+
+/** 鉱山 1 つの収入(金換算)。level は 1 始まり */
+function incomeGoldEq(kind: keyof typeof RULES.mineIncome, level: number): number {
+  const r = RULES.mineIncome[kind][level - 1] as { gold?: number; iron?: number } | undefined;
+  return r ? goldEquivalent({ gold: r.gold ?? 0, iron: r.iron ?? 0 }) : 0;
 }
 
 /** 今作るべき艦。足りない鉄は市場で買う前提で、買える中で戦力が最大のもの */
@@ -162,7 +209,7 @@ function pickBuild(c: Ctx): { classId: string; buyIron: number } | null {
     if (o.blockedBy === "other") continue;
     const buyIron = Math.max(0, o.cost.iron - me.resources.iron);
     const gold = o.cost.gold + buyIron * ironPrice;
-    if (gold > me.resources.gold - POLICY.goldReserve) continue;
+    if (gold > me.resources.gold - c.p.goldReserve) continue;
     // 序盤は安い艦で数を揃えたいので、戦力 ÷ 費用の効率も見る。大きい艦ほどわずかに有利にして、金が貯まれば大型艦を選ぶ
     const p = shipPower(o.def);
     const score = p.power * (1 + p.efficiency / 200);
@@ -176,6 +223,8 @@ function pickBuild(c: Ctx): { classId: string; buyIron: number } | null {
 interface Option {
   action: Action;
   score: number;
+  /** 同点のときの順(目標の位置。Ctx.canon) */
+  key: number;
 }
 
 function battle(c: Ctx): Action | null {
@@ -189,6 +238,7 @@ function battle(c: Ctx): Action | null {
       if (score > 0) {
         options.push({
           score,
+          key: c.canon(t.target.kind === "ship" ? t.target.ship.pos : c.state.players[t.target.owner]!.hq.pos),
           action: { type: "Attack", player: pid, shipId: ship.id, targetId: t.target.kind === "ship" ? t.target.ship.id : { hq: t.target.owner } },
         });
       }
@@ -198,7 +248,7 @@ function battle(c: Ctx): Action | null {
         if (!ch.opened && Math.abs(ch.pos.x - ship.pos.x) + Math.abs(ch.pos.y - ship.pos.y) === 1) {
           // 哨戒艇の「身軽」は探索しても撃てるので、探索を先にする
           const nimble = getShipClass(ship.classId)!.traits.includes("nimble");
-          options.push({ score: POLICY.chestValue[ch.tier] + (nimble ? 1000 : 0), action: { type: "Explore", player: pid, shipId: ship.id, chestId: ch.id } });
+          options.push({ score: c.p.chestValue[ch.tier] + (nimble ? 1000 : 0), key: c.canon(ch.pos), action: { type: "Explore", player: pid, shipId: ship.id, chestId: ch.id } });
         }
       }
     }
@@ -207,21 +257,22 @@ function battle(c: Ctx): Action | null {
     for (const t of attackableTargets(state, hqUnit(pid))) {
       if (t.target.kind !== "ship") continue;
       const score = attackScore(c, t.target, t.preview, null);
-      if (score > 0) options.push({ score: score + 500, action: { type: "HQFire", player: pid, targetId: t.target.ship.id } }); // 母港砲は元手ゼロ(撃てるなら撃つ)
+      if (score > 0) options.push({ score: score + 500, key: c.canon(t.target.ship.pos), action: { type: "HQFire", player: pid, targetId: t.target.ship.id } }); // 母港砲は元手ゼロ(撃てるなら撃つ)
     }
   }
   if (options.length === 0) return null;
-  options.sort((a, b) => b.score - a.score);
+  options.sort((a, b) => b.score - a.score || a.key - b.key);
   return options[0]!.action;
 }
 
 /** 攻撃の評価(金換算)。撃沈・母港の撃破を大きく評価し、火薬の費用を引く */
 function attackScore(c: Ctx, target: Unit, pv: AttackPreview, attacker: Ship | null): number {
-  const cost = pv.powderCost * POLICY.powderGold;
+  const cost = pv.powderCost * c.p.powderGold;
   if (target.kind === "hq") {
     const hp = c.state.players[target.owner]!.hq.hp;
-    if (pv.lethal) return POLICY.eliminateBonus;
-    return Math.min(pv.damage, hp) * 1.4 - cost + 8;
+    if (pv.lethal) return c.p.eliminateBonus;
+    const mul = target.owner === c.campaign ? c.p.campaignHqMul : 1;
+    return Math.min(pv.damage, hp) * c.p.hqHpValue * mul - cost + 8;
   }
   const hp = target.ship.hp;
   const dealt = Math.min(pv.damage, hp);
@@ -245,6 +296,9 @@ interface Goal {
   kind: "mine" | "chest" | "ship" | "hq" | "home";
 }
 
+/** 敵を狙う目標へ「射程内に入った」とみなす距離。母港は隣のマスを起点に測るので 1 短い */
+const standoff = (g: Goal, rng: number) => (g.kind === "hq" ? rng - 1 : rng);
+
 function movement(c: Ctx): Action | null {
   const { state, pid } = c;
   const assignment = assignGoals(c);
@@ -262,11 +316,11 @@ function movement(c: Ctx): Action | null {
     for (const r of reach) {
       let d = c.at(field, r.pos);
       if (d < 0) continue;
-      if (goal.hostile) d = Math.max(0, d - rng); // 射程内に入れば十分
-      if (!best || d < best.d || (d === best.d && r.cost < best.r.cost)) best = { r, d };
+      if (goal.hostile) d = Math.max(0, d - standoff(goal, rng)); // 射程内に入れば十分
+      if (!best || d < best.d || (d === best.d && (r.cost < best.r.cost || (r.cost === best.r.cost && c.canon(r.pos) < c.canon(best.r.pos))))) best = { r, d };
     }
     if (!best) continue;
-    const hereD = goal.hostile ? Math.max(0, here - rng) : here;
+    const hereD = goal.hostile ? Math.max(0, here - standoff(goal, rng)) : here;
     if (here < 0 || best.d >= hereD) continue; // 近づけないなら動かない
     return { type: "MoveShip", player: pid, shipId: ship.id, path: best.r.path };
   }
@@ -288,31 +342,59 @@ function assignGoals(c: Ctx): Map<string, Goal> {
   const goals = collectGoals(c);
   const taken = new Set<string>();
   const out = new Map<string, Goal>();
+  const home = c.me.hq.pos;
+  const threats = Object.values(state.ships).filter(
+    (s) => s.owner !== c.pid && c.enemies.includes(s.owner) && Math.abs(s.pos.x - home.x) + Math.abs(s.pos.y - home.y) <= c.p.defendRadius,
+  );
   for (const ship of c.ships) {
     const def = getShipClass(ship.classId)!;
-    // 傷ついた艦は母港へ戻って修理する
-    if (ship.hp < def.hp * POLICY.retreatHp) {
-      const hq = c.me.hq.pos;
-      out.set(ship.id, { id: "home", seeds: navigableNeighbors(state, hq), value: 1e6, hostile: false, kind: "home" });
-      continue;
+    // 傷ついた艦は母港へ戻って修理する(遠すぎるときは戻らずに戦い続ける)
+    if (ship.hp < def.hp * c.p.retreatHp) {
+      const home = navigableNeighbors(state, c.me.hq.pos);
+      const d = c.at(c.field(home), ship.pos);
+      if (d >= 0 && d <= c.p.retreatMaxDist) {
+        out.set(ship.id, { id: "home", seeds: home, value: 1e6, hostile: false, kind: "home" });
+        continue;
+      }
     }
     const role = roleOf(def.model.hull);
+    // 防衛: 母港に迫った敵艦がいて、間に合う距離にいるなら迎え撃つ(もっとも近い脅威)
+    const threat = threats
+      .map((t) => ({ t, d: Math.abs(t.pos.x - ship.pos.x) + Math.abs(t.pos.y - ship.pos.y) }))
+      .filter((x) => x.d <= def.mov * c.p.defendReachMul)
+      .sort((a, b) => a.d - b.d || c.canon(a.t.pos) - c.canon(b.t.pos))[0];
+    if (threat) {
+      const g = goals.find((x) => x.id === `s:${threat.t.id}`);
+      if (g) {
+        out.set(ship.id, g);
+        continue;
+      }
+    }
+    // 攻勢中の大型艦は、狙いの敵母港へまっすぐ向かう(途中の敵艦は戦闘の段で撃つ)
+    const target = c.campaign;
+    if (target !== null && role.hq >= 1.4) {
+      const g = goals.find((x) => x.id === `h:${target}`);
+      if (g && c.at(c.field(g.seeds), ship.pos) >= 0) {
+        out.set(ship.id, g);
+        continue;
+      }
+    }
     let best: { g: Goal; s: number } | null = null;
     // まず直線距離で候補を絞り(上位 8)、実際の航行距離で選び直す
     const cand = goals
       .filter((g) => !taken.has(g.id) || g.kind === "ship" || g.kind === "hq")
       .map((g) => {
         const m = Math.min(...g.seeds.map((s) => Math.abs(s.x - ship.pos.x) + Math.abs(s.y - ship.pos.y)));
-        return { g, rough: (g.value * role[g.kind]) / (1 + m / POLICY.distScale) };
+        return { g, rough: (g.value * role[g.kind]) / (1 + m / c.p.distScale) };
       })
-      .sort((a, b) => b.rough - a.rough || a.g.id.localeCompare(b.g.id))
+      .sort((a, b) => b.rough - a.rough || tieKey(c, a.g).localeCompare(tieKey(c, b.g)))
       .slice(0, 8);
     for (const { g } of cand) {
       const d = c.at(c.field(g.seeds), ship.pos);
       if (d < 0) continue; // 島に囲まれるなどで到達できない
-      const eff = g.hostile ? Math.max(0, d - def.rng) : d;
-      const s = (g.value * role[g.kind]) / (1 + eff / POLICY.distScale);
-      if (!best || s > best.s || (s === best.s && g.id < best.g.id)) best = { g, s };
+      const eff = g.hostile ? Math.max(0, d - standoff(g, def.rng)) : d;
+      const s = (g.value * role[g.kind]) / (1 + eff / c.p.distScale);
+      if (!best || s > best.s || (s === best.s && tieKey(c, g) < tieKey(c, best.g))) best = { g, s };
     }
     if (best) {
       out.set(ship.id, best.g);
@@ -320,6 +402,44 @@ function assignGoals(c: Ctx): Map<string, Goal> {
     }
   }
   return out;
+}
+
+/**
+ * 同点の目標を選ぶ順。敵(艦・母港)は「自分から見て何番目の席か」で比べる。
+ * 番号そのもので比べると、全員が番号の小さい人を狙って、盤面が対称でも有利不利が出る。
+ */
+function tieKey(c: Ctx, g: Goal): string {
+  const n = c.state.players.length;
+  if (g.kind === "hq") return `h:${(Number(g.id.slice(2)) - c.pid + n) % n}`;
+  if (g.kind === "ship") {
+    const owner = c.state.ships[g.id.slice(2)]?.owner ?? 0;
+    return `s:${(owner - c.pid + n) % n}:${String(c.canon(g.seeds[0]!)).padStart(5, "0")}`;
+  }
+  return `${g.kind}:${String(c.canon(g.seeds[0]!)).padStart(5, "0")}`;
+}
+
+/** 大型艦(戦艦)か */
+const isCapital = (s: Ship) => roleOf(getShipClass(s.classId)!.model.hull).hq >= 1.4;
+
+/**
+ * 攻勢の狙い。大型艦がそろう(またはラウンドが進む)と発動し、
+ * 母港から近く、母港の HP が少ない敵を選ぶ。決定的。
+ */
+function campaignTarget(c: Ctx): PlayerId | null {
+  const capitals = c.ships.filter(isCapital).length;
+  if (capitals === 0 || (capitals < c.p.campaignShips && c.state.round < c.p.campaignRound)) return null;
+  const fromHome = c.field(navigableNeighbors(c.state, c.me.hq.pos));
+  let best: { id: PlayerId; s: number; rel: number } | null = null;
+  for (const e of c.enemies) {
+    const hq = c.state.players[e]!.hq;
+    const ds = navigableNeighbors(c.state, hq.pos).map((n) => c.at(fromHome, n)).filter((d) => d >= 0);
+    if (ds.length === 0) continue;
+    const s = Math.min(...ds) * (0.5 + hq.hp / RULES.hq.hp);
+    // 同点は「自分の次の番号」を優先する(番号の小さい人に攻撃が集中しないよう、席に対して対称にする)
+    const rel = (e - c.pid + c.state.players.length) % c.state.players.length;
+    if (!best || s < best.s - 1e-9 || (Math.abs(s - best.s) <= 1e-9 && rel < best.rel)) best = { id: e, s, rel };
+  }
+  return best?.id ?? null;
 }
 
 /** 艦種ごとの向き不向き(1 = 標準)。小型艦は鉱山・宝箱、大型艦は敵と母港 */
@@ -345,7 +465,7 @@ function collectGoals(c: Ctx): Goal[] {
     goals.push({
       id: `m:${m.id}`,
       seeds: [m.pos],
-      value: POLICY.mineValue[m.kind] * (1 + 0.2 * (m.level - 1)) * (enemy ? POLICY.enemyMineBonus : 1),
+      value: c.p.mineValue[m.kind] * (1 + 0.2 * (m.level - 1)) * (enemy ? c.p.enemyMineBonus : 1),
       hostile: false,
       kind: "mine",
     });
@@ -353,18 +473,18 @@ function collectGoals(c: Ctx): Goal[] {
   for (const ch of Object.values(state.chests)) {
     if (ch.opened) continue;
     const seeds = navigableNeighbors(state, ch.pos);
-    if (seeds.length > 0) goals.push({ id: `c:${ch.id}`, seeds, value: POLICY.chestValue[ch.tier], hostile: false, kind: "chest" });
+    if (seeds.length > 0) goals.push({ id: `c:${ch.id}`, seeds, value: c.p.chestValue[ch.tier], hostile: false, kind: "chest" });
   }
   for (const s of Object.values(state.ships)) {
     if (s.owner === pid || !c.enemies.includes(s.owner)) continue;
-    goals.push({ id: `s:${s.id}`, seeds: [s.pos], value: shipValue(s) * POLICY.chaseShip, hostile: true, kind: "ship" });
+    goals.push({ id: `s:${s.id}`, seeds: [s.pos], value: shipValue(s) * c.p.chaseShip, hostile: true, kind: "ship" });
   }
   for (const e of c.enemies) {
     const hq = state.players[e]!.hq.pos;
     goals.push({
       id: `h:${e}`,
       seeds: navigableNeighbors(state, hq),
-      value: POLICY.hqBase + POLICY.hqPerRound * state.round + (state.players[e]!.hq.hp < 60 ? 60 : 0),
+      value: c.p.hqBase + c.p.hqPerRound * state.round + (state.players[e]!.hq.hp < 60 ? 60 : 0),
       hostile: true,
       kind: "hq",
     });
@@ -382,15 +502,18 @@ export const incomeEstimate = (state: GameState, pid: PlayerId) => incomeOf(stat
 export function playAiTurn(
   state: GameState,
   pid: PlayerId,
-  maxActions = 60,
-): { state: GameState; actions: Action[]; events: GameEvent[] } {
+  opts: { maxActions?: number; policy?: Readonly<Policy> } = {},
+): { state: GameState; actions: Action[]; events: GameEvent[]; errors: number } {
+  const maxActions = opts.maxActions ?? 60;
   const actions: Action[] = [];
   const events: GameEvent[] = [];
   let cur = state;
+  let errors = 0;
   for (let i = 0; i < maxActions && cur.status === "playing" && queries.currentPlayerId(cur) === pid; i++) {
-    let action = decide(cur, pid);
+    let action = decide(cur, pid, opts.policy);
     let res = applyAction(cur, action);
     if (!res.ok) {
+      errors++;
       action = { type: "EndTurn", player: pid, reason: "manual" };
       res = applyAction(cur, action);
       if (!res.ok) break;
@@ -400,5 +523,15 @@ export function playAiTurn(
     cur = res.state;
     if (action.type === "EndTurn") break;
   }
-  return { state: cur, actions, events };
+  return { state: cur, actions, events, errors };
+}
+
+/** 調整用: 各艦に割り当てた目標と、その目標までの航行距離(テスト・分析スクリプトから使う) */
+export function explainGoals(state: GameState, pid: PlayerId, policy: Readonly<Policy> = POLICY): { shipId: string; goal: string | null; dist: number; holding: boolean; campaign: PlayerId | null }[] {
+  const c = new Ctx(state, pid, policy);
+  const a = assignGoals(c);
+  return c.ships.map((s) => {
+    const g = a.get(s.id);
+    return { shipId: s.id, goal: g?.id ?? null, dist: g ? c.at(c.field(g.seeds), s.pos) : -1, holding: isHolding(c, s), campaign: c.campaign };
+  });
 }

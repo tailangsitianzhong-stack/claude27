@@ -6,7 +6,7 @@
  * - 耐久力 = HP ÷ 参照の攻撃側(全艦種を等しく)から 1 発あたり受ける平均ダメージ(= 沈むまでの被弾数)
  * - 戦闘力 = 10 × √(攻撃力 × 耐久力) … ランチェスターの二乗則での「1 隻の値打ち」
  *   (艦隊の強さは各艦の戦闘力の和の二乗に比例する。同じ費用なら効率の高い艦ほど強い)
- * - 射程・移動力は、射程 4・移動 4 を基準に 1 あたり ±8%・±4% で補正
+ * - 射程・移動力は、射程 4・移動 6 を基準に 1 あたり ±8%・±4% で補正(M2-2 で全艦の移動 +2 に合わせて基準も +2)
  * - 火薬: 1 発ごとの火薬を金換算した値を、平均の撃ち合い回数(4 発)分だけ費用に足す
  * 条件つきの特性は「発動する割合」を仮定して期待値で数える(TRAIT_ODDS)。
  */
@@ -98,7 +98,7 @@ export function shipPower(def: ShipClassDef, reference: readonly ShipClassDef[] 
   if ((def.traits as string[]).includes("unsinkable")) hitsToSink += 1; // 不沈艦はおよそ 1 発分長く残る
   let power = 10 * Math.sqrt(dmgPerShot * hitsToSink);
   power *= 1 + 0.08 * (def.rng - 4);
-  power *= 1 + 0.04 * (def.mov - 4);
+  power *= 1 + 0.04 * (def.mov - 6);
   const powderGold = def.powder * RULES.market.powderPrice * SHOTS_PER_LIFE;
   const cost = goldEquivalent(def.cost) + powderGold;
   return {

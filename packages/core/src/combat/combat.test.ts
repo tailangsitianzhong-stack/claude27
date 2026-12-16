@@ -165,13 +165,13 @@ describe("特性", () => {
     expect(dmg(s, less, t)).toBe(17);
   });
 
-  it("巡洋戦艦: 移動量 3 以上で ATK+3、2 では素の値", () => {
+  it("巡洋戦艦: 移動量 5 以上で ATK+3、4 では素の値", () => {
     const s = openSea();
     const t = put(s, 1, "destroyer", { x: 9, y: 5 });
     const hood = put(s, 0, "hood", { x: 6, y: 5 });
-    hood.moveUsed = 2;
+    hood.moveUsed = 4;
     expect(dmg(s, hood, t)).toBe(16);
-    hood.moveUsed = 3;
+    hood.moveUsed = 5;
     expect(dmg(s, hood, t)).toBe(19);
   });
 
@@ -479,12 +479,12 @@ describe("予告と実際の一致", () => {
 describe("移動", () => {
   it("移動力の範囲で動け、分割もできる。コストの合計が moveUsed に積まれる", () => {
     let s = openSea();
-    const d = put(s, 0, "destroyer", { x: 5, y: 5 }); // MOV 5
+    const d = put(s, 0, "destroyer", { x: 5, y: 5 }); // MOV 7
     s = act(s, { type: "MoveShip", player: cur(s), shipId: d.id, path: [{ x: 6, y: 5 }, { x: 7, y: 5 }] }).state;
     expect(s.ships[d.id]!.moveUsed).toBe(2);
-    s = act(s, { type: "MoveShip", player: cur(s), shipId: d.id, path: [{ x: 7, y: 6 }, { x: 7, y: 7 }, { x: 7, y: 8 }] }).state;
-    expect(s.ships[d.id]).toMatchObject({ pos: { x: 7, y: 8 }, moveUsed: 5 });
-    const more = applyAction(s, { type: "MoveShip", player: cur(s), shipId: d.id, path: [{ x: 7, y: 9 }] });
+    s = act(s, { type: "MoveShip", player: cur(s), shipId: d.id, path: [{ x: 7, y: 6 }, { x: 7, y: 7 }, { x: 7, y: 8 }, { x: 7, y: 9 }, { x: 7, y: 10 }] }).state;
+    expect(s.ships[d.id]).toMatchObject({ pos: { x: 7, y: 10 }, moveUsed: 7 });
+    const more = applyAction(s, { type: "MoveShip", player: cur(s), shipId: d.id, path: [{ x: 7, y: 11 }] });
     expect(more.ok).toBe(false);
   });
 
@@ -504,7 +504,7 @@ describe("移動", () => {
     expect(move([]).ok).toBe(false);
     expect(move([{ x: -1, y: 5 }]).ok).toBe(false);
     expect(move([{ x: 5.5, y: 5 }]).ok).toBe(false);
-    expect(move([{ x: 5, y: 6 }, { x: 5, y: 7 }, { x: 5, y: 8 }, { x: 5, y: 9 }, { x: 5, y: 10 }, { x: 5, y: 11 }]).ok).toBe(false); // 6 > MOV 5
+    expect(move([5, 6, 7, 8, 9, 10, 11, 12].map((y) => ({ x: 5, y }))).ok).toBe(false); // 8 > MOV 7
   });
 
   it("敵艦は通れず、味方艦は通過できるが止まれない", () => {

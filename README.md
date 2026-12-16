@@ -14,6 +14,7 @@ npm run dev        # 3D マップ(Vite)。URL に ?seed=数字 でマップを�
 npm test           # vitest
 npm run typecheck  # tsc -b
 npm run build
+npm run selfplay -w @kantai/ai -- --games 50 --players 2,3,4   # AI どうしの自己対戦と集計(docs/m2-2-selfplay.md)
 ```
 
 構成: `packages/core`(ルール本体)/ `packages/ai` / `apps/web`(Vite + Three.js)

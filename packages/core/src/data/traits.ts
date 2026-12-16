@@ -21,7 +21,7 @@ export const TRAIT_PARAMS = {
   /** ウォースパイト: ちょうど最大射程の敵への攻撃 ATK+5 */
   long_range_hit: { atkBonus: 5 },
   /** フッド: そのターンの移動量が minMove 以上で攻撃すると ATK+3 */
-  battlecruiser: { minMove: 3, atkBonus: 3 },
+  battlecruiser: { minMove: 5, atkBonus: 3 },
   /** フッド(弱点): 距離 minDistance 以上から受けるダメージ ×1.3 */
   thin_deck: { minDistance: 4, factor: 1.3 },
   /** 長門: 距離 radius 以内の味方艦(長門自身を除く)の攻撃 ATK+atkBonus */

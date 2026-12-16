@@ -57,6 +57,7 @@ replay(record) ─→ 記録から state を再現
 
 設計と差分は [m1-4-traits-design.md](m1-4-traits-design.md)。
 
+- 盤面は 90° 回転対称。「最初に見つかったマスを選ぶ」処理(出撃マスなど)は `neighbors4Of(c, 象限)` の順で探し、絶対座標の順に依存させない(どの象限でも同じ結果にするため。`packages/ai/src/sim.test.ts` で、象限の割り当てをずらしても結果が同じことを確かめている)。
 - ダメージ計算は `combat/compute.ts` の `computeAttack` に一本化。実際の攻撃・UI の予告・AI の評価はすべてこれを通す。
 - 特性は `traits/registry.ts` の `ModifierSource`(フックの登録表)。数値は `data/traits.ts`。M3・M4 では `traits/sources.ts` の `sourcesFor` に発生源を足す。
 - 移動は `movement.ts`(`reachableTiles` の経路はそのまま `MoveShip` に使える)。
@@ -71,3 +72,4 @@ replay(record) ─→ 記録から state を再現
 | カード(山札構築・使用・フィールド) | M3 |
 | 指揮官 | M4 |
 | `getLegalActions`(AI 用の合法手列挙。`reachableTiles` と `attackableTargets` が部品) | M2-1 済(`legal.ts`。市場の数量は 1/5/10/最大のみ列挙) |
+| 自己対戦シミュレータ(`packages/ai/src/sim.ts`、`scripts/selfplay.ts`) | M2-2 済 |

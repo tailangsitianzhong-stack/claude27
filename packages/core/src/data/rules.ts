@@ -17,19 +17,19 @@ export const RULES = {
   /** オンライン時、この回数連続でタイムアウトしたら AI 代行(core は回数を数えるだけ) */
   timeoutsBeforeAi: 3,
 
-  hq: { hp: 150, arm: 4, atk: 12, rng: 3, powder: 2, goldIncome: 5 },
+  hq: { hp: 100, arm: 4, atk: 12, rng: 3, powder: 2, goldIncome: 5 },
   dock: { initialSlots: 1, maxSlots: 2, expandCost: 100 },
   fleetCap: 6,
   buildCancelRefundRate: 0.5,
 
   /** 鉱山収入 [Lv1, Lv2, Lv3] */
   mineIncome: {
-    gold: [{ gold: 10 }, { gold: 15 }, { gold: 20 }],
-    iron: [{ iron: 4 }, { iron: 6 }, { iron: 8 }],
-    rich: [{ gold: 10, iron: 4 }],
+    gold: [{ gold: 7 }, { gold: 11 }, { gold: 15 }],
+    iron: [{ iron: 3 }, { iron: 5 }, { iron: 7 }],
+    rich: [{ gold: 7, iron: 3 }],
   } satisfies Record<MineKind, Partial<Resources>[]>,
   /** 強化費用(金)。index = 強化後のレベル */
-  mineUpgradeCost: { 2: 40, 3: 80 } as Record<number, number>,
+  mineUpgradeCost: { 2: 50, 3: 100 } as Record<number, number>,
 
   market: { ironPrice: 3, powderPrice: 2, ironSellPrice: 1 },
 

@@ -76,7 +76,7 @@ describe("data", () => {
   it("艦船データは design.md の 16 艦(名艦 12)", () => {
     expect(Object.keys(SHIP_CLASSES)).toHaveLength(16);
     expect(NAMED_SHIP_IDS).toHaveLength(12);
-    expect(SHIP_CLASSES.yamato).toMatchObject({ hp: 80, atk: 28, arm: 7, rng: 6, mov: 2, powder: 6 });
+    expect(SHIP_CLASSES.yamato).toMatchObject({ hp: 80, atk: 28, arm: 7, rng: 6, mov: 4, powder: 6 });
   });
 });
 
@@ -111,7 +111,7 @@ describe("createGame", () => {
     expect(Object.values(s.mines).filter((m) => m.owner === null)).toHaveLength(44 - 2 * n);
     // 手番順 k 番目には金ボーナス(1 番手は開始フェーズの収入も入っている)
     s.turnOrder.forEach((pid, k) => {
-      const expectedGold = RULES.startResources.gold + RULES.turnOrderGoldBonus[k]! + (k === 0 ? 5 + 10 : 0);
+      const expectedGold = RULES.startResources.gold + RULES.turnOrderGoldBonus[k]! + (k === 0 ? 5 + 7 : 0); // 先手は開始時に収入(母港 5 + 金鉱山 7)
       expect(queries.getPlayer(s, pid).resources.gold).toBe(expectedGold);
     });
   });
@@ -135,8 +135,8 @@ describe("手番の進行", () => {
     s = fullRound(s);
     expect(s.round).toBe(2);
     expect(cur(s)).toBe(p);
-    expect(queries.getPlayer(s, p).resources.gold).toBe(gold + 15);
-    expect(queries.getPlayer(s, p).resources.iron).toBe(iron + 4);
+    expect(queries.getPlayer(s, p).resources.gold).toBe(gold + 12); // 母港 5 + 金鉱山 Lv1 7
+    expect(queries.getPlayer(s, p).resources.iron).toBe(iron + 3);
   });
   it("ラウンド上限で判定勝利して終了、以後のアクションは GAME_OVER", () => {
     let s = createGame(cfg(2, 1, { roundLimit: 2 })).state;
@@ -187,7 +187,7 @@ describe("経済", () => {
     expect(s.mines[gold.id]!.level).toBe(2);
     const g = queries.getPlayer(s, p).resources.gold;
     s = fullRound(s);
-    expect(queries.getPlayer(s, p).resources.gold).toBe(g + 5 + 15);
+    expect(queries.getPlayer(s, p).resources.gold).toBe(g + 5 + 11); // 母港 5 + 金鉱山 Lv2 11
   });
 });
 

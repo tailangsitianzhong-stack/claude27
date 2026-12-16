@@ -3,8 +3,8 @@
  */
 import { RULES, goldEquivalent } from "./data/rules";
 import { getShipClass } from "./data/ships";
-import { idx, inBounds, manhattan, neighbors4, sameCoord } from "./geometry";
-import type { Coord, GameState, Mine, PlayerId, Ship } from "./types";
+import { idx, inBounds, manhattan, neighbors4, neighbors4Of, sameCoord } from "./geometry";
+import type { Coord, GameState, Mine, PlayerId, Quadrant, Ship } from "./types";
 
 export function currentPlayerId(state: GameState): PlayerId {
   const id = state.turnOrder[state.turnIndex];
@@ -50,13 +50,13 @@ export function isFreeTile(state: GameState, c: Coord): boolean {
  * 母港から最も近い空きマス(出撃位置)。BFS で探索し、近い順・neighbors4 の順で決定論的に選ぶ。
  * 見つからなければ null。
  */
-export function findLaunchTile(state: GameState, from: Coord): Coord | null {
+export function findLaunchTile(state: GameState, from: Coord, quadrant: Quadrant = 0): Coord | null {
   const seen = new Set<number>([idx(state.map, from)]);
   let frontier: Coord[] = [from];
   while (frontier.length > 0) {
     const next: Coord[] = [];
     for (const c of frontier) {
-      for (const n of neighbors4(c)) {
+      for (const n of neighbors4Of(c, quadrant)) {
         if (!inBounds(state.map, n)) continue;
         const k = idx(state.map, n);
         if (seen.has(k)) continue;

@@ -41,6 +41,26 @@ export function toQuadrant(c: Coord, q: Quadrant, size = MAP_SIZE): Coord {
   return r;
 }
 
+/** 象限 q の座標を象限 0 へ戻す(toQuadrant の逆) */
+export function fromQuadrant(c: Coord, q: Quadrant, size = MAP_SIZE): Coord {
+  return toQuadrant(c, ((4 - q) % 4) as Quadrant, size);
+}
+
+/**
+ * 象限 q から見た上下左右の順の隣接マス(象限 0 の neighbors4 を回転したもの)。
+ * 「最初に見つかったマス」を選ぶ処理をこの順で行うと、どの象限でも同じ選び方になる(盤面の回転対称を崩さない)。
+ */
+export function neighbors4Of(c: Coord, q: Quadrant): Coord[] {
+  const out: Coord[] = [];
+  for (const [dx0, dy0] of [[0, -1], [1, 0], [0, 1], [-1, 0]] as const) {
+    let dx: number = dx0;
+    let dy: number = dy0;
+    for (let i = 0; i < q; i++) [dx, dy] = [-dy, dx];
+    out.push({ x: c.x + dx, y: c.y + dy });
+  }
+  return out;
+}
+
 /** 人数ごとに使う象限(design.md §3.3) */
 export const SEAT_QUADRANTS: Record<number, Quadrant[]> = {
   2: [0, 2],
