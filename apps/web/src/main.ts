@@ -47,6 +47,14 @@ let pendingCard: string | null = null;
 /** 手番の持ち時間の締め切り(ms)。null = 時計は止まっている */
 let deadline: number | null = null;
 
+/** 狭い画面(スマホ)か。CSS の @media と同じ条件。メニューは下の引き出し、情報は「情報」ボタンで開く */
+const compactQuery = matchMedia("(max-width: 820px), (max-height: 520px)");
+const COMPACT = () => compactQuery.matches;
+/** 指で操作しているか(マウスがない)。攻撃は 2 回タップ(1 回目で予告ダメージ、2 回目で実行) */
+const TOUCH = matchMedia("(pointer: coarse)").matches;
+/** 狭い画面では、マスが指で押せる大きさになるように、最初から近づけておく */
+const PHONE_ZOOM = 0.62;
+
 const view = new GameView(stage);
 const overlay = new Overlay(el("overlay"));
 const log = new Log(el("log"));
@@ -92,6 +100,7 @@ function startGame(players: SetupPlayer[], newSeed: number): void {
   deadline = null;
   log.clear();
   view.setState(state);
+  if (COMPACT() && !GALLERY) view.zoom(PHONE_ZOOM);
   hud.setTimer(null);
   hoverEl.style.display = "none";
   renderAll();
@@ -104,7 +113,10 @@ function beginTurn(): void {
   if (!GALLERY) view.focusOn(cur.hq.pos);
   if (cur.kind === "ai") return runAi();
   // 指揮官をまだ選んでいない人には、指揮官タブを開いておく
-  if (!cur.commander && cur.commanderOffers.length > 0) hud.openTab("commander");
+  if (!cur.commander && cur.commanderOffers.length > 0) {
+    hud.openTab("commander");
+    showSheet();
+  }
   if (QUICK) return startClock();
   overlay.showHandoff(state, startClock);
 }
@@ -211,6 +223,7 @@ function finish(events: GameEvent[]): null {
 
 function renderAll(): void {
   hud.setLocked(net ? lockReason() : null);
+  el("tb-end").toggleAttribute("disabled", lockReason() !== null);
   renderInfo();
   hud.render(state);
   refreshHighlights();
@@ -255,7 +268,9 @@ function pickCard(cardId: string): string | null {
   }
   pendingCard = cardId;
   hud.setPendingCard(cardId);
+  if (COMPACT()) setPanel(null); // 盤面が見えるように引き出しを閉じる
   refreshHighlights();
+  hud.showMessage("紫のマスをタップして使います", "ok");
   return null;
 }
 
@@ -346,6 +361,16 @@ view.onClick((t) => {
     return;
   }
   const r = resolveClick(state, pid, sel, t);
+  if (r.action && TOUCH && t && (r.action.type === "Attack" || r.action.type === "HQFire")) {
+    // 指では予告ダメージを見てから撃てないので、1 回目は予告を出すだけ、同じマスをもう一度タップで撃つ
+    const k = key(t);
+    if (armedAttack !== k) {
+      armedAttack = k;
+      renderUnit();
+      return hud.showMessage("もう一度タップで攻撃します", "ok");
+    }
+  }
+  armedAttack = null;
   if (r.action) {
     const err = userDispatch(r.action);
     if (err) hud.showMessage(err);
@@ -358,15 +383,43 @@ view.onClick((t) => {
   renderUnit();
 });
 
+/** 選択・カードの取消(Esc キーと、画面の「選択解除」ボタン) */
+function clearSelection(): void {
+  cancelCard();
+  sel = null;
+  armedAttack = null;
+  hud.setSelectedMine(null);
+  refreshHighlights();
+  renderUnit();
+}
+
+// ------------------------------------------------------------ 狭い画面(スマホ)の操作
+
+type Panel = "sheet" | "info" | null;
+let openPanel: Panel = null;
+/** 下の引き出し(造船・市場・手札・指揮官)と、上の情報パネルを、どちらか 1 つだけ開く */
+function setPanel(p: Panel): void {
+  openPanel = p;
+  document.body.classList.toggle("sheet-open", p === "sheet");
+  document.body.classList.toggle("info-open", p === "info");
+  for (const b of Array.from(document.querySelectorAll<HTMLElement>("#touchbar [data-panel]"))) b.classList.toggle("on", b.dataset.panel === p);
+}
+for (const b of Array.from(document.querySelectorAll<HTMLElement>("#touchbar [data-panel]"))) b.addEventListener("click", () => setPanel(openPanel === b.dataset.panel ? null : (b.dataset.panel as Panel)));
+el("tb-rot-l").addEventListener("click", () => view.rotate(-1));
+el("tb-rot-r").addEventListener("click", () => view.rotate(1));
+el("tb-clear").addEventListener("click", clearSelection);
+el("tb-end").addEventListener("click", () => (document.querySelector("#bar .end") as HTMLButtonElement | null)?.click());
+compactQuery.addEventListener("change", () => setPanel(null));
+/** 狭い画面で、メニューを開く(指揮官の選択の促しなど) */
+const showSheet = () => COMPACT() && setPanel("sheet");
+
+/** 2 回タップの攻撃: 1 回目に押したマス(予告ダメージを出している) */
+let armedAttack: string | null = null;
+
 window.addEventListener("keydown", (e) => {
   if (e.repeat) return;
-  if (e.code === "Escape") {
-    cancelCard();
-    sel = null;
-    hud.setSelectedMine(null);
-    refreshHighlights();
-    renderUnit();
-  } else if (e.code === "KeyN" && QUICK && !net) {
+  if (e.code === "Escape") clearSelection();
+  else if (e.code === "KeyN" && QUICK && !net) {
     seed += 1;
     history.replaceState(null, "", `?seed=${seed}`);
     startGame(defaultPlayers(), seed);
@@ -531,6 +584,7 @@ function enterOnlineGame(m: Extract<ServerMsg, { t: "sync" }>): void {
   hud.viewer = m.you;
   if (fresh) log.clear();
   view.setState(state);
+  if (COMPACT() && fresh) view.zoom(PHONE_ZOOM);
   overlay.hide();
   hoverEl.style.display = "none";
   deadline = m.turnLeftMs === null ? null : performance.now() + m.turnLeftMs;
@@ -576,7 +630,10 @@ function onlineTurnStarted(): void {
   const cur = queries.getPlayer(state, currentPid());
   if (cur.id !== me() || net!.queue.length > 0) return;
   view.focusOn(cur.hq.pos);
-  if (!cur.commander && cur.commanderOffers.length > 0) hud.openTab("commander");
+  if (!cur.commander && cur.commanderOffers.length > 0) {
+    hud.openTab("commander");
+    showSheet();
+  }
   hud.showMessage("あなたの手番です", "ok");
 }
 

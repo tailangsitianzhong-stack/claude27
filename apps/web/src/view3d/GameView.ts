@@ -11,6 +11,8 @@ import { buildTiles } from "./terrain";
 type TileCallback = (tile: Coord | null) => void;
 /** ドラッグ(カメラ移動)とクリックを区別するしきい値(ピクセル) */
 const CLICK_SLOP = 5;
+/** 指のタップは、マウスより動きやすいので許容を広げる */
+const TOUCH_SLOP = 10;
 
 /**
  * 3D の盤面表示。ルール(core)の GameState を受け取って描き、マスのホバー・クリックを通知する。
@@ -37,7 +39,11 @@ export class GameView {
   private clock = new THREE.Clock();
   private disposed = false;
   private cleanups: (() => void)[] = [];
-  private dragging: { x: number; y: number; moved: boolean; button: number } | null = null;
+  private dragging: { x: number; y: number; moved: boolean; button: number; touch: boolean } | null = null;
+  /** 画面に触れている指(タッチ操作: 1 本 = タップで選択・ドラッグで移動、2 本 = ピンチで拡大縮小・平行移動) */
+  private touches = new Map<number, { x: number; y: number }>();
+  /** 2 本指の操作をしたら、指を離してもタップとは見なさない */
+  private multiTouch = false;
 
   constructor(private container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -122,6 +128,11 @@ export class GameView {
 
   rotate(dir: 1 | -1): void {
     this.rig.rotate(dir);
+  }
+
+  /** 拡大縮小(factor < 1 で近づく) */
+  zoom(factor: number): void {
+    this.rig.zoom(factor);
   }
 
   /** マスの上面の中心が、コンテナ内で何ピクセルの位置か(ラベルや UI の配置用)。画面外なら null */
@@ -242,35 +253,77 @@ export class GameView {
 
     add(el, "contextmenu", (e: Event) => e.preventDefault());
     add(el, "pointerdown", (e: PointerEvent) => {
-      this.dragging = { x: e.clientX, y: e.clientY, moved: false, button: e.button };
-      el.setPointerCapture(e.pointerId);
+      const touch = e.pointerType === "touch";
+      if (touch) {
+        this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (this.touches.size >= 2) this.multiTouch = true;
+      }
+      this.dragging = { x: e.clientX, y: e.clientY, moved: false, button: e.button, touch };
+      try {
+        el.setPointerCapture(e.pointerId);
+      } catch {
+        // 既に離された指のイベント(まれに届く)。捕まえられなくても操作は続けられる
+      }
     });
     add(el, "pointermove", (e: PointerEvent) => {
+      const prev = this.touches.get(e.pointerId);
+      if (prev && this.touches.size >= 2) {
+        // ピンチ: 2 本の指の間隔で拡大縮小、中心の動きで平行移動
+        const [a0, b0] = [...this.touches.values()];
+        const dist0 = Math.hypot(a0!.x - b0!.x, a0!.y - b0!.y), c0 = { x: (a0!.x + b0!.x) / 2, y: (a0!.y + b0!.y) / 2 };
+        this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        const [a1, b1] = [...this.touches.values()];
+        const dist1 = Math.hypot(a1!.x - b1!.x, a1!.y - b1!.y), c1 = { x: (a1!.x + b1!.x) / 2, y: (a1!.y + b1!.y) / 2 };
+        if (dist0 > 8 && dist1 > 8) this.rig.zoom(dist0 / dist1);
+        this.rig.panByPixels(c1.x - c0.x, c1.y - c0.y, this.container.clientHeight);
+        if (this.dragging) this.dragging.moved = true;
+        return;
+      }
+      if (prev) this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
       const d = this.dragging;
       if (d) {
         const dx = e.clientX - d.x, dy = e.clientY - d.y;
-        if (!d.moved && Math.hypot(dx, dy) > CLICK_SLOP) d.moved = true;
-        // 右・中ボタンのドラッグでカメラを動かす(左ボタンはクリック選択用)
-        if (d.moved && d.button !== 0) {
+        if (!d.moved && Math.hypot(dx, dy) > (d.touch ? TOUCH_SLOP : CLICK_SLOP)) d.moved = true;
+        // 右・中ボタンのドラッグでカメラを動かす(左ボタンはクリック選択用)。タッチは 1 本指のドラッグで動かす
+        if (d.moved && (d.button !== 0 || d.touch) && !this.multiTouch) {
           this.rig.panByPixels(dx, dy, this.container.clientHeight);
           d.x = e.clientX;
           d.y = e.clientY;
         }
         return;
       }
+      if (e.pointerType === "touch") return;
       const tile = this.pick(e.clientX, e.clientY);
       if (tile?.x !== this.hovered?.x || tile?.y !== this.hovered?.y) {
         this.setHover(tile);
         this.hoverCb(tile);
       }
     });
-    add(el, "pointerup", (e: PointerEvent) => {
+    const release = (e: PointerEvent) => {
       const d = this.dragging;
-      this.dragging = null;
+      this.touches.delete(e.pointerId);
+      if (this.touches.size === 0) {
+        this.dragging = null;
+        this.multiTouch = false;
+      } else if (d) d.moved = true; // まだ指が残っている: 離した指ではタップにしない
       if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
-      if (d && !d.moved && d.button === 0) this.clickCb(this.pick(e.clientX, e.clientY));
+      return d;
+    };
+    add(el, "pointerup", (e: PointerEvent) => {
+      const multi = this.multiTouch;
+      const d = release(e);
+      if (!d || d.moved || d.button !== 0 || multi) return;
+      const tile = this.pick(e.clientX, e.clientY);
+      if (d.touch) {
+        // タッチにはホバーがないので、タップしたマスを「指しているマス」にして、予告ダメージなどを出す
+        this.setHover(tile);
+        this.hoverCb(tile);
+      }
+      this.clickCb(tile);
     });
-    add(el, "pointerleave", () => {
+    add(el, "pointercancel", (e: PointerEvent) => void release(e));
+    add(el, "pointerleave", (e: PointerEvent) => {
+      if (e.pointerType === "touch") return; // 指を離しても、タップしたマスの情報は残す
       if (!this.dragging) {
         this.setHover(null);
         this.hoverCb(null);

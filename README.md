@@ -46,6 +46,15 @@ npx wrangler login && npm run deploy   # 公開(Cloudflare の無料アカウン
 
 画面の通し確認は `apps/web/scripts/check-online.cjs`(Playwright、2 つのブラウザ)、サーバだけなら `node apps/server/scripts/check-online.mjs`。
 
+### スマホでの操作
+
+画面の幅が 820px 以下(または高さ 520px 以下)になると、スマホ向けの配置になる。
+- 資源バーは上、操作バーは下(メニュー / 情報 / 左右の回転 / 解除 / ターン終了)。
+- 造船・市場・手札・指揮官は「メニュー」で下から開く引き出し、手番・ログは「情報」で開く。
+- 1 本指: タップで選択、ドラッグで画面の移動。2 本指: ピンチで拡大縮小、平行移動。
+- 攻撃は 2 回タップ(1 回目で予告ダメージ、同じマスをもう一度で撃つ)。
+- 確認は `apps/web/scripts/check-mobile.cjs`(Playwright、iPhone・横向き・Android の画面サイズ)。詳しくは [docs/m5-1-mobile.md](docs/m5-1-mobile.md)。
+
 ### 3D 画面の操作
 
 `Q` / `E` で 90° 回転、ホイールでズーム、右ドラッグまたは `WASD` で移動、クリックでマスを選択
