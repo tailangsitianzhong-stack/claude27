@@ -11,6 +11,8 @@ export const RULES = {
   startShips: ["destroyer", "patrol"],
   startHandSize: 3,
   handLimit: 5,
+  /** 手札を 1 枚売ったときに得る金 */
+  cardSellGold: 5,
 
   roundLimit: 40,
   turnTimeSec: 120,

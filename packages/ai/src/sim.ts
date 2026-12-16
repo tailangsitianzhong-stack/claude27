@@ -39,6 +39,8 @@ export interface PlayerResult {
   blueprints: number;
   /** 出したカード(カード ID → 枚数) */
   cards: Record<string, number>;
+  /** 手札に入ったカード(カード ID → 枚数。山札・宝箱) */
+  cardsSeen: Record<string, number>;
   /** 受け取った収入の合計(金) */
   goldIncome: number;
   /** 試合終了時に使い切れずに残った金 */
@@ -115,6 +117,7 @@ export function simulate(seed: number, n: number, opts: SimOptions = {}): GameRe
     chests: 0,
     blueprints: 0,
     cards: {},
+    cardsSeen: {},
     goldIncome: 0,
     endGold: 0,
   }));
@@ -208,13 +211,27 @@ export function simulate(seed: number, n: number, opts: SimOptions = {}): GameRe
   };
   onEvents(created.events, state, true);
 
+  /** 手札に入ったことのあるカード(捨て札から山札に戻って再び引かれると、同じ ID でも数え直す) */
+  const seenCards = new Set<string>();
+  const forgetDiscarded = (st: GameState) => {
+    for (const id of st.deck) seenCards.delete(id);
+  };
   const maxTurns = opts.maxTurns ?? 1000;
   for (let t = 0; t < maxTurns && state.status === "playing"; t++) {
     const pid = queries.currentPlayerId(state);
+    forgetDiscarded(state);
     const r = playAiTurn(state, pid, { policy: opts.policies?.[pid] });
     actions += r.actions.length;
     aiErrors += r.errors;
     onEvents(r.events, r.state);
+    for (const p of r.state.players) {
+      for (const id of p.hand) {
+        if (seenCards.has(id)) continue;
+        seenCards.add(id);
+        const d = r.state.cards[id]!.defId;
+        per[p.id]!.cardsSeen[d] = (per[p.id]!.cardsSeen[d] ?? 0) + 1;
+      }
+    }
     if (r.state === state) break; // 何も進まなかった(起きないはず)
     state = r.state;
   }

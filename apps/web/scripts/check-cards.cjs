@@ -71,7 +71,7 @@ const expect = (name, actual, expected) => {
   await p.evaluate(() => window.__kantai.view.clickCb({ x: 0, y: 0 }));
   expect("対象外のマスでは出ない", await hpOf(), 5);
   await p.evaluate((pos) => window.__kantai.view.clickCb(pos), pos);
-  expect("緊急修理で HP が最大まで回復(駆逐艦 22)", await hpOf(), 22);
+  expect("緊急修理で HP +15", await hpOf(), 20);
   expect("選択待ちが終わる", await p.locator("#shop .pick").count(), 0);
 
   // 5. 機雷: 海のマスを選ぶ
@@ -91,7 +91,16 @@ const expect = (name, actual, expected) => {
   expect("場に霧が出る", (await p.textContent("#info")).includes("霧"), true);
   await p.screenshot({ path: out + "/c1.png" });
 
-  // 7. 手番が変わっても、手札タブは相手の札を見せない(自分の手札だけ)
+  // 7. 売る: 金 +5、手札から消える
+  await setHand(["fog", "storm"]);
+  const gold = () => p.evaluate(() => { const s = window.__kantai.state; return s.players[s.turnOrder[s.turnIndex]].resources.gold; });
+  const g0 = await gold();
+  await p.click('#shop .card:has-text("嵐") button[data-act=sell]');
+  expect("売ると金 +5", (await gold()) - g0, 5);
+  expect("売った札は手札から消える", await p.locator("#shop .hand .card").count(), 1);
+  expect("ログに売却が出る", (await p.textContent("#log")).includes("を売った"), true);
+
+  // 8. 手番が変わっても、手札タブは相手の札を見せない(自分の手札だけ)
   await p.click("#bar button.end");
   await p.waitForTimeout(300);
   const handNow = await p.evaluate(() => { const s = window.__kantai.state; return s.players[s.turnOrder[s.turnIndex]].hand.length; });

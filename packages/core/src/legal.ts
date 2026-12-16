@@ -76,6 +76,15 @@ export function getLegalActions(state: GameState, pid: PlayerId): Action[] {
     }
   }
 
+  // カードの売却(同じ種類は 1 枚分だけ)
+  const sellDefs = new Set<string>();
+  for (const cardId of player.hand) {
+    const d = state.cards[cardId]?.defId;
+    if (d === undefined || sellDefs.has(d)) continue;
+    sellDefs.add(d);
+    out.push({ type: "SellCard", player: pid, cardId });
+  }
+
   out.push({ type: "EndTurn", player: pid, reason: "manual" });
   return out;
 }

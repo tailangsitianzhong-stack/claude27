@@ -165,7 +165,8 @@ export class Hud {
     if (hand.length === 0) return `<p class="note">手札はありません。毎ターン 1 枚引きます(上限 ${RULES.handLimit} 枚)。宝箱からも出ます。</p>`;
     const pending = this.pendingCard ? `<div class="pick">対象を選んでください(盤面をクリック。Esc で取消)</div>` : "";
     return `${pending}<div class="hand">${hand.map((h) => cardHtml(h, this.pendingCard === h.cardId)).join("")}</div>
-      <p class="note">手札 ${hand.length}/${RULES.handLimit}。山札 ${state.deck.length} 枚・捨て札 ${state.discard.length} 枚</p>`;
+      <p class="note">手札 ${hand.length}/${RULES.handLimit}。山札 ${state.deck.length} 枚・捨て札 ${state.discard.length} 枚。<br>
+      手札が ${RULES.handLimit} 枚のときに引いた札は捨てられるので、要らない札は売って(金 ${RULES.cardSellGold})空けておく。</p>`;
   }
 
   private marketTab(state: GameState, pid: PlayerId): string {
@@ -201,6 +202,7 @@ export class Hud {
         this.qty = Number(data.n);
         this.render(state);
         return;
+      case "sell": action = { type: "SellCard", player, cardId: data.card! }; break;
       case "card": {
         const err = this.onCardPick(data.card!);
         if (err) this.showMessage(err);
@@ -234,7 +236,8 @@ function cardHtml(h: HandCard, picking: boolean): string {
       <span class="cost">${cost || "無料"}</span></div>
     <div class="ctext">${esc(d.text)}</div>
     <div class="foot">${h.reason ? `<small class="why">${esc(h.reason)}</small>` : "<span></span>"}
-      <button data-act="card" data-card="${h.cardId}" ${h.reason ? "disabled" : ""}>${h.reason ? "使えない" : picking ? "選択中" : needsBoardTarget(d) ? "対象を選ぶ" : "使う"}</button></div></div>`;
+      <span class="btns"><button class="sell" data-act="sell" data-card="${h.cardId}" title="捨て札にして金 ${RULES.cardSellGold}">売る</button>
+      <button data-act="card" data-card="${h.cardId}" ${h.reason ? "disabled" : ""}>${h.reason ? "使えない" : picking ? "選択中" : needsBoardTarget(d) ? "対象を選ぶ" : "使う"}</button></span></div></div>`;
 }
 function nameOf(classId: string): string {
   return SHIPS[classId] ?? classId;

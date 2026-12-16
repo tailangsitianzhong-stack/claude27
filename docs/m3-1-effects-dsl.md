@@ -103,28 +103,28 @@ interface CardDef {
 
 `state.effects` の各効果は、誰に効くかを持つ: `{ ship: id }`(その艦)、`{ ownShips: player }`(その人の全艦。後から就役した艦にも効く)、`{ player: id }`(その人の経済)。フィールドは全艦・全員に効く。
 
-### 3.3 一覧(design.md §9.2・§9.4 の 18 種)
+### 3.3 一覧(design.md §9.2・§9.4 の 18 種。数値は M3-3 で調整した値)
 
 | カード | 種類 | コスト | 対象 | DSL |
 |---|---|---|---|---|
-| 緊急修理 | 戦術 | 金 15 | 自艦 | onPlay `heal 20` |
-| 一斉射撃 | 戦術 | 火薬 4 | – | ownShips・thisTurn・`attack atk+3` |
-| 煙幕 | 戦術 | 金 10 | 自艦 | target・untilOwnerTurnStart・`untargetable` |
+| 緊急修理 | 戦術 | 金 25 | 自艦 | onPlay `heal 15` |
+| 一斉射撃 | 戦術 | 火薬 4 | – | ownShips・thisTurn・`attack atk+4` |
+| 煙幕 | 戦術 | 金 20 | 自艦 | target・untilOwnerTurnStart・`untargetable` |
 | 増速 | 戦術 | 金 10 | 自艦 | target・thisTurn・`stats mov+3` |
 | 徹甲弾 | 戦術 | 火薬 3 | 自艦 | target・uses 1(attack)・`attack ignoreArmor` |
 | 補給船団 | 戦術 | 金 20 | – | onPlay `gain 火薬 15` |
 | 機雷敷設 | 戦術 | 鉄 5 | 海マス | onPlay `placeTrap 15` |
 | 臨時徴税 | 戦術 | – | – | onPlay `gain 金 25`、self・uses 1(income)・`income rate 0.5` |
-| 霧 | フィールド(天候) | 金 10 | – | `stats rng−1` |
-| 嵐 | フィールド(天候) | 金 15 | – | `stats mov−1`、`moveCost shoal set 3` |
-| 凪 | フィールド(天候) | 金 10 | – | `moveCost shoal set 1` |
-| 鉄不足 | フィールド | 金 15 | – | `market iron 4` |
-| 火薬景気 | フィールド | 金 15 | – | `market powder 1` |
-| 黄金の潮 | フィールド | 金 20 | – | `income mineKind gold +5` |
+| 霧 | フィールド(天候) | 金 5 | – | `stats rng−1` |
+| 嵐 | フィールド(天候) | 金 10 | – | `stats mov−1`、`moveCost shoal set 3` |
+| 凪 | フィールド(天候) | 金 5 | – | `moveCost shoal set 1` |
+| 鉄不足 | フィールド | 金 15 | – | `market iron 5` |
+| 火薬景気 | フィールド | 金 10 | – | `market powder 1` |
+| 黄金の潮 | フィールド | 金 20 | – | `income mineKind gold +8` |
 | 潮流 | フィールド | 金 10 | – | `stats mov+1`(変更。§1-6) |
-| 停戦交渉 | フィールド | 金 25 | – | `rule noHqAttack` |
-| 大艦巨砲 | フィールド | 金 20 | – | `attack (ATK 20 以上) atk+4` |
-| 水雷戦 | フィールド | 金 15 | – | `attack (雷撃) atk+4`(+6 → +10) |
+| 停戦交渉 | フィールド | 金 20 | – | `rule noHqAttack` |
+| 大艦巨砲 | フィールド | 金 20 | – | `attack (ATK 20 以上) atk+5` |
+| 水雷戦 | フィールド | 金 15 | – | `attack (雷撃) atk+6`(+6 → +12) |
 
 - 全天候艦(ヴァンガード)は `ignoreFieldTags: ["weather"]` で、天候フィールド(霧・嵐・凪)の効果を受けない。凪の恩恵も受けないが、もともと浅瀬のコストが 1 なので失うものはない。
 - 煙幕の艦も、大和の副次被害は受ける(対象に「選ばれない」だけ)。

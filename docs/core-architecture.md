@@ -70,7 +70,7 @@ replay(record) ─→ 記録から state を再現
 設計は [m3-1-effects-dsl.md](m3-1-effects-dsl.md)。
 
 - 定義は `data/cards.ts` の `CARD_DEFS`(18 種。効果は DSL)。出せるか・対象の一覧は `cards.ts`(`cardTargets`・`cardPlayability`。UI・AI・`getLegalActions` 共通)。
-- 使用は `handlers/cards.ts`。残る効果は `state.effects`、寿命は `effects/lifecycle.ts`(手番の始め・終わり、攻撃・収入での回数消費、撃沈・脱落)。
+- 使用は `handlers/cards.ts`(`handlePlayCard`。売却 `handleSellCard` も同じファイル)。残る効果は `state.effects`、寿命は `effects/lifecycle.ts`(手番の始め・終わり、攻撃・収入での回数消費、撃沈・脱落)。
 - 山札は `setup.ts` で組み、`turn.ts` の `drawCard` が尽きたら捨て札を混ぜ直す。
 - 機雷は `state.traps`。踏む処理は `handlers/move.ts`(経路の検証は機雷を見ない)。
 

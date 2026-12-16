@@ -37,7 +37,7 @@ import {
   shipUnit,
   marketPrice,
 } from "@kantai/core";
-import { playCard } from "./cards";
+import { playCard, sellCard } from "./cards";
 import { distanceField, navigableNeighbors } from "./nav";
 
 /** 調整用の数字。バランスや強さを変えるときはここだけ触る */
@@ -90,6 +90,8 @@ const DEFAULT_POLICY = {
   /** 機雷は同時に置く数の上限。敵艦が母港からこの距離以内にいるときだけ置く */
   trapMax: 3,
   trapEnemyRange: 14,
+  /** 出さないカード(調整の実験用。自己対戦の --weak-kind ban:xxx) */
+  bannedCards: [] as readonly string[],
 };
 export type Policy = typeof DEFAULT_POLICY;
 export const POLICY: Readonly<Policy> = DEFAULT_POLICY;
@@ -102,7 +104,8 @@ export function decide(state: GameState, pid: PlayerId, policy: Readonly<Policy>
   if (state.status !== "playing" || queries.currentPlayerId(state) !== pid) return end;
   const ctx = new Ctx(state, pid, policy);
   // 建造 → カード(火薬の補充より先に。補給船団などは買う代わりになる)→ 補充・強化 → 戦闘 → 移動
-  return economy(ctx, true) ?? playCard(ctx) ?? economy(ctx) ?? battle(ctx) ?? movement(ctx) ?? end;
+  // 最後に、使わない札を売る(次の手番に引く札が手札の上限で捨てられないように)
+  return economy(ctx, true) ?? playCard(ctx) ?? economy(ctx) ?? battle(ctx) ?? movement(ctx) ?? sellCard(ctx) ?? end;
 }
 
 // ------------------------------------------------------------------ 共通の道具

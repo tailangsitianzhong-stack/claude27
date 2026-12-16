@@ -19,6 +19,8 @@ export type Action =
   | { type: "ExpandDock"; player: PlayerId }
   /** target: 対象が自艦なら { shipId }、海マスなら { tile }。対象の無いカードは省く */
   | { type: "PlayCard"; player: PlayerId; cardId: CardInstanceId; target?: CardTarget }
+  /** 手札を 1 枚捨てて金を得る(使わない札の入れ替え用。RULES.cardSellGold) */
+  | { type: "SellCard"; player: PlayerId; cardId: CardInstanceId }
   | { type: "AssignCommander"; player: PlayerId; shipId: ShipId }
   | { type: "CommanderSkill"; player: PlayerId; targets: unknown[] }
   | { type: "EndTurn"; player: PlayerId; reason?: "manual" | "timeout" };

@@ -15,6 +15,7 @@ npm test           # vitest
 npm run typecheck  # tsc -b
 npm run build
 npm run selfplay -w @kantai/ai -- --games 50 --players 2,3,4   # AI どうしの自己対戦と集計(docs/m2-2-selfplay.md)
+npm run selfplay -w @kantai/ai -- --games 200 --players 2 --weak 0 --weak-kind nocards   # P0 だけカードを使わない(docs/m3-3-card-balance.md)
 ```
 
 構成: `packages/core`(ルール本体)/ `packages/ai` / `apps/web`(Vite + Three.js)

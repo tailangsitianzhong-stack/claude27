@@ -64,6 +64,7 @@ export type GameEvent =
   | { type: "DeckReshuffled"; size: number }
   /** target は機雷の場所を伏せるため、艦を対象にしたときだけ入る */
   | { type: "CardPlayed"; player: PlayerId; cardId: CardInstanceId; defId: CardDefId; target?: Extract<CardTarget, { shipId: ShipId }> }
+  | { type: "CardSold"; player: PlayerId; cardId: CardInstanceId; defId: CardDefId; gold: number }
   | { type: "FieldChanged"; defId: CardDefId | null; owner: PlayerId | null }
   | { type: "EffectAdded"; effectId: string; defId: CardDefId; owner: PlayerId; scope: EffectScope }
   | { type: "EffectExpired"; effectId: string }

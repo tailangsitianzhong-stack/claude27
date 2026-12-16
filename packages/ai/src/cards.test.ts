@@ -106,4 +106,17 @@ describe("AI のカード使用", () => {
       if (s.status === "playing") expect(getLegalActions(s, queries.currentPlayerId(s)).length).toBeGreaterThan(0);
     }
   });
+
+  it("使わない札(霧など)は手番の終わりに売る。手札が上限 − 1 を超えたら、残す価値の低い札から売る", () => {
+    const s = openSea();
+    const fog = give(s, 0, "fog");
+    give(s, 0, "smoke");
+    expect(decide(s, 0)).toEqual({ type: "SellCard", player: 0, cardId: fog });
+    s.players[0]!.hand = [];
+    const keep = ["smoke", "emergency_repair", "salvo", "boost"].map((d) => give(s, 0, d));
+    expect(decide(s, 0).type).toBe("EndTurn"); // 4 枚なら売らない
+    const tidal = give(s, 0, "tidal_current");
+    expect(decide(s, 0)).toEqual({ type: "SellCard", player: 0, cardId: tidal });
+    expect(keep).toHaveLength(4);
+  });
 });

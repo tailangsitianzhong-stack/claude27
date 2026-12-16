@@ -2,6 +2,7 @@ import type { ActionOf } from "../actions";
 import { checkCardTarget } from "../cards";
 import { type Ctx, ensure, fail, newId } from "../context";
 import { FIELD_OWNER_TURNS, getCardDef } from "../data/cards";
+import { RULES } from "../data/rules";
 import { getShipClass } from "../data/ships";
 import type { ActiveEffect, CardDef, CardTarget, EffectScope } from "../effects/dsl";
 import { addEffect } from "../effects/lifecycle";
@@ -88,4 +89,15 @@ function runInstant(
     state.traps[id] = { id, owner: pid, pos, damage: inst.placeTrap.damage };
     ctx.emit({ type: "TrapPlaced", trapId: id, player: pid, pos });
   }
+}
+
+/** 手札を 1 枚売る: 捨て札にして金を得る。対象・コストの条件は無い */
+export function handleSellCard(state: GameState, a: ActionOf<"SellCard">, ctx: Ctx): void {
+  const player = getPlayer(state, a.player);
+  ensure(typeof a.cardId === "string" && player.hand.includes(a.cardId), "INVALID_ACTION", "そのカードは手札にありません");
+  const defId = state.cards[a.cardId]?.defId ?? "";
+  player.hand = player.hand.filter((id) => id !== a.cardId);
+  state.discard.push(a.cardId);
+  ctx.emit({ type: "CardSold", player: a.player, cardId: a.cardId, defId, gold: RULES.cardSellGold });
+  gain(state, a.player, { gold: RULES.cardSellGold }, ctx, "card:sell");
 }

@@ -9,11 +9,22 @@
  */
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { RULES, SEAT_QUADRANTS, SHIP_CLASSES, getShipClass } from "@kantai/core";
-import { POLICY } from "../src/policy";
+import { POLICY, type Policy } from "../src/policy";
 import { type ClassStat, type GameResult, simulate } from "../src/sim";
 
 /** 弱い AI(鉱山を強化せず、攻勢もしない)。--weak 1,2 で指定した席(プレイヤー番号)に使い、差がついたときに殲滅で終わるかを見る */
-const WEAK = { ...POLICY, upgradeMargin: 1e9, campaignShips: 1e9, campaignRound: 1e9 };
+const WEAK_KINDS: Record<string, Policy> = {
+  weak: { ...POLICY, upgradeMargin: 1e9, campaignShips: 1e9, campaignRound: 1e9 },
+  /** カードを使わない AI(カードの仕組みそのものの強さを測る) */
+  nocards: { ...POLICY, cardMinGain: 1e9 },
+};
+/** --weak-kind ban:salvo,smoke のように、指定したカードだけ使わない AI */
+function weakPolicy(kind: string): Policy {
+  if (kind.startsWith("ban:")) return { ...POLICY, bannedCards: kind.slice(4).split(",") };
+  const p = WEAK_KINDS[kind];
+  if (!p) throw new Error(`unknown --weak-kind ${kind}`);
+  return p;
+}
 
 const argv = process.argv.slice(2);
 const arg = (name: string, def?: string) => {
@@ -96,7 +107,8 @@ if (argv.includes("--report")) {
     for (let g = 0; g < games; g++) {
       if (g % shards !== shard) continue;
       const weak = (arg("weak", "") ?? "").split(",").filter(Boolean).map(Number);
-      const r = simulate(seed0 + g, n, { policies: Array.from({ length: n }, (_, i) => (weak.includes(i) ? WEAK : undefined)) });
+      const wp = weakPolicy(arg("weak-kind", "weak")!);
+      const r = simulate(seed0 + g, n, { policies: Array.from({ length: n }, (_, i) => (weak.includes(i) ? wp : undefined)) });
       results.push(r);
       if (out) appendFileSync(out, JSON.stringify(r) + "\n");
     }
@@ -170,20 +182,23 @@ function report(results: GameResult[]): string {
   }
 
   // カードの使用(1 人 1 試合あたりの枚数)と、使った人の勝率
-  const cardIds = [...new Set(all.flatMap((x) => Object.keys(x.p.cards ?? {})))].sort();
+  const cardIds = [...new Set(all.flatMap((x) => [...Object.keys(x.p.cards ?? {}), ...Object.keys(x.p.cardsSeen ?? {})]))].sort();
   if (cardIds.length > 0) {
     lines.push("");
     lines.push("## カードの使用(1 人 1 試合あたり)");
     lines.push("");
-    lines.push("| カード | 枚数 | 使った人の勝率 | 使わなかった人の勝率 |");
-    lines.push("|---|---|---|---|");
+    lines.push("| カード | 引いた | 使った | 使用率 | 使った人の勝率 | 使わなかった人の勝率 |");
+    lines.push("|---|---|---|---|---|---|");
     for (const id of cardIds) {
       const used = all.filter((x) => (x.p.cards?.[id] ?? 0) > 0);
       const unused = all.filter((x) => (x.p.cards?.[id] ?? 0) === 0);
       const rate = (xs: typeof all) => (xs.length ? pct(xs.filter((x) => x.win).length, xs.length) : "-");
-      lines.push(`| ${id} | ${f1(mean(all.map((x) => x.p.cards?.[id] ?? 0)))} | ${rate(used)} | ${rate(unused)} |`);
+      const seen = mean(all.map((x) => x.p.cardsSeen?.[id] ?? 0));
+      const usedN = mean(all.map((x) => x.p.cards?.[id] ?? 0));
+      lines.push(`| ${id} | ${f1(seen)} | ${f1(usedN)} | ${seen > 0 ? pct(usedN, seen) : "-"} | ${rate(used)} | ${rate(unused)} |`);
     }
-    lines.push(`| (合計) | ${f1(mean(all.map((x) => Object.values(x.p.cards ?? {}).reduce((a, b) => a + b, 0))))} | | |`);
+    const sumOf = (o: Record<string, number> | undefined) => Object.values(o ?? {}).reduce((a, b) => a + b, 0);
+    lines.push(`| (合計) | ${f1(mean(all.map((x) => sumOf(x.p.cardsSeen))))} | ${f1(mean(all.map((x) => sumOf(x.p.cards))))} | | | |`);
   }
 
   lines.push("");

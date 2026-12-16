@@ -11,8 +11,7 @@
  *   - 回復・煙幕: 艦の価値 × 守れる割合。
  *   - 資源の札: 市場で買う場合との差。
  *   - フィールド: 自分が有利になる数え方(黄金の潮 = 自分の金鉱山数 − 敵の平均)。全員に効くので、差で測る。
- * フィールドの霧・嵐・鉄不足は、全員に効いて自分だけ得になる場面を AI は測れないので出さない
- * (手札が埋まっていて金に余裕があるときだけ、害のない「凪」を捨て札代わりに出す)。
+ * フィールドの霧・嵐・凪・鉄不足は、全員に効いて自分だけ得になる場面を AI は測れないので出さず、売る(sellCard)。
  */
 import {
   type Action,
@@ -82,7 +81,7 @@ export function playCard(c: CardCtx): Action | null {
   const seen = new Set<string>();
   for (const cardId of me.hand) {
     const def = getCardDef(state.cards[cardId]?.defId ?? "");
-    if (!def || seen.has(def.id)) continue;
+    if (!def || seen.has(def.id) || c.p.bannedCards.includes(def.id)) continue;
     seen.add(def.id);
     const pl = cardPlayability(state, pid, cardId);
     if (!pl || pl.reason !== null) continue;
@@ -143,8 +142,9 @@ function repair(c: CardCtx, def: CardDef, cardId: string): Option[] {
   const out: Option[] = [];
   for (const ship of c.ships) {
     const max = getShipClass(ship.classId)!.hp;
-    const heal = Math.min(20, max - ship.hp);
-    if (heal < 12) continue;
+    const amount = def.onPlay?.find((i): i is { heal: number } => "heal" in i)?.heal ?? 0;
+    const heal = Math.min(amount, max - ship.hp);
+    if (heal < amount * 0.6) continue;
     // 1 HP あたりの価値 = 艦の金換算 ÷ 最大 HP。次の 1 撃で沈みそうなら上乗せ
     let value = (heal / max) * shipCost(ship);
     if (ship.hp <= 20) value += shipCost(ship) * 0.15;
@@ -315,12 +315,12 @@ function fieldValue(c: CardCtx, def: CardDef): number {
   const { state } = c;
   switch (def.id) {
     case "golden_tide":
-      // 3 手番ぶん、金鉱山 1 つにつき +5
-      return edge(c, (p) => Object.values(state.mines).filter((m) => m.owner === p && m.kind === "gold").length, 15);
+      // 3 手番ぶん、金鉱山 1 つにつき +8
+      return edge(c, (p) => Object.values(state.mines).filter((m) => m.owner === p && m.kind === "gold").length, 24);
     case "big_guns":
-      return edge(c, (p) => countShips(state, p, (s) => getShipClass(s.classId)!.atk >= 20), 12);
+      return edge(c, (p) => countShips(state, p, (s) => getShipClass(s.classId)!.atk >= 20), 15);
     case "torpedo_warfare":
-      return edge(c, (p) => countShips(state, p, (s) => s.classId === "destroyer"), 8);
+      return edge(c, (p) => countShips(state, p, (s) => s.classId === "destroyer"), 12);
     case "tidal_current":
       // 攻勢に出るとき(接触を早める側)が得をする
       return state.round >= c.p.campaignRound ? edge(c, (p) => countShips(state, p, () => true), 6) : 0;
@@ -339,10 +339,45 @@ function fieldValue(c: CardCtx, def: CardDef): number {
       }
       return 40 + 2 * (100 - hq.hp);
     }
-    case "calm":
-      // 手札が埋まっていて金に余裕があるときの捨て札代わり(害のない札)
-      return c.me.hand.length >= RULES.handLimit && c.me.resources.gold >= 150 ? costValue(def, c) + c.p.cardMinGain : 0;
     default:
-      return 0; // 霧・嵐・鉄不足
+      return 0; // 霧・嵐・凪・鉄不足
   }
+}
+
+// ------------------------------------------------------------------ 売却
+
+/**
+ * 手札に残しておく価値(大まかな目安。0 = AI が出す場面の無い札で、すぐ売る)。
+ * 次の手番の始めに引く札が上限で捨てられないよう、手番の終わりに手札を上限 − 1 枚まで減らす。
+ */
+function keepValue(c: CardCtx, def: CardDef): number {
+  switch (def.id) {
+    case "emergency_repair": case "smoke": return 30;
+    case "salvo": case "armor_piercing": return 20;
+    case "boost": case "mine_laying": return 15;
+    case "supply_convoy": return 12;
+    case "ceasefire": return 10;
+    case "golden_tide": return 8;
+    case "special_tax": return c.state.round <= 6 ? 8 : 0; // 収入が増えると損になる
+    case "big_guns": return c.ships.some((s) => getShipClass(s.classId)!.atk >= 20) ? 6 : 1;
+    case "torpedo_warfare": return c.ships.some((s) => s.classId === "destroyer") ? 4 : 1;
+    case "tidal_current": return 4;
+    case "powder_boom": return 1;
+    default: return 0; // 霧・嵐・凪・鉄不足
+  }
+}
+
+/** 手番の終わりに売る札(無ければ null)。カードを使わない設定(cardMinGain が非常に大きい)なら売らない */
+export function sellCard(c: CardCtx): Action | null {
+  if (c.p.cardMinGain >= 1e8 || c.me.hand.length === 0) return null;
+  let worst: { cardId: string; keep: number } | null = null;
+  for (const cardId of c.me.hand) {
+    const def = getCardDef(c.state.cards[cardId]?.defId ?? "");
+    if (!def) continue;
+    const keep = keepValue(c, def);
+    if (!worst || keep < worst.keep) worst = { cardId, keep };
+  }
+  if (!worst) return null;
+  if (worst.keep <= 0 || c.me.hand.length > RULES.handLimit - 1) return { type: "SellCard", player: c.pid, cardId: worst.cardId };
+  return null;
 }

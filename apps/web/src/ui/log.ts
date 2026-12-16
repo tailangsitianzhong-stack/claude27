@@ -37,6 +37,7 @@ export function describeEvent(e: GameEvent, before: GameState, after: GameState)
       const name = getCardDef(e.defId)?.name ?? e.defId;
       return `◆ ${who(e.player)}がカード「${name}」${e.target ? `を${ship(e.target.shipId)}に` : ""}使用`;
     }
+    case "CardSold": return `${who(e.player)}がカード「${getCardDef(e.defId)?.name ?? e.defId}」を売った(金 +${e.gold})`;
     case "FieldChanged": return e.defId === null ? "フィールドの効果が切れた" : `フィールド「${getCardDef(e.defId)?.name ?? e.defId}」が場に出た`;
     case "DeckReshuffled": return `山札が尽きたので、捨て札を混ぜ直した(${e.size} 枚)`;
     case "TrapTriggered": return `※ ${ship(e.shipId)}が機雷に触れた!`;
