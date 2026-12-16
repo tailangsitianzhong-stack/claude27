@@ -6,3 +6,7 @@ dist-types
 # ブラウザ検証スクリプトのスクリーンショット
 /g[0-9]_*.png
 /u[0-9].png
+
+# wrangler dev のローカル保存
+.wrangler
+.dev.vars

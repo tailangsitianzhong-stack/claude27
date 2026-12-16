@@ -3,12 +3,17 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "workspaces": ["packages/*", "apps/*"],
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
     "dev": "npm run dev -w @kantai/web",
     "build": "npm run build -w @kantai/web",
     "test": "vitest run",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "dev:server": "npm run dev -w @kantai/server",
+    "deploy": "npm run deploy -w @kantai/server"
   },
   "devDependencies": {
     "typescript": "^5.6.0",

@@ -1,0 +1,9 @@
+{
+  "name": "@kantai/server", "version": "0.0.0", "private": true, "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 8787",
+    "deploy": "npm run build -w @kantai/web && wrangler deploy"
+  },
+  "dependencies": { "@kantai/net": "*" },
+  "devDependencies": { "wrangler": "^4.0.0", "@cloudflare/workers-types": "^5.0.0" }
+}

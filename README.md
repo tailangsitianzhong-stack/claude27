@@ -6,6 +6,7 @@
 - core の実装の約束事: [docs/core-architecture.md](docs/core-architecture.md)
 - M1-4 設計(戦闘・移動・特性): [docs/m1-4-traits-design.md](docs/m1-4-traits-design.md)
 - M4-0 3 人戦の六角マス: [docs/m4-0-hex3p.md](docs/m4-0-hex3p.md)
+- M5 オンライン対戦: [docs/m5-online.md](docs/m5-online.md)
 
 ## 開発
 
@@ -19,7 +20,7 @@ npm run selfplay -w @kantai/ai -- --games 50 --players 2,3,4   # AI どうしの
 npm run selfplay -w @kantai/ai -- --games 200 --players 2 --weak 0 --weak-kind nocards   # P0 だけカードを使わない(docs/m3-3-card-balance.md)
 ```
 
-構成: `packages/core`(ルール本体)/ `packages/ai` / `apps/web`(Vite + Three.js)
+構成: `packages/core`(ルール本体)/ `packages/ai` / `packages/net`(オンラインの部屋)/ `apps/web`(Vite + Three.js)/ `apps/server`(Cloudflare Workers + Durable Objects)
 
 ### 遊び方(ホットシート・CPU 対戦)
 
@@ -32,6 +33,18 @@ npm run selfplay -w @kantai/ai -- --games 200 --players 2 --weak 0 --weak-kind n
 - 右の「造船」「市場」で、艦の建造・資源の売買。自分の鉱山をクリックすると強化できる。
 - 母港が壊れた人は脱落。最後まで残った人の勝ち。40 ラウンドで決着しなければスコア判定。
 - URL に `?seed=3` を付けると、開始画面と手番交代の画面を省いて、そのマップですぐ始まる(検証用。`&setup` を足すと通常どおり)。
+
+### オンライン対戦
+
+開始画面の「オンライン対戦へ」から部屋を作り、部屋コード(または `?room=コード` のリンク)を友だちに送る。空いた席は CPU にできる。
+
+```bash
+npm run dev:server                # 中継サーバ(wrangler dev、ポート 8787)
+npm run dev                       # 画面(/api を 8787 へ中継)
+npx wrangler login && npm run deploy   # 公開(Cloudflare の無料アカウント。docs/m5-online.md §5)
+```
+
+画面の通し確認は `apps/web/scripts/check-online.cjs`(Playwright、2 つのブラウザ)、サーバだけなら `node apps/server/scripts/check-online.mjs`。
 
 ### 3D 画面の操作
 

@@ -38,6 +38,10 @@ export class Hud {
   private pendingCard: string | null = null;
   /** タブが切り替わったとき(旗艦のオーラの表示を切り替える) */
   onTabChange: () => void = () => {};
+  /** 表示と操作の主語(オンライン対戦では自分の席。null = 手番の人 = ホットシート) */
+  viewer: PlayerId | null = null;
+  /** 操作できないときの表示(オンラインで相手の手番など)。null = 操作できる */
+  private lockedText: string | null = null;
   /** 手札のカードが押されたとき。盤面で対象を選ぶカードの処理は main.ts が持つ */
   onCardPick: (cardId: string) => string | null = () => null;
 
@@ -103,9 +107,15 @@ export class Hud {
     this.toastTimer = window.setTimeout(() => this.toast.classList.remove("show"), 2600);
   }
 
+  setLocked(text: string | null): void {
+    if (this.lockedText === text) return;
+    this.lockedText = text;
+    if (this.state) this.render(this.state);
+  }
+
   render(state: GameState): void {
     this.state = state;
-    const pid = queries.currentPlayerId(state);
+    const pid = this.viewer ?? queries.currentPlayerId(state);
     this.renderBar(state, pid);
     this.renderShop(state, pid);
   }
@@ -126,7 +136,8 @@ export class Hud {
       <span class="round">ラウンド <b>${state.round}</b>/${state.config.roundLimit}</span>
       ${res("gold", "金", "gold")}${res("iron", "鉄", "iron")}${res("powder", "火薬", "powder")}
       <span class="fleet" title="艦隊(建造中を含む)">艦隊 <b>${fleet}</b>/${RULES.fleetCap}</span>
-      <button class="end" data-act="end">ターン終了</button>`;
+      ${this.lockedText ? `<span class="wait">${esc(this.lockedText)}</span>` : ""}
+      <button class="end" data-act="end" ${this.lockedText ? "disabled" : ""}>ターン終了</button>`;
     this.paintTimer();
   }
 
@@ -210,7 +221,7 @@ export class Hud {
 
   private click(act: string, data: DOMStringMap): void {
     const state = this.state!;
-    const player = queries.currentPlayerId(state);
+    const player = this.viewer ?? queries.currentPlayerId(state);
     let action: Action | null = null;
     switch (act) {
       case "tab":

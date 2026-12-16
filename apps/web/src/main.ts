@@ -1,5 +1,7 @@
 import { type Action, type Coord, type GameEvent, type GameState, applyAction, cardPlayability, createGame, getShipClass, queries } from "@kantai/core";
 import { decide } from "@kantai/ai";
+import { AI_STEP_MS as NET_STEP_MS, type SeatInfo, type ServerMsg, type Step, isRoomCode } from "@kantai/net";
+import { NAME_KEY, OnlineClient, newRoomCode } from "./net/online";
 import { activeSummary, cardTargetTiles, needsBoardTarget, playAction } from "./ui/cards";
 import { auraTiles, commanderSummary } from "./ui/commander";
 import { buildGalleryState } from "./gallery";
@@ -54,6 +56,26 @@ hud.onTabChange = () => refreshHighlights();
 
 const currentPid = () => queries.currentPlayerId(state);
 
+// ------------------------------------------------------------ オンライン対戦(M5)の状態
+
+/** オンライン対戦中の接続。null = この端末で遊ぶ(ホットシート) */
+interface NetSession {
+  client: OnlineClient;
+  seats: SeatInfo[];
+  host: number;
+  /** 試合の画面に入っているか(待合室では false) */
+  inGame: boolean;
+  /** これから見せる手(CPU の手は間を置いて 1 手ずつ) */
+  queue: { step: Step; delay: number }[];
+  playing: boolean;
+  /** 部屋に入れなかった理由(この後で接続が閉じる) */
+  fatal: string | null;
+}
+let net: NetSession | null = null;
+
+/** 画面の主語: オンラインなら自分の席、ホットシートなら手番の人 */
+const me = () => (net && net.client.seat !== null ? net.client.seat : currentPid());
+
 // ------------------------------------------------------------ ゲームの開始・進行
 
 /** 進行中の CPU 手番を識別する番号。ゲームを開始し直すと進み、古い CPU の続きは捨てられる */
@@ -89,6 +111,18 @@ function beginTurn(): void {
 
 const isAiTurn = () => state.status === "playing" && queries.getPlayer(state, currentPid()).kind === "ai";
 
+/** いま操作できない理由(null = 操作できる) */
+function lockReason(): string | null {
+  if (net) {
+    if (!net.inGame) return "試合前です";
+    if (state.status !== "playing") return "試合は終わりました";
+    if (net.queue.length > 0 || net.playing) return "相手の手を表示しています";
+    if (currentPid() !== me()) return `${queries.getPlayer(state, currentPid()).name} の手番です`;
+    return null;
+  }
+  return isAiTurn() ? "CPU の手番です" : null;
+}
+
 /** CPU の手番: 時計は止め、1 手ずつ間を置いて打つ(人が見て追えるように)。EndTurn で次の手番へ進む */
 function runAi(): void {
   deadline = null;
@@ -117,7 +151,9 @@ function runAi(): void {
 
 /** 人の操作(クリック・ショップ)。CPU の手番中は受け付けない */
 function userDispatch(action: Action): string | null {
-  if (isAiTurn()) return "CPU の手番です";
+  const why = lockReason();
+  if (why) return why;
+  if (net) return sendOnline(action);
   return dispatch(action);
 }
 
@@ -128,7 +164,9 @@ function startClock(): void {
 setInterval(() => {
   if (deadline === null || state.status === "finished") return;
   const left = (deadline - performance.now()) / 1000;
-  hud.setTimer(left);
+  // オンラインでは CPU の手を見せている分だけ締め切りが先にある。表示は持ち時間を超えないようにする
+  hud.setTimer(Math.min(left, state.config.turnTimeSec));
+  if (net) return; // 時間切れはサーバが判定する
   if (left <= 0) {
     deadline = null;
     hud.showMessage("時間切れ。手番を終了します", "error");
@@ -172,6 +210,7 @@ function finish(events: GameEvent[]): null {
 // ------------------------------------------------------------ 表示の更新
 
 function renderAll(): void {
+  hud.setLocked(net ? lockReason() : null);
   renderInfo();
   hud.render(state);
   refreshHighlights();
@@ -183,7 +222,7 @@ function renderInfo(): void {
   const { field, effects } = activeSummary(state);
   const cmdLine = commanderSummary(state, cur.id);
   infoEl.innerHTML = `<h1>戦艦カードバトル</h1>
-    <div class="row">マップ seed <b>${seed}</b>(${state.players.length} 人)</div>
+    ${net ? netInfo() : `<div class="row">マップ seed <b>${seed}</b>(${state.players.length} 人)</div>`}
     <div class="row">手番 <b>${PLAYER_SHAPES[cur.id]} ${cur.name}</b></div>
     <div class="row">場 <b>${field ? esc(field) : "なし"}</b></div>
     ${cmdLine ? `<div class="row">指揮官 <b>${esc(cmdLine)}</b></div>` : ""}
@@ -194,8 +233,9 @@ function renderInfo(): void {
 
 /** 手札のカードが押された。対象を取らないカードはすぐ出し、盤面で選ぶカードは選択待ちにする */
 function pickCard(cardId: string): string | null {
-  if (isAiTurn()) return "CPU の手番です";
-  const pid = currentPid();
+  const why = lockReason();
+  if (why) return why;
+  const pid = me();
   const p = cardPlayability(state, pid, cardId);
   if (!p) return "そのカードは手札にありません";
   if (p.reason) return p.reason;
@@ -231,7 +271,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 /** 選択に応じたハイライト: 選択=黄、移動=青緑、攻撃=赤、探索=橙 */
 function refreshHighlights(): void {
   view.clearHighlights();
-  const pid = currentPid();
+  const pid = me();
   // 自分の機雷(持ち主にだけ見える)
   view.setHighlight("trap", Object.values(state.traps).filter((t) => t.owner === pid).map((t) => t.pos));
   if (pendingCard) {
@@ -253,7 +293,7 @@ function refreshHighlights(): void {
 }
 
 function renderUnit(): void {
-  const pid = currentPid();
+  const pid = me();
   const preview = previewAt(state, pid, sel, hoverTile);
   let name: string | null = null;
   if (preview && hoverTile) {
@@ -277,7 +317,7 @@ function describeTile(t: Coord): string {
   if (chest) lines.push(`宝箱 T${chest.tier}${chest.opened ? "(開封済み)" : ""}`);
   const ship = queries.shipAt(state, t);
   if (ship) lines.push(`${getShipClass(ship.classId)?.name} HP ${ship.hp}・${owner(ship.owner)}`);
-  const trap = Object.values(state.traps).find((tr) => tr.owner === currentPid() && tr.pos.x === t.x && tr.pos.y === t.y);
+  const trap = Object.values(state.traps).find((tr) => tr.owner === me() && tr.pos.x === t.x && tr.pos.y === t.y);
   if (trap) lines.push(`自分の機雷(${trap.damage} ダメージ)`);
   const hq = state.players.find((p) => p.hq.pos.x === t.x && p.hq.pos.y === t.y);
   if (hq) lines.push(`母港 HP ${hq.hq.hp}・${owner(hq.id)}`);
@@ -295,8 +335,8 @@ view.onHover((t) => {
 
 view.onClick((t) => {
   if (state.status === "finished") return;
-  if (isAiTurn()) return;
-  const pid = currentPid();
+  if (net ? !net.inGame : isAiTurn()) return;
+  const pid = me();
   if (pendingCard) {
     const action = t ? playAction(state, pid, pendingCard, t) : null;
     if (!action) return hud.showMessage("そのマスには使えません(紫のマスを選んでください)");
@@ -326,7 +366,7 @@ window.addEventListener("keydown", (e) => {
     hud.setSelectedMine(null);
     refreshHighlights();
     renderUnit();
-  } else if (e.code === "KeyN" && QUICK) {
+  } else if (e.code === "KeyN" && QUICK && !net) {
     seed += 1;
     history.replaceState(null, "", `?seed=${seed}`);
     startGame(defaultPlayers(), seed);
@@ -336,20 +376,253 @@ window.addEventListener("keydown", (e) => {
 function startSetup(): void {
   deadline = null;
   hud.setTimer(null);
-  overlay.showSetup(seed, (players, s) => {
-    overlay.hide();
-    startGame(players, s);
+  overlay.showSetup(
+    seed,
+    (players, s) => {
+      overlay.hide();
+      startGame(players, s);
+    },
+    () => openOnlineEntry(),
+  );
+}
+
+// ------------------------------------------------------------ オンライン対戦(M5)
+
+/** 行動をサーバへ送る。手元の見え方で検証できるものは先に検証して、理由をすぐ返す */
+function sendOnline(action: Action): string | null {
+  if (action.type !== "EndTurn") {
+    try {
+      const r = applyAction(state, action);
+      if (!r.ok) return r.error.message;
+    } catch {
+      // 伏せた情報(山札など)のせいで手元では検証できない。サーバに任せる
+    }
+  }
+  net!.client.act(action);
+  return null;
+}
+
+/** 入口(名前・部屋を作る・部屋コードで入る) */
+function openOnlineEntry(error?: string): void {
+  leaveOnline();
+  deadline = null;
+  hud.setTimer(null);
+  overlay.showOnlineEntry(
+    { name: localStorage.getItem(NAME_KEY) ?? "", code: params.get("room") ?? "", ...(error ? { error } : {}) },
+    {
+      onCreate: async (name) => {
+        overlay.showWait("部屋を作っています…");
+        try {
+          connectOnline(await newRoomCode(), name, true);
+        } catch (e) {
+          openOnlineEntry(`サーバにつながりません(${e instanceof Error ? e.message : e})`);
+        }
+      },
+      onJoin: (name, code) => (isRoomCode(code) ? connectOnline(code, name, false) : openOnlineEntry("部屋コードは 5 文字です(英大文字と数字)")),
+      onBack: () => {
+        setRoomInUrl(null);
+        startSetup();
+      },
+    },
+  );
+}
+
+function setRoomInUrl(code: string | null): void {
+  const q = new URLSearchParams(location.search);
+  if (code) q.set("room", code);
+  else q.delete("room");
+  const s = q.toString();
+  history.replaceState(null, "", `${location.pathname}${s ? `?${s.replace(/=(&|$)/g, "$1")}` : ""}`);
+}
+
+function connectOnline(code: string, name: string, create: boolean): void {
+  leaveOnline();
+  if (name) localStorage.setItem(NAME_KEY, name);
+  aiRun++; // 背景のホットシートの CPU を止める
+  deadline = null;
+  hud.setTimer(null);
+  overlay.showWait(create ? "部屋を作っています…" : "部屋に入っています…");
+  const session: NetSession = {
+    client: null as unknown as OnlineClient,
+    seats: [],
+    host: -1,
+    inGame: false,
+    queue: [],
+    playing: false,
+    fatal: null,
+  };
+  net = session;
+  session.client = new OnlineClient(code, name || "名無し", create, {
+    onMessage: (m) => net === session && onNet(m),
+    onStatus: (st, detail) => {
+      if (net !== session) return;
+      if (st === "reconnecting") hud.showMessage("接続が切れました。つなぎ直しています…");
+      else if (st === "open" && session.inGame) hud.showMessage("つながりました", "ok");
+      else if (st === "closed") openOnlineEntry(session.fatal ?? detail ?? "接続が切れました");
+    },
   });
 }
 
-if (QUICK) startGame(defaultPlayers(), seed);
-else {
-  // 背景に仮のマップを出しておき、開始画面から始める
-  startGame(defaultPlayers(), seed);
-  startSetup();
+/** 部屋を出て、ホットシートに戻れる状態にする */
+function leaveOnline(): void {
+  if (!net) return;
+  const s = net;
+  net = null;
+  s.client.leave();
+  hud.viewer = null;
+  hud.setLocked(null);
 }
+
+function onNet(m: ServerMsg): void {
+  const s = net!;
+  switch (m.t) {
+    case "welcome":
+      setRoomInUrl(m.code);
+      return;
+    case "lobby":
+      s.seats = m.seats;
+      s.host = m.host;
+      s.inGame = false;
+      s.queue = [];
+      deadline = null;
+      hud.setTimer(null);
+      overlay.showLobby(
+        { code: s.client.code, seats: m.seats, you: m.you, host: m.host, link: `${location.origin}${location.pathname}?room=${s.client.code}` },
+        { onCpu: (add) => s.client.send({ t: "cpu", add }), onStart: (sd) => s.client.send({ t: "start", ...(sd ? { seed: sd } : {}) }), onLeave: () => openOnlineEntry() },
+      );
+      return;
+    case "sync":
+      return enterOnlineGame(m);
+    case "steps":
+      if (m.turnLeftMs !== null) deadline = performance.now() + m.turnLeftMs;
+      for (const step of m.steps) s.queue.push({ step, delay: m.ai ? NET_STEP_MS : 0 });
+      return pump();
+    case "presence": {
+      m.seats.forEach((p, i) => {
+        const was = s.seats[i];
+        if (was && was.online && !p.online) hud.showMessage(`${p.name} の接続が切れました(20 秒たつと CPU が代わりに打ちます)`);
+        if (was && !was.online && p.online) hud.showMessage(`${p.name} が戻りました`, "ok");
+        if (was && !was.afk && p.afk) hud.showMessage(i === s.client.seat ? "時間切れが 3 回続いたので、CPU が代わりに打ちます。画面をクリックすると自分の操作に戻ります" : `${p.name} は時間切れが続いたので、CPU が代わりに打ちます`);
+      });
+      s.seats = m.seats;
+      renderInfo();
+      return;
+    }
+    case "error":
+      if (m.fatal) s.fatal = m.message;
+      else hud.showMessage(m.message);
+      return;
+  }
+}
+
+function enterOnlineGame(m: Extract<ServerMsg, { t: "sync" }>): void {
+  const s = net!;
+  const fresh = !s.inGame;
+  s.inGame = true;
+  s.seats = m.seats;
+  s.host = m.host;
+  s.queue = [];
+  s.playing = false;
+  aiRun++;
+  state = m.state;
+  sel = null;
+  pendingCard = null;
+  hud.setPendingCard(null);
+  hud.viewer = m.you;
+  if (fresh) log.clear();
+  view.setState(state);
+  overlay.hide();
+  hoverEl.style.display = "none";
+  deadline = m.turnLeftMs === null ? null : performance.now() + m.turnLeftMs;
+  renderAll();
+  if (state.status === "finished") return finishOnline(null);
+  if (fresh) view.focusOn(queries.getPlayer(state, me()).hq.pos);
+  onlineTurnStarted();
+}
+
+/** 届いた手を 1 つずつ見せる(CPU の手は NET_STEP_MS ずつ間を置く) */
+function pump(): void {
+  const s = net;
+  if (!s || s.playing) return;
+  const next = s.queue.shift();
+  if (!next) return renderAll();
+  s.playing = true;
+  setTimeout(() => {
+    if (net !== s) return;
+    s.playing = false;
+    applyStep(next.step);
+    pump();
+  }, next.delay);
+}
+
+function applyStep(step: Step): void {
+  const before = state;
+  state = { ...step.state, map: before.map } as GameState;
+  log.addEvents(step.events, before, state);
+  view.updateEntities(state);
+  if (step.focus) view.focusOn(step.focus);
+  if (state.status === "finished") return finishOnline(step.events);
+  if (step.events.some((e) => e.type === "TurnStarted")) {
+    sel = null;
+    pendingCard = null;
+    hud.setPendingCard(null);
+    onlineTurnStarted();
+  } else if (sel?.kind === "ship" && !state.ships[sel.shipId]) sel = null;
+  renderAll();
+}
+
+/** 自分の手番が来たら知らせる */
+function onlineTurnStarted(): void {
+  const cur = queries.getPlayer(state, currentPid());
+  if (cur.id !== me() || net!.queue.length > 0) return;
+  view.focusOn(cur.hq.pos);
+  if (!cur.commander && cur.commanderOffers.length > 0) hud.openTab("commander");
+  hud.showMessage("あなたの手番です", "ok");
+}
+
+function finishOnline(events: GameEvent[] | null): void {
+  const s = net!;
+  deadline = null;
+  hud.setTimer(null);
+  sel = null;
+  renderAll();
+  const over = events?.find((e) => e.type === "GameOver");
+  const reason = over && over.type === "GameOver" ? over.reason : state.round > state.config.roundLimit ? "roundLimit" : null;
+  if (s.client.seat === s.host) overlay.showResult(state, reason, () => s.client.send({ t: "rematch" }), "同じ部屋でもう一度");
+  else overlay.showResult(state, reason, () => openOnlineEntry(), "部屋を出る", "部屋主が「同じ部屋でもう一度」を押すと待合室に戻ります");
+}
+
+/** 情報パネルの、オンラインの行(部屋コード・自分・切断中の人) */
+function netInfo(): string {
+  const s = net!;
+  const you = s.client.seat;
+  const off = s.seats.filter((p) => !p.online).map((p) => esc(p.name));
+  const afk = s.seats.filter((p) => p.online && p.afk).map((p) => esc(p.name));
+  return `<div class="row net">部屋 <b>${esc(s.client.code)}</b> <small>あなた ${you === null ? "" : `${PLAYER_SHAPES[you]} ${esc(s.seats[you]?.name ?? "")}`}</small>${off.length ? ` <span class="off">切断中: ${off.join("・")}</span>` : ""}${afk.length ? ` <span class="off">CPU が代打: ${afk.join("・")}</span>` : ""}</div>`;
+}
+
+/** 時間切れが続いて CPU に代わってもらっている人が、画面を触ったら自分の操作に戻す */
+function backFromAfk(): void {
+  const s = net;
+  if (!s || s.client.seat === null || !s.seats[s.client.seat]?.afk) return;
+  s.seats[s.client.seat] = { ...s.seats[s.client.seat]!, afk: false }; // 返事を待たずに何度も送らないように
+  s.client.send({ t: "back" });
+  hud.showMessage("自分の操作に戻りました", "ok");
+}
+window.addEventListener("pointerdown", backFromAfk);
+window.addEventListener("keydown", backFromAfk);
+
+// 背景に仮のマップを出しておく
+startGame(defaultPlayers(), seed);
+if (params.has("room")) {
+  // 共有リンク(?room=コード)から来た。前に入った部屋なら、そのまま同じ席に戻る
+  const code = (params.get("room") ?? "").toUpperCase();
+  const name = localStorage.getItem(NAME_KEY);
+  if (isRoomCode(code) && name && localStorage.getItem(`kantai.token.${code}`)) connectOnline(code, name, false);
+  else openOnlineEntry();
+} else if (!QUICK) startSetup();
 
 // URL に ?debug を付けたときだけ、検証用にビューを公開する(ブラウザでの自動検証が使う)
 if (params.has("debug")) {
-  (window as unknown as { __kantai: unknown }).__kantai = { view, hud, get state() { return state; }, dispatch };
+  (window as unknown as { __kantai: unknown }).__kantai = { view, hud, get state() { return state; }, dispatch, get net() { return net; } };
 }
