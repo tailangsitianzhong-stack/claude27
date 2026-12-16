@@ -1,8 +1,9 @@
 import * as THREE from "three";
-import { type Coord, type GameState, distance } from "@kantai/core";
+import { type Coord, type GameState, RULES, distance, getShipClass } from "@kantai/core";
 import { boardBounds, boundsCenter, hash01, tileToWorld } from "../coords";
 import { buildIslands } from "./island";
 import { buildChest, buildHQ, buildMine, type Animated } from "./props";
+import { buildHpBar } from "./hpBar";
 import { buildShip, type Heading } from "./ship";
 
 /**
@@ -64,12 +65,19 @@ export function buildEntities(state: GameState, tops: Float32Array): Entities {
   const islands = buildIslands(state.map, occupied);
   if (islands) group.add(islands);
 
-  for (const p of state.players) place(buildHQ(p.id, hash01(p.id, 0, 40) * 6), p.hq.pos);
+  for (const p of state.players) {
+    const hq = buildHQ(p.id, hash01(p.id, 0, 40) * 6);
+    const bar = buildHpBar(p.hq.hp, RULES.hq.hp, 0.62);
+    if (bar) hq.object.add(bar);
+    place(hq, p.hq.pos);
+  }
   for (const m of Object.values(state.mines)) place(buildMine(m, hash01(m.pos.x, m.pos.y, 41) * 6), m.pos);
   for (const c of Object.values(state.chests)) place(buildChest(c, hash01(c.pos.x, c.pos.y, 42) * 6), c.pos);
   for (const s of Object.values(state.ships)) {
     const phase = hash01(s.pos.x, s.pos.y, 43) * 6;
     const ship = buildShip(s.classId, s.owner, headingFor(state, s.owner, s.pos), phase);
+    const bar = buildHpBar(s.hp, getShipClass(s.classId)?.hp ?? s.hp, 0.6);
+    if (bar) ship.object.add(bar); // 頭上の HP の棒(減っているときだけ)
     place({ object: ship.object, update: ship.update }, s.pos);
   }
   // 旗艦の印: 金の輪(負傷中の指揮官は艦にいない)

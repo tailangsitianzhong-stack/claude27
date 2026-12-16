@@ -189,3 +189,26 @@ describe("盤面全体", () => {
     }
   });
 });
+
+describe("頭上の HP の棒", () => {
+  it("満タンなら出さない。減ると、背景 + 残りの長さの棒。色は残りで緑→黄→赤", async () => {
+    const { buildHpBar, hpColor } = await import("./models/hpBar");
+    expect(buildHpBar(20, 20, 1)).toBeNull();
+    const half = buildHpBar(10, 20, 1)!;
+    expect(half.children).toHaveLength(2);
+    const fill = half.children[1] as THREE.Sprite;
+    expect(fill.scale.x).toBeCloseTo((half.children[0] as THREE.Sprite).scale.x * 0.5 - 0.025, 2);
+    expect(fill.center.x * fill.scale.x).toBeCloseTo(0.35, 5); // 左端がそろう
+    expect(buildHpBar(0, 20, 1)!.children).toHaveLength(1);
+    expect([hpColor(0.9), hpColor(0.5), hpColor(0.2)]).toEqual([0x4caf50, 0xfbc02d, 0xe53935]);
+  });
+
+  it("減った艦と母港にだけ棒が付く", () => {
+    const state = buildGalleryState(); // ギャラリーの艦は HP 10(減っている)
+    const e = buildEntities(state, new Float32Array(state.map.size * state.map.size));
+    let bars = 0;
+    e.group.traverse((o) => { if ((o as THREE.Sprite).isSprite && (o as THREE.Sprite).renderOrder === 20) bars++; });
+    const hurtHq = state.players.filter((p) => p.hq.hp < 100).length;
+    expect(bars).toBe(16 + hurtHq);
+  });
+});
