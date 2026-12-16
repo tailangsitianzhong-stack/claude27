@@ -3,7 +3,8 @@ import type { Coord, GameState } from "@kantai/core";
 import { CameraRig } from "./cameraRig";
 import { type BoardGeo, boardBounds, boundsCenter, boundsSpan, tileToWorld, indexToTile } from "./coords";
 import { Highlights } from "./highlights";
-import { buildEntities, type Entities, type GhostShip } from "./models/entities";
+import { buildStatics, type Entities, type GhostShip } from "./models/entities";
+import { ShipLayer } from "./models/shipLayer";
 import { disposeGroup } from "./dispose";
 import type { HighlightLayerName } from "./palette";
 import { buildTiles } from "./terrain";
@@ -31,7 +32,10 @@ export class GameView {
   private sun!: THREE.DirectionalLight;
   private tiles: THREE.InstancedMesh | null = null;
   private tops: Float32Array = new Float32Array(0);
+  /** 艦以外の盤面の物(島・鉱山・宝箱・母港・影)。盤面が変わるたびに作り直す */
   private entities: Entities | null = null;
+  /** 艦(ID ごとに持ち続ける。docs/m7-ship-motion-plan.md §3-2) */
+  readonly ships = new ShipLayer();
   private highlights: Highlights | null = null;
   private hoverCb: TileCallback = () => {};
   private clickCb: TileCallback = () => {};
@@ -58,6 +62,7 @@ export class GameView {
     this.scene.fog = new THREE.Fog(0x0a2038, 45, 95);
     this.addLights();
     this.addOcean();
+    this.scene.add(this.ships.group);
 
     const { clientWidth: w, clientHeight: h } = container;
     this.rig = new CameraRig(this.size, w / Math.max(1, h));
@@ -89,8 +94,11 @@ export class GameView {
     this.tiles = mesh;
     this.tops = tops;
     this.scene.add(mesh);
-    this.entities = buildEntities(state, tops, this.ghosts);
+    this.entities = buildStatics(state, tops, this.ghosts);
     this.scene.add(this.entities.group);
+    // 盤面ごと作り直すので、艦も作り直す(向きの記憶も消える)
+    this.ships.clear();
+    this.ships.sync(state, tops);
     this.highlights = new Highlights(this.geo, tops);
     this.scene.add(this.highlights.group);
     this.setHover(null);
@@ -104,8 +112,9 @@ export class GameView {
       this.scene.remove(this.entities.group);
       disposeGroup(this.entities.group);
     }
-    this.entities = buildEntities(state, this.tops, ghosts);
+    this.entities = buildStatics(state, this.tops, ghosts);
     this.scene.add(this.entities.group);
+    this.ships.sync(state, this.tops);
   }
 
   /** 霧で見えないマス(暗く覆う)。空配列で消す。clearHighlights では消えない */
@@ -181,6 +190,7 @@ export class GameView {
     this.renderer.setAnimationLoop(null);
     this.cleanups.forEach((f) => f());
     for (const obj of [this.tiles, this.entities?.group, this.highlights?.group]) if (obj) disposeGroup(obj);
+    this.ships.dispose();
     this.highlights?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -241,6 +251,7 @@ export class GameView {
     if (this.disposed) return;
     this.rig.update(Math.min(this.clock.getDelta(), 0.1));
     this.entities?.update(this.clock.elapsedTime);
+    this.ships.update(this.clock.elapsedTime);
     // 影の範囲(光源のカメラ)は注視点に追従させる。盤面が広くても注視点まわりだけ高精細にする
     const f = this.rig.focusPoint;
     this.sun.position.set(f.x - 8, 22, f.z + 6);

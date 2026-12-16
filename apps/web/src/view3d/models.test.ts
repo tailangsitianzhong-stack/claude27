@@ -172,7 +172,10 @@ describe("盤面全体", () => {
     const state = buildGalleryState();
     expect(Object.keys(state.ships)).toHaveLength(16);
     const e = buildEntities(state, new Float32Array(state.map.size * state.map.size));
-    expect(e.group.children.length).toBe(16 + 7 + 6 + 4 + 1);
+    // 艦以外 + 艦の層(1 つのグループに 16 隻)
+    expect(e.group.children.length).toBe(7 + 6 + 4 + 1 + 1);
+    const ships = e.group.children.find((c) => c.children.some((x) => x.userData.shipId))!;
+    expect(ships.children).toHaveLength(16);
     expect(noNaN(e.group)).toBe(true);
   });
 
@@ -210,5 +213,98 @@ describe("頭上の HP の棒", () => {
     e.group.traverse((o) => { if ((o as THREE.Sprite).isSprite && (o as THREE.Sprite).renderOrder === 20) bars++; });
     const hurtHq = state.players.filter((p) => p.hq.hp < 100).length;
     expect(bars).toBe(16 + hurtHq);
+  });
+});
+
+describe("艦の層(ShipLayer: 艦の物を ID ごとに持ち続ける)", () => {
+  const game = () => {
+    const state = createGame({ seed: 2, players: [0, 1].map((i) => ({ name: `P${i}`, kind: "human" as const })) }).state;
+    return { state, tops: new Float32Array(state.map.size * state.map.size).fill(0.1) };
+  };
+  const clone = <T,>(x: T): T => structuredClone(x);
+
+  it("盤面の艦と同じ数を、マスの位置・高さに置く", async () => {
+    const { ShipLayer } = await import("./models/shipLayer");
+    const { state, tops } = game();
+    const layer = new ShipLayer();
+    layer.sync(state, tops);
+    expect(layer.ids().sort()).toEqual(Object.keys(state.ships).sort());
+    for (const s of Object.values(state.ships)) {
+      const o = layer.get(s.id)!.model.object;
+      expect([o.position.x, o.position.y, o.position.z]).toEqual([s.pos.x + 0.5, expect.closeTo(0.1, 5), s.pos.y + 0.5]);
+    }
+  });
+
+  it("移動しても同じ物を使い回し、位置だけ変わる。沈んだ艦は消え、新しい艦は足される", async () => {
+    const { ShipLayer } = await import("./models/shipLayer");
+    const { state, tops } = game();
+    const layer = new ShipLayer();
+    layer.sync(state, tops);
+    const [a, b] = Object.values(state.ships);
+    const objA = layer.get(a!.id)!.model.object;
+    const next = clone(state);
+    next.ships[a!.id]!.pos = { x: a!.pos.x + 1, y: a!.pos.y };
+    delete next.ships[b!.id];
+    next.ships.s999 = { ...clone(a!), id: "s999", pos: { x: 1, y: 1 } };
+    layer.sync(next, tops);
+    expect(layer.get(a!.id)!.model.object).toBe(objA);
+    expect(objA.position.x).toBe(a!.pos.x + 1.5);
+    expect(layer.get(b!.id)).toBeUndefined();
+    expect(layer.get("s999")).toBeDefined();
+    expect(layer.group.children).toHaveLength(Object.keys(next.ships).length);
+  });
+
+  it("HP の棒は HP が変わったときだけ作り直す。旗艦の輪は艦の子で、外れたら消える", async () => {
+    const { ShipLayer } = await import("./models/shipLayer");
+    const { state, tops } = game();
+    const layer = new ShipLayer();
+    const s = Object.values(state.ships)[0]!;
+    layer.sync(state, tops);
+    expect(layer.get(s.id)!.bar).toBeNull();
+    const hurt = clone(state);
+    hurt.ships[s.id]!.hp = 1;
+    hurt.players[s.owner]!.commander = { defId: "x", shipId: s.id, injuredTurns: 0, cooldown: 0, kills: 0 };
+    layer.sync(hurt, tops);
+    const e = layer.get(s.id)!;
+    const bar = e.bar;
+    expect(bar).not.toBeNull();
+    expect(e.ring?.parent).toBe(e.model.object);
+    layer.sync(hurt, tops);
+    expect(layer.get(s.id)!.bar).toBe(bar); // 変わっていなければそのまま
+    const off = clone(hurt);
+    off.players[s.owner]!.commander = null;
+    layer.sync(off, tops);
+    expect(layer.get(s.id)!.ring).toBeNull();
+  });
+
+  it("向き: 覚えた向きがあればそれ、なければ最寄りの敵の母港の方向。沈んだ艦の向きは忘れる", async () => {
+    const { ShipLayer } = await import("./models/shipLayer");
+    const { state, tops } = game();
+    const layer = new ShipLayer();
+    layer.sync(state, tops);
+    const s = Object.values(state.ships)[0]!;
+    const h = headingFor(state, s.owner, s.pos);
+    expect(layer.yawOf(s.id)).toBeCloseTo(Math.atan2(-h.dz, h.dx));
+    layer.setYaw(s.id, 1.234);
+    const moved = clone(state);
+    moved.ships[s.id]!.pos = { x: s.pos.x, y: s.pos.y + 1 };
+    layer.sync(moved, tops);
+    expect(layer.yawOf(s.id)).toBeCloseTo(1.234);
+    const gone = clone(moved);
+    delete gone.ships[s.id];
+    layer.sync(gone, tops);
+    layer.sync(moved, tops); // 同じ ID が戻ってきても(起きないが)向きは最初から
+    const h2 = headingFor(moved, s.owner, moved.ships[s.id]!.pos);
+    expect(layer.yawOf(s.id)).toBeCloseTo(Math.atan2(-h2.dz, h2.dx), 5);
+  });
+
+  it("clear で全部消える", async () => {
+    const { ShipLayer } = await import("./models/shipLayer");
+    const { state, tops } = game();
+    const layer = new ShipLayer();
+    layer.sync(state, tops);
+    layer.clear();
+    expect(layer.group.children).toHaveLength(0);
+    expect(layer.ids()).toEqual([]);
   });
 });

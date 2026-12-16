@@ -1,10 +1,12 @@
 import * as THREE from "three";
-import { type Coord, type GameState, RULES, distance, getShipClass } from "@kantai/core";
-import { boardBounds, boundsCenter, hash01, tileToWorld } from "../coords";
+import { type Coord, type GameState, RULES } from "@kantai/core";
+import { hash01, tileToWorld } from "../coords";
 import { buildIslands } from "./island";
 import { buildChest, buildHQ, buildMine, type Animated } from "./props";
 import { buildHpBar } from "./hpBar";
-import { buildShip, type Heading } from "./ship";
+import { buildShip } from "./ship";
+import { headingFor } from "./heading";
+import { ShipLayer } from "./shipLayer";
 import { sharedMaterial } from "./builder";
 import { PLAYER_COLORS } from "../palette";
 
@@ -55,35 +57,7 @@ export function buildGhost(state: GameState, g: GhostShip): THREE.Object3D {
   return ship.object;
 }
 
-/**
- * 艦の向き: 最寄りの敵の母港の方向。敵がいなければ盤面の中心。
- * 正方形は縦横のうち遠い方の軸、六角は 6 方向のうち最も近い向き。
- */
-export function headingFor(state: GameState, owner: number, pos: Coord): Heading {
-  let best: Coord | null = null;
-  let bestD = Infinity;
-  for (const p of state.players) {
-    if (p.id === owner || !p.alive) continue;
-    const d = distance(state.map, p.hq.pos, pos);
-    if (d < bestD) {
-      bestD = d;
-      best = p.hq.pos;
-    }
-  }
-  if (state.map.grid === "hex") {
-    const from = tileToWorld(pos, state.map);
-    const to = best ? tileToWorld(best, state.map) : boundsCenter(boardBounds(state.map));
-    if (to.x === from.x && to.z === from.z) return { dx: 1, dz: 0 };
-    const step = Math.PI / 3;
-    const a = Math.round(Math.atan2(to.z - from.z, to.x - from.x) / step) * step;
-    return { dx: Math.cos(a), dz: Math.sin(a) };
-  }
-  const c = state.map.size / 2 - 0.5;
-  const tx = (best?.x ?? c) - pos.x;
-  const ty = (best?.y ?? c) - pos.y;
-  if (tx === 0 && ty === 0) return { dx: 1, dz: 0 };
-  return Math.abs(tx) >= Math.abs(ty) ? { dx: Math.sign(tx), dz: 0 } : { dx: 0, dz: Math.sign(ty) };
-}
+export { headingFor } from "./heading";
 
 export interface Entities {
   group: THREE.Group;
@@ -92,10 +66,10 @@ export interface Entities {
 }
 
 /**
- * 盤面の上のものを全部まとめて作る: 島の装飾・鉱山・宝箱・母港・艦。
+ * 盤面の上の、艦以外のもの: 島の装飾・鉱山・宝箱・母港・霧の中の影。艦は ShipLayer が持つ。
  * tops = マスの上面の高さ。ユニットはその高さに置く。
  */
-export function buildEntities(state: GameState, tops: Float32Array, ghosts: readonly GhostShip[] = []): Entities {
+export function buildStatics(state: GameState, tops: Float32Array, ghosts: readonly GhostShip[] = []): Entities {
   const group = new THREE.Group();
   const anims: Animated[] = [];
   const size = state.map.size;
@@ -122,22 +96,18 @@ export function buildEntities(state: GameState, tops: Float32Array, ghosts: read
   }
   for (const m of Object.values(state.mines)) place(buildMine(m, hash01(m.pos.x, m.pos.y, 41) * 6), m.pos);
   for (const c of Object.values(state.chests)) place(buildChest(c, hash01(c.pos.x, c.pos.y, 42) * 6), c.pos);
-  for (const s of Object.values(state.ships)) {
-    const phase = hash01(s.pos.x, s.pos.y, 43) * 6;
-    const ship = buildShip(s.classId, s.owner, headingFor(state, s.owner, s.pos), phase);
-    const bar = buildHpBar(s.hp, getShipClass(s.classId)?.hp ?? s.hp, 0.6);
-    if (bar) ship.object.add(bar); // 頭上の HP の棒(減っているときだけ)
-    place({ object: ship.object, update: ship.update }, s.pos);
-  }
   for (const g of ghosts) place({ object: buildGhost(state, g), update: () => {} }, g.pos);
-  // 旗艦の印: 金の輪(負傷中の指揮官は艦にいない)
-  for (const p of state.players) {
-    const cmd = p.commander;
-    const flag = cmd && cmd.injuredTurns === 0 && cmd.shipId ? state.ships[cmd.shipId] : undefined;
-    if (!flag) continue;
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.035, 6, 28), new THREE.MeshBasicMaterial({ color: 0xffd54a }));
-    ring.rotation.x = Math.PI / 2;
-    place({ object: ring, update: (t) => ring.scale.setScalar(1 + Math.sin(t * 3) * 0.04) }, flag.pos, 0.05);
-  }
   return { group, update: (t) => anims.forEach((a) => a.update(t)) };
+}
+
+/**
+ * 盤面の上のものを全部(艦を含めて)まとめて作る。画面(GameView)は buildStatics と ShipLayer を別々に持つ。
+ * これは一度だけ作る用(テスト・検証)。
+ */
+export function buildEntities(state: GameState, tops: Float32Array, ghosts: readonly GhostShip[] = []): Entities {
+  const statics = buildStatics(state, tops, ghosts);
+  const ships = new ShipLayer();
+  ships.sync(state, tops);
+  statics.group.add(ships.group);
+  return { group: statics.group, update: (t) => { statics.update(t); ships.update(t); } };
 }
