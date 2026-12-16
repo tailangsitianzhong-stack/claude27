@@ -2,6 +2,8 @@ import { type Action, type Coord, type GameEvent, type GameState, applyAction, c
 import { decide } from "@kantai/ai";
 import { AI_STEP_MS as NET_STEP_MS, type SeatInfo, type ServerMsg, type Step, isRoomCode } from "@kantai/net";
 import { NAME_KEY, OnlineClient, newRoomCode } from "./net/online";
+import "./icons/icons.css";
+import { installSprite, installTooltips } from "./icons/index";
 import { activeSummary, cardTargetTiles, needsBoardTarget, playAction } from "./ui/cards";
 import { auraTiles, commanderSummary } from "./ui/commander";
 import { buildGalleryState } from "./gallery";
@@ -13,6 +15,8 @@ import { renderUnitPanel } from "./ui/unitPanel";
 import { GameView } from "./view3d/GameView";
 import { PLAYER_SHAPES } from "./view3d/palette";
 
+installSprite();
+installTooltips();
 const el = (id: string) => document.getElementById(id)!;
 const stage = el("stage");
 const infoEl = el("info");

@@ -55,6 +55,10 @@ npx wrangler login && npm run deploy   # 公開(Cloudflare の無料アカウン
 - 攻撃は 2 回タップ(1 回目で予告ダメージ、同じマスをもう一度で撃つ)。
 - 確認は `apps/web/scripts/check-mobile.cjs`(Playwright、iPhone・横向き・Android の画面サイズ)。詳しくは [docs/m5-1-mobile.md](docs/m5-1-mobile.md)。
 
+### アイコン
+
+画面の文字を自作の絵(SVG)に置き換える作業中(計画: [docs/m5-2-icons-plan.md](docs/m5-2-icons-plan.md))。`/icons.html` で、全アイコンと、描いてあるかどうか、色覚の違いでの見え方を確認できる。確認は `apps/web/scripts/check-icons.cjs`。
+
 ### 3D 画面の操作
 
 `Q` / `E` で 90° 回転、ホイールでズーム、右ドラッグまたは `WASD` で移動、クリックでマスを選択
