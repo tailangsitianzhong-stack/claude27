@@ -32,6 +32,18 @@ export const MAX_MOVE_SECONDS = 2.0;
 /** 姿勢を記録する時間の刻み */
 export const MOTION_DT = 1 / 60;
 
+// ---- 水の表現(P4)
+/** 旋回で外側へ傾ける最大角(度)と、加速・減速での船首の上げ下げの最大角(度) */
+export const HEEL_MAX_DEG = 7;
+export const PITCH_MAX_DEG = 1.5;
+/** 傾き・船首上げが目標に追いつく時間(秒) */
+export const DYN_TAU = 0.25;
+/** 船首の波が最大になる速さ(マス/秒) */
+export const BOW_WAVE_SPEED = 8;
+/** 航跡リボンの点の数の上限と、消えるまでの時間(秒) */
+export const WAKE_POINTS = 32;
+export const WAKE_SECONDS = 1.2;
+
 /** 艦の長さ(models/ship.ts の shipDimensions と同じ式) */
 export const shipLength = (def: Pick<ShipClassDef, "model">): number => 0.4 + def.model.length * 0.55;
 

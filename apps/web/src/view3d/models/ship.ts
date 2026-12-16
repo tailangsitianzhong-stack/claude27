@@ -3,6 +3,7 @@ import { getShipClass, type ShipClassDef } from "@kantai/core";
 import { PLAYER_COLORS } from "../palette";
 import { PartBuilder, box, cyl } from "./builder";
 import { buildFlag } from "./flag";
+import { BOW_WAVE_SPEED, DYN_TAU, HEEL_MAX_DEG, PITCH_MAX_DEG } from "../motion/params";
 
 /** 艦の向き(ワールド XZ 平面で船首が向く方向) */
 export type Heading = { dx: number; dz: number };
@@ -105,8 +106,20 @@ function turretSlots(n: number): { x: number; z: number; back: boolean }[] {
   }
 }
 
+/** 動いているときの状態(傾き・船首上げ・船首の波の目標)。止まっているときは 0 */
+export interface ShipDynamics {
+  /** 横向きの加速度を、その艦の最大(最高速² ÷ 旋回半径)で割った値(-1〜1。左回り = 正) */
+  lateral: number;
+  /** 加速度を、その艦の最大で割った値(-1〜1。加速 = 正) */
+  accel: number;
+  /** 速さ(マス/秒) */
+  speed: number;
+}
+
 export interface ShipModel {
   object: THREE.Group;
+  /** 動きの目標を渡す(毎フレーム)。実際の傾きは update の中で時間をかけて追う */
+  setDynamics(d: ShipDynamics): void;
   /** 揺れ・旗のはためき・航跡の更新(t は秒) */
   update(t: number): void;
   /** 揺れる本体(船体・旗)。航跡は含まない */
@@ -259,26 +272,63 @@ export function buildShip(classId: string, owner: number, heading: Heading = { d
   wake.renderOrder = 2;
   wake.raycast = () => {};
 
+  // 船首の波: 船首から両舷へ広がる白い三角(速さで大きく・濃く)。船体より低く置いて、舷の外にはみ出した分が見える
+  const bowGeo = new THREE.ShapeGeometry(
+    new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(-0.34, -W * 1.05), new THREE.Vector2(-0.34, W * 1.05)]), // 先端が原点(拡大しても船首の位置は動かない)
+  );
+  bowGeo.rotateX(-Math.PI / 2);
+  const bowMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false });
+  const bowWave = new THREE.Mesh(bowGeo, bowMat);
+  bowWave.position.set(L / 2 + 0.06, 0.012, 0);
+  bowWave.renderOrder = 2;
+  bowWave.raycast = () => {};
+  bowWave.visible = false;
+
   const bob = new THREE.Group(); // 揺れる部分(船体・旗)
   bob.scale.set(1, 1.35, 1); // 上から見て分かりやすいよう、背を少し高くする(デフォルメ)
   if (look.icon) bob.add(body);
   else bob.add(body, pole, flag.object);
   const root = new THREE.Group();
   if (look.icon) root.add(bob);
-  else root.add(bob, wake);
+  else root.add(bob, wake, bowWave);
   root.rotation.y = Math.atan2(-heading.dz, heading.dx);
+
+  // 動きによる傾き(目標と、時間をかけて追った現在の値)
+  const goal: ShipDynamics = { lateral: 0, accel: 0, speed: 0 };
+  const cur: ShipDynamics = { lateral: 0, accel: 0, speed: 0 };
+  let lastT: number | null = null;
+  const HEEL = (HEEL_MAX_DEG * Math.PI) / 180;
+  const PITCH = (PITCH_MAX_DEG * Math.PI) / 180;
 
   return {
     object: root,
     body: bob,
     length: L,
     width: W,
+    setDynamics(d: ShipDynamics) {
+      goal.lateral = Math.max(-1, Math.min(1, d.lateral));
+      goal.accel = Math.max(-1, Math.min(1, d.accel));
+      goal.speed = d.speed;
+    },
     update(t: number) {
+      const dt = lastT === null ? 0 : Math.min(0.1, Math.max(0, t - lastT));
+      lastT = t;
+      const k = 1 - Math.exp(-dt / DYN_TAU);
+      cur.lateral += (goal.lateral - cur.lateral) * k;
+      cur.accel += (goal.accel - cur.accel) * k;
+      cur.speed += (goal.speed - cur.speed) * k;
+      const sp = Math.min(1.2, cur.speed / BOW_WAVE_SPEED);
       bob.position.y = Math.sin(t * 1.6 + phase) * 0.012;
-      bob.rotation.x = Math.sin(t * 1.15 + phase * 1.3) * 0.025; // ロール
-      bob.rotation.z = Math.sin(t * 1.4 + phase * 0.7) * 0.02; // ピッチ
+      // ロール(船首の軸まわり): 旋回の外側へ傾ける。左回り(lateral > 0)は右舷が下がる向き
+      bob.rotation.x = Math.sin(t * 1.15 + phase * 1.3) * 0.025 + cur.lateral * HEEL;
+      // ピッチ(横軸まわり): 加速で船首が上がり、減速で下がる
+      bob.rotation.z = Math.sin(t * 1.4 + phase * 0.7) * 0.02 + cur.accel * PITCH;
       flag.update(t);
-      wakeMat.opacity = 0.14 + Math.sin(t * 2 + phase) * 0.04;
+      // 動いている間は、止まっているときの小さな航跡を薄くする(リボンが代わりに出る)
+      wakeMat.opacity = (0.14 + Math.sin(t * 2 + phase) * 0.04) * (1 - Math.min(1, sp * 1.5));
+      bowMat.opacity = Math.min(0.6, sp * 0.7);
+      bowWave.visible = sp > 0.03;
+      bowWave.scale.set(0.5 + sp * 0.7, 1, 0.5 + sp * 0.5);
     },
   };
 }

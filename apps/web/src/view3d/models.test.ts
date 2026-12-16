@@ -307,6 +307,78 @@ describe("艦の層(ShipLayer: 艦の物を ID ごとに持ち続ける)", () =>
     expect(layer.group.children).toHaveLength(0);
     expect(layer.ids()).toEqual([]);
   });
+  describe("水の表現(傾き・船首の波・航跡リボン)", () => {
+    it("左回りでは右舷が下がる向きに傾き(最大 7°)、加速で船首が上がる(最大 1.5°)。止まると戻る", () => {
+      const m = buildShip("destroyer", 0);
+      m.update(0);
+      m.setDynamics({ lateral: 1, accel: 1, speed: 8 });
+      for (let t = 0.1; t < 3; t += 0.1) m.update(t);
+      expect(m.body.rotation.x).toBeGreaterThan((7 * Math.PI) / 180 - 0.03);
+      expect(m.body.rotation.x).toBeLessThan((7 * Math.PI) / 180 + 0.03);
+      expect(m.body.rotation.z).toBeGreaterThan((1.5 * Math.PI) / 180 - 0.025);
+      m.setDynamics({ lateral: 0, accel: 0, speed: 0 });
+      for (let t = 3; t < 8; t += 0.1) m.update(t);
+      expect(Math.abs(m.body.rotation.x)).toBeLessThan(0.03);
+    });
+
+    it("傾きは時間をかけて追う(1 フレームでは目標まで届かない)", () => {
+      const m = buildShip("destroyer", 0);
+      m.update(0);
+      m.setDynamics({ lateral: 1, accel: 0, speed: 0 });
+      m.update(1 / 60);
+      expect(m.body.rotation.x).toBeLessThan((3 * Math.PI) / 180);
+    });
+
+    it("船首の波は動いている間だけ見える", () => {
+      const m = buildShip("cruiser", 0);
+      const wave = m.object.children.find((c) => (c as THREE.Mesh).renderOrder === 2 && (c as THREE.Mesh).position.x > 0.2)!;
+      m.update(0);
+      expect(wave.visible).toBe(false);
+      m.setDynamics({ lateral: 0, accel: 0, speed: 8 });
+      for (let t = 0.1; t < 2; t += 0.1) m.update(t);
+      expect(wave.visible).toBe(true);
+      m.setDynamics({ lateral: 0, accel: 0, speed: 0 });
+      for (let t = 2; t < 6; t += 0.1) m.update(t);
+      expect(wave.visible).toBe(false);
+    });
+
+    it("航跡リボン: 点は 32 まで、1.2 秒で消え、空になると update が true を返す", async () => {
+      const { WakeRibbon } = await import("./models/wake");
+      const w = new WakeRibbon(0.2);
+      for (let i = 0; i < 50; i++) w.add(i * 0.1, 0, 0, 1, i * 0.04, 0.01);
+      expect(w.length).toBe(32);
+      expect(w.update(1.96)).toBe(false);
+      expect(w.mesh.geometry.drawRange.count).toBe((w.length - 1) * 6);
+      expect(w.length).toBeGreaterThan(20);
+      const pos = w.mesh.geometry.getAttribute("position").array;
+      expect([...pos].every(Number.isFinite)).toBe(true);
+      expect(w.update(1.96 + 1.2)).toBe(true);
+      w.dispose();
+    });
+
+    it("艦を動かすと航跡ができ、止まって 1.2 秒たつと消える", async () => {
+      const { ShipLayer } = await import("./models/shipLayer");
+      const { planTrajectory } = await import("./motion/trajectory");
+      const { motionFor } = await import("./motion/params");
+      const { state, tops } = game();
+      const layer = new ShipLayer();
+      layer.sync(state, tops);
+      const s = Object.values(state.ships)[0]!;
+      const pts = [0, 1, 2, 3].map((i) => ({ x: s.pos.x + i + 0.5, z: s.pos.y + 0.5 }));
+      const tr = planTrajectory(pts, 0, motionFor(getShipClass(s.classId)!));
+      const before = layer.group.children.length;
+      const p = layer.startMove(s.id, tr);
+      for (let t = 0; t < tr.duration; t += 1 / 30) layer.update(t);
+      expect(layer.group.children.length).toBe(before + 1); // 航跡の帯が足される
+      layer.update(tr.duration + 0.01);
+      await p;
+      layer.update(tr.duration + 0.5);
+      expect(layer.group.children.length).toBe(before + 1); // まだ残っている
+      layer.update(tr.duration + 3);
+      expect(layer.group.children.length).toBe(before);
+    });
+  });
+
   describe("移動のアニメーション(startMove)", () => {
     /** 艦 s を東へ 3 マス動かした盤面と、その軌跡 */
     const setup = async () => {

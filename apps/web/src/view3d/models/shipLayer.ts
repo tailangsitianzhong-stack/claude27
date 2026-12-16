@@ -11,6 +11,7 @@ import * as THREE from "three";
 import { type Coord, type GameState, type Ship, getShipClass } from "@kantai/core";
 import { type BoardGeo, tileToWorld, hash01, worldToTile } from "../coords";
 import { type Trajectory, sampleAt } from "../motion/trajectory";
+import { WakeRibbon } from "./wake";
 import { disposeGroup } from "../dispose";
 import { headingFor } from "./heading";
 import { buildHpBar } from "./hpBar";
@@ -38,6 +39,10 @@ interface Motion {
   start: number | null;
   /** 直前の update の時刻(高さのなめらかな追従用) */
   last: number;
+  /** 傾き・船首上げの基準(その艦の軌跡での最大の横加速度・加速度)と、艦尾の位置(艦の長さの半分に近い) */
+  refLat: number;
+  refAccel: number;
+  refSpeed: number;
   /** 盤面から消えた艦: 動き終わったら消す */
   leaving: boolean;
   resolve: () => void;
@@ -55,6 +60,8 @@ export class ShipLayer {
   /** 艦ごとに覚えている向き(rotation.y)。移動のアニメーションの終わりに設定する */
   private yaws = new Map<string, number>();
   private motions = new Map<string, Motion>();
+  /** 航跡のリボン(艦の ID ごと。艦が止まっても消えるまで残る) */
+  private wakes = new Map<string, WakeRibbon>();
   private geo: BoardGeo = { size: 0 };
   private tops: Float32Array = new Float32Array(0);
 
@@ -113,7 +120,13 @@ export class ShipLayer {
       return Promise.resolve();
     }
     return new Promise<void>((resolve) => {
-      this.motions.set(id, { tr, speed, start: null, last: 0, leaving, resolve });
+      let refLat = 0, refAccel = 0, refSpeed = 0;
+      for (const q of tr.poses) {
+        refLat = Math.max(refLat, Math.abs(q.speed * q.turnRate));
+        refAccel = Math.max(refAccel, Math.abs(q.accel));
+        refSpeed = Math.max(refSpeed, q.speed);
+      }
+      this.motions.set(id, { tr, speed, start: null, last: 0, leaving, refLat: Math.max(refLat, 1e-6), refAccel: Math.max(refAccel, 1e-6), refSpeed: Math.max(refSpeed, 1e-6), resolve });
       this.pose(e, sampleAt(tr, 0), null);
     });
   }
@@ -141,6 +154,7 @@ export class ShipLayer {
   /** 全部消す(盤面を作り直すとき) */
   clear(): void {
     this.finishAll();
+    for (const id of [...this.wakes.keys()]) this.dropWake(id);
     for (const id of [...this.entries.keys()]) this.remove(id);
     this.yaws.clear();
   }
@@ -173,9 +187,16 @@ export class ShipLayer {
       const elapsed = (t - m.start) * m.speed;
       if (elapsed >= m.tr.duration) this.finish(id);
       else {
-        this.pose(e, sampleAt(m.tr, elapsed), t - m.last);
+        const q = sampleAt(m.tr, elapsed);
+        this.pose(e, q, t - m.last);
         m.last = t;
+        // 傾き・船首上げ・船首の波の目標。再生を速めたときは、見かけの速さ・加速に合わせる
+        e.model.setDynamics({ lateral: (q.speed * q.turnRate) / m.refLat, accel: q.accel / m.refAccel, speed: q.speed * m.speed });
+        this.trail(e, q.yaw, q.speed / m.refSpeed, t);
       }
+    }
+    for (const [id, w] of [...this.wakes]) {
+      if (w.update(t) && !this.motions.has(id)) this.dropWake(id);
     }
     for (const e of this.entries.values()) {
       e.model.update(t);
@@ -188,6 +209,27 @@ export class ShipLayer {
   }
 
   // ------------------------------------------------------------ 内部
+
+  /** 艦尾に航跡の点を足す(リボンは艦を動かし始めたときに作る) */
+  private trail(e: ShipEntry, yaw: number, k: number, t: number): void {
+    let w = this.wakes.get(e.id);
+    if (!w) {
+      w = new WakeRibbon(e.model.width * 0.5);
+      this.wakes.set(e.id, w);
+      this.group.add(w.mesh);
+    }
+    const o = e.model.object.position;
+    const back = e.model.length * 0.45;
+    w.add(o.x - Math.cos(yaw) * back, o.z + Math.sin(yaw) * back, yaw, Math.min(1, k), t, o.y + 0.012);
+  }
+
+  private dropWake(id: string): void {
+    const w = this.wakes.get(id);
+    if (!w) return;
+    this.group.remove(w.mesh);
+    w.dispose();
+    this.wakes.delete(id);
+  }
 
   /** 姿勢を当てる。dt = 前のフレームからの秒(null なら高さもそのまま合わせる) */
   private pose(e: ShipEntry, p: { x: number; z: number; yaw: number }, dt: number | null): void {
@@ -210,6 +252,7 @@ export class ShipLayer {
     this.motions.delete(id);
     const e = this.entries.get(id);
     if (e) {
+      e.model.setDynamics({ lateral: 0, accel: 0, speed: 0 });
       this.yaws.set(id, sampleAt(m.tr, m.tr.duration).yaw);
       if (m.leaving) {
         this.remove(id);
@@ -243,6 +286,7 @@ export class ShipLayer {
       this.motions.delete(id);
       m.resolve();
     }
+    this.dropWake(id);
     const e = this.entries.get(id);
     if (!e) return;
     this.group.remove(e.model.object);
