@@ -1,5 +1,7 @@
 import * as THREE from "three";
-import { type Coord, type GameState, getShipClass } from "@kantai/core";
+import { type Coord, type GameEvent, type GameState, getShipClass } from "@kantai/core";
+import { EffectsLayer } from "./effects/EffectsLayer";
+import { EMPTY_PLAN, type EffectPlan, planEffects } from "./effects/plan";
 import { CameraRig } from "./cameraRig";
 import { type BoardGeo, boardBounds, boundsCenter, boundsSpan, tileToWorld, indexToTile, worldToTile } from "./coords";
 import { hullClear } from "./motion/clearance";
@@ -25,7 +27,12 @@ export interface MoveOptions {
   speed?: number;
   /** カメラを艦に付いていかせる(CPU・相手の手) */
   follow?: boolean;
+  /** 戦闘の演出(docs/m9-effects.md)。行動の出来事(見えている分)と、行動の前の盤面 */
+  effects?: { events: readonly GameEvent[]; before: GameState };
 }
+
+/** 演出の長さの基準になる「艦の動き」の倍率(「ふつう」= 0.6 のとき、演出は基準の長さ) */
+const EFFECT_BASE_MOTION = 0.6;
 /** ドラッグ(カメラ移動)とクリックを区別するしきい値(ピクセル) */
 const CLICK_SLOP = 5;
 /** 指のタップは、マウスより動きやすいので許容を広げる */
@@ -67,6 +74,10 @@ export class GameView {
   lastPlan: { shipId: string; mode: string; turnRadius: number; duration: number } | null = null;
   /** カメラが付いていく艦 */
   private following: string | null = null;
+  /** 戦闘の演出 */
+  readonly effects: EffectsLayer;
+  /** 最後に作った演出の予定(検証用) */
+  lastEffects: EffectPlan = EMPTY_PLAN;
   /** 移動のアニメーションの速さの倍率。0 = 動かさない(瞬間移動) */
   motionScale = 1;
   private dragging: { x: number; y: number; moved: boolean; button: number; touch: boolean } | null = null;
@@ -87,6 +98,17 @@ export class GameView {
     this.addLights();
     this.addOcean();
     this.scene.add(this.ships.group);
+    this.effects = new EffectsLayer({
+      tileWorld: (t) => {
+        const w = tileToWorld(t, this.geo);
+        return new THREE.Vector3(w.x, this.tops[t.y * this.size + t.x] ?? 0, w.z);
+      },
+      shipObject: (id) => this.ships.get(id)?.model.object ?? null,
+      showShipHp: (id, hp) => this.ships.showHp(id, hp),
+      hideShipMarks: (id) => this.ships.hideMarks(id),
+      releaseShip: (id) => this.ships.release(id),
+    });
+    this.scene.add(this.effects.group);
 
     const { clientWidth: w, clientHeight: h } = container;
     this.rig = new CameraRig(this.size, w / Math.max(1, h));
@@ -122,7 +144,8 @@ export class GameView {
     this.scene.add(mesh);
     this.entities = buildStatics(state, tops, this.ghosts, this.hqAlert);
     this.scene.add(this.entities.group);
-    // 盤面ごと作り直すので、艦も作り直す(向きの記憶も消える)
+    // 盤面ごと作り直すので、艦も作り直す(向きの記憶も消える)。演出も打ち切る
+    this.effects.finishAll();
     this.ships.clear();
     this.ships.sync(state, tops);
     this.highlights = new Highlights(this.geo, tops);
@@ -143,9 +166,21 @@ export class GameView {
     this.shown = state;
     // 動き出す前の向き(sync は止まっている艦の向きを直すので、先に取る)。表示していなかった艦は undefined
     const before = new Map(moves.map((m) => [m.shipId, this.ships.isMoving(m.shipId) ? undefined : this.ships.yawOf(m.shipId)]));
+    // 演出: 沈む艦は沈み終わるまで残し、撃たれた艦の HP の棒は着弾まで前の値で見せる
+    const plan = opts.effects ? planEffects(opts.effects.events, opts.effects.before, state, (this.motionScale / EFFECT_BASE_MOTION) * (opts.speed ?? 1)) : EMPTY_PLAN;
+    this.lastEffects = plan;
+    this.ships.hold(plan.held);
+    for (const [id, hp] of plan.hpBefore) this.ships.showHp(id, hp);
     this.ships.sync(state, this.tops, new Set(moves.map((m) => m.shipId)));
     const done = moves.map((m) => this.startMove(state, m, before.get(m.shipId), opts));
     this.rebuildStatics();
+    if (plan.cues.length > 0) {
+      const moved = Promise.all(done);
+      const fx = (plan.afterMoves ? moved.then(() => this.effects.play(plan)) : this.effects.play(plan)).then(() => {
+        for (const id of plan.hpBefore.keys()) this.ships.showHp(id, null);
+      });
+      done.push(fx);
+    }
     if (done.length === 0) return Promise.resolve();
     return Promise.all(done).then(() => undefined);
   }
@@ -164,6 +199,7 @@ export class GameView {
   /** 動いている艦を、すべて終点へ飛ばして終える(霧の視点の切り替えの前など) */
   finishMoves(): void {
     this.ships.finishAll();
+    this.effects.finishAll();
   }
 
   /** その艦が動いている最中か(動いている艦は選べない・狙えない) */
@@ -295,6 +331,7 @@ export class GameView {
     this.renderer.setAnimationLoop(null);
     this.cleanups.forEach((f) => f());
     for (const obj of [this.tiles, this.entities?.group, this.highlights?.group]) if (obj) disposeGroup(obj);
+    this.effects.dispose();
     this.ships.dispose();
     this.highlights?.dispose();
     this.renderer.dispose();
@@ -357,6 +394,7 @@ export class GameView {
     this.rig.update(Math.min(this.clock.getDelta(), 0.1));
     this.entities?.update(this.clock.elapsedTime);
     this.ships.update(this.clock.elapsedTime);
+    this.effects.update(this.clock.elapsedTime);
     if (this.following) {
       const p = this.ships.movingPosition(this.following);
       if (p) this.rig.panTo(p.x, p.z);

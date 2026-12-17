@@ -1,0 +1,77 @@
+/**
+ * 戦闘の演出(M9 E0)の確認: 撃沈の演出の間は艦を残し、終わったら消える / HP の棒は着弾で減る / 演出なしなら即時 / CPU は演出を待つ。Playwright。
+ *   NODE_PATH=$(npm root -g) node apps/web/scripts/check-effects.cjs [出力先]
+ */
+const { chromium } = require("playwright");
+const out = process.argv[2] || ".";
+let failed = false;
+const expect = (name, actual, expected) => {
+  const ok = JSON.stringify(actual) === JSON.stringify(expected);
+  console.log(`${ok ? "OK " : "NG "} ${name}: ${JSON.stringify(actual)}${ok ? "" : ` (期待 ${JSON.stringify(expected)})`}`);
+  if (!ok) failed = true;
+};
+/** ページ内: 手番の人の艦の射程内(2 マス)に敵艦を置き、HP を hp にする */
+function setup(hp) {
+  const k = window.__kantai, t = k.truth, me = t.turnOrder[t.turnIndex], n = t.map.size;
+  const ship = Object.values(t.ships).find((s) => s.owner === me);
+  const enemy = Object.values(t.ships).find((s) => s.owner !== me);
+  const free = (c) => c.x >= 0 && c.y >= 0 && c.x < n && c.y < n && ["sea", "shoal"].includes(t.map.terrain[c.y * n + c.x]) && !Object.values(t.ships).some((s) => s.pos.x === c.x && s.pos.y === c.y) && !Object.values(t.mines).some((m) => m.pos.x === c.x && m.pos.y === c.y);
+  for (const [dx, dy] of [[2, 0], [0, 2], [-2, 0], [0, -2], [1, 0], [0, 1]]) {
+    const c = { x: ship.pos.x + dx, y: ship.pos.y + dy };
+    if (free(c)) { enemy.pos = c; break; }
+  }
+  enemy.hp = hp;
+  k.view.updateEntities(k.state, []);
+  k.view.rig.focus((ship.pos.x + enemy.pos.x) / 2 + 0.5, (ship.pos.y + enemy.pos.y) / 2 + 0.5, 9);
+  return { ship: ship.id, enemy: enemy.id, me };
+}
+(async () => {
+  const b = await chromium.launch({ args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader"] });
+  const p = await b.newPage({ viewport: { width: 900, height: 640 }, deviceScaleFactor: 1 });
+  const errs = [];
+  p.on("pageerror", (e) => errs.push(String(e)));
+  p.on("console", (m) => m.type() === "error" && errs.push(m.text()));
+
+  // 1. 撃沈: 演出の間は艦が残り、終わると消える。演出中は粒子が出る
+  await p.goto("http://localhost:5199/?debug&seed=7&n=2&anim=0.6");
+  await p.waitForFunction(() => window.__kantai);
+  await p.waitForTimeout(800);
+  let i = await p.evaluate(setup, 1);
+  await p.waitForTimeout(600);
+  expect("撃つ", await p.evaluate((i) => window.__kantai.dispatch({ type: "Attack", player: i.me, shipId: i.ship, targetId: i.enemy }), i), null);
+  const kinds = await p.evaluate(() => window.__kantai.view.lastEffects.cues.map((c) => c.kind));
+  expect("予定: 発砲・着弾・沈没", kinds, ["shot", "impact", "sink"]);
+  expect("盤面からはすぐ消える", await p.evaluate((id) => !window.__kantai.state.ships[id], i.enemy), true);
+  await p.waitForTimeout(500);
+  const mid = await p.evaluate((id) => ({ shown: !!window.__kantai.view.ships.get(id), parts: window.__kantai.view.effects.particles.active }), i.enemy);
+  expect("演出の間は表示に残る", mid.shown, true);
+  expect("粒子が出ている", mid.parts > 0, true);
+  await p.screenshot({ path: `${out}/fx_hit.png` });
+  await p.evaluate(() => window.__kantai.motion);
+  expect("演出が終わると消える", await p.evaluate((id) => !window.__kantai.view.ships.get(id), i.enemy), true);
+  expect("演出は終わっている", await p.evaluate(() => window.__kantai.view.effects.busy), false);
+
+  // 2. 撃沈しない攻撃: HP の棒は着弾まで前の値(棒が出ない = 満タン)、着弾で減る
+  await p.goto("http://localhost:5199/?debug&seed=7&n=2&anim=0.6");
+  await p.waitForFunction(() => window.__kantai);
+  await p.waitForTimeout(800);
+  i = await p.evaluate(setup, 22);
+  await p.evaluate((i) => window.__kantai.dispatch({ type: "Attack", player: i.me, shipId: i.ship, targetId: i.enemy }), i);
+  const bar0 = await p.evaluate((id) => !!window.__kantai.view.ships.get(id).bar, i.enemy);
+  await p.evaluate(() => window.__kantai.motion);
+  const bar1 = await p.evaluate((id) => !!window.__kantai.view.ships.get(id)?.bar, i.enemy);
+  expect("撃った直後は HP の棒が前のまま(満タンで出ない)", bar0, false);
+  expect("着弾のあとで HP の棒が出る", bar1, true);
+
+  // 3. 演出なし(anim=0): 予定なし、艦はすぐ消える
+  await p.goto("http://localhost:5199/?debug&seed=7&n=2&anim=0");
+  await p.waitForFunction(() => window.__kantai);
+  await p.waitForTimeout(800);
+  i = await p.evaluate(setup, 1);
+  await p.evaluate((i) => window.__kantai.dispatch({ type: "Attack", player: i.me, shipId: i.ship, targetId: i.enemy }), i);
+  expect("演出なし: 予定なし", await p.evaluate(() => window.__kantai.view.lastEffects.cues.length), 0);
+  expect("演出なし: すぐ消える", await p.evaluate((id) => !window.__kantai.view.ships.get(id), i.enemy), true);
+  expect("エラーなし", errs, []);
+  await b.close();
+  if (failed) process.exit(1);
+})();

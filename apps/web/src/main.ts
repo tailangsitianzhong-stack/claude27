@@ -223,7 +223,8 @@ function runAi(): void {
       return;
     }
     if (run === aiRun && state.status === "playing" && currentPid() === pid) {
-      if (action.type !== "MoveShip") return void setTimeout(step, AI_STEP_MS);
+      // 攻撃などの演出があれば、終わってから次の手へ
+      if (action.type !== "MoveShip") return void motion.then(() => setTimeout(step, AI_STEP_MS));
       // 移動: カメラは艦に付いていく(霧の中の艦は動かさないので寄せない)。動き終わってから次の手へ
       if (view.motionScale === 0 && state.ships[action.shipId]) view.focusOn(state.ships[action.shipId]!.pos);
       void motion.then(() => setTimeout(step, AI_AFTER_MOVE_MS));
@@ -280,8 +281,9 @@ function dispatch(action: Action): string | null {
   if (CHANGES_BOARD.has(action.type)) {
     const moves = movesIn(shown);
     const follow = "player" in action && queries.getPlayer(beforeTruth, action.player).kind === "ai";
-    const done = view.updateEntities(state, ghostsNow(), moves, { follow });
-    if (moves.length > 0) motion = done.then(afterMotion);
+    const done = view.updateEntities(state, ghostsNow(), moves, { follow, effects: { events: shown, before } });
+    // 移動・戦闘の演出が終わるまで、CPU は次の手を待つ
+    if (moves.length > 0 || view.lastEffects.cues.length > 0) motion = done.then(afterMotion);
   }
 
   if (state.status === "finished") return finish(r.events);
@@ -942,8 +944,11 @@ function applyStep(step: Step, speed = 1): Promise<void> {
   const mine = (id: string) => (state.ships[id] ?? before.ships[id])?.owner === me();
   const moves = movesIn(step.events);
   const theirs = moves.filter((m) => !mine(m.shipId));
-  const done = view.updateEntities(state, ghostsNow(), moves, { speed, follow: theirs.length > 0 });
-  if (moves.length > 0) void done.then(afterMotion);
+  const done = view.updateEntities(state, ghostsNow(), moves, { speed, follow: theirs.length > 0, effects: { events: step.events, before } });
+  const fx = view.lastEffects.cues.length > 0;
+  if (moves.length > 0 || fx) void done.then(afterMotion);
+  // 相手の手の戦闘の演出も、終わるまで次の手を出さない(自分の手は待たない: その間も操作できる)
+  const theirTurn = queries.currentPlayerId(before) !== me();
   // カメラは、相手の艦の移動なら艦に付いていく(アニメーションなしのときだけ行き先へ寄せる)
   if (step.focus && (theirs.length === 0 || view.motionScale === 0)) view.focusOn(step.focus);
   if (state.status === "finished") {
@@ -957,7 +962,7 @@ function applyStep(step: Step, speed = 1): Promise<void> {
     onlineTurnStarted();
   } else if (sel?.kind === "ship" && !state.ships[sel.shipId]) sel = null;
   renderAll();
-  return theirs.length > 0 ? done : Promise.resolve();
+  return theirs.length > 0 || (fx && theirTurn) ? done : Promise.resolve();
 }
 
 /** 自分の手番が来たら知らせる */

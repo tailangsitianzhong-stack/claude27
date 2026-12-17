@@ -65,6 +65,10 @@ export class ShipLayer {
   private motions = new Map<string, Motion>();
   /** 航跡のリボン(艦の ID ごと。艦が止まっても消えるまで残る) */
   private wakes = new Map<string, WakeRibbon>();
+  /** 演出(沈没)が終わるまで、盤面から消えても表示に残す艦 */
+  private held = new Set<string>();
+  /** 演出の着弾まで、HP の棒を前の値で見せる(艦の ID → 見せる HP) */
+  private hpShown = new Map<string, number>();
   /** 画面を見ている人(その人の艦の ▼ を大きく出す)。null = 決まっていない */
   private viewer: number | null = null;
   private lastState: GameState | null = null;
@@ -89,7 +93,7 @@ export class ShipLayer {
     for (const [id, e] of this.entries) {
       const s = state.ships[id];
       const m = this.motions.get(id);
-      if (!s && (m || keep.has(id))) {
+      if (!s && (m || keep.has(id) || this.held.has(id))) {
         if (m) m.leaving = true;
         continue;
       }
@@ -105,7 +109,7 @@ export class ShipLayer {
       const m = this.motions.get(s.id);
       if (m) m.leaving = false;
       this.place(state, tops, e, s);
-      this.setHp(e, s.hp, getShipClass(s.classId)?.hp ?? s.hp);
+      this.setHp(e, this.hpShown.get(s.id) ?? s.hp, getShipClass(s.classId)?.hp ?? s.hp);
       this.setFlag(e, flags.has(s.id));
       this.markerFor(state, e, s);
     }
@@ -172,6 +176,36 @@ export class ShipLayer {
     return { x: p.x, z: p.z };
   }
 
+  // ------------------------------------------------------------ 演出(docs/m9-effects.md)との窓口
+
+  /** 盤面から消えても、release まで表示に残す(沈没の演出) */
+  hold(ids: Iterable<string>): void {
+    for (const id of ids) this.held.add(id);
+  }
+  /** 演出が終わった艦: 盤面にもういなければ消す */
+  release(id: string): void {
+    this.held.delete(id);
+    if (!this.lastState?.ships[id] && !this.motions.has(id)) this.remove(id);
+  }
+  /** 着弾まで HP の棒を前の値で見せる(null で盤面の値に戻す) */
+  showHp(id: string, hp: number | null): void {
+    if (hp === null) this.hpShown.delete(id);
+    else this.hpShown.set(id, hp);
+    const e = this.entries.get(id);
+    const s = this.lastState?.ships[id];
+    if (!e) return;
+    const max = getShipClass(e.classId)?.hp ?? hp ?? 0;
+    this.setHp(e, hp ?? s?.hp ?? e.hp, max);
+  }
+  /** 沈み始め: ▼・HP の棒・旗艦の輪を消す */
+  hideMarks(id: string): void {
+    const e = this.entries.get(id);
+    if (!e) return;
+    e.marker.visible = false;
+    if (e.bar) e.bar.visible = false;
+    if (e.ring) e.ring.visible = false;
+  }
+
   /** 動いている艦を、すべて終点へ飛ばして終える(視点の切り替えなど) */
   finishAll(): void {
     for (const id of [...this.motions.keys()]) this.finish(id);
@@ -183,6 +217,8 @@ export class ShipLayer {
     for (const id of [...this.wakes.keys()]) this.dropWake(id);
     for (const id of [...this.entries.keys()]) this.remove(id);
     this.yaws.clear();
+    this.held.clear();
+    this.hpShown.clear();
   }
 
   get(id: string): ShipEntry | undefined {
@@ -281,7 +317,7 @@ export class ShipLayer {
     if (e) {
       e.model.setDynamics({ lateral: 0, accel: 0, speed: 0 });
       this.yaws.set(id, sampleAt(m.tr, m.tr.duration).yaw);
-      if (m.leaving) {
+      if (m.leaving && !this.held.has(id)) {
         this.remove(id);
         this.yaws.delete(id);
       } else this.rest(e);
