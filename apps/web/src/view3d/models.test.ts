@@ -173,7 +173,7 @@ describe("盤面全体", () => {
     expect(Object.keys(state.ships)).toHaveLength(16);
     const e = buildEntities(state, new Float32Array(state.map.size * state.map.size));
     // 艦以外 + 艦の層(1 つのグループに 16 隻)
-    expect(e.group.children.length).toBe(7 + 6 + 4 + 1 + 1);
+    expect(e.group.children.length).toBe(7 + 6 + 4 + 1 + 1 + 4 + 7); // + 母港と鉱山の光の柱
     const ships = e.group.children.find((c) => c.children.some((x) => x.userData.shipId))!;
     expect(ships.children).toHaveLength(16);
     expect(noNaN(e.group)).toBe(true);

@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { type Coord, type GameState, RULES } from "@kantai/core";
 import { hash01, tileToWorld } from "../coords";
 import { buildIslands } from "./island";
+import { buildBeacon } from "./beacon";
 import { buildChest, buildHQ, buildMine, type Animated } from "./props";
 import { buildHpBar } from "./hpBar";
 import { buildShip } from "./ship";
@@ -95,8 +96,12 @@ export function buildStatics(state: GameState, tops: Float32Array, ghosts: reado
     const bar = buildHpBar(p.hq.hp, RULES.hq.hp, 0.62);
     if (bar) hq.object.add(bar);
     place(hq, p.hq.pos);
+    if (p.alive) place(buildBeacon({ owner: p.id, kind: "hq" }, hash01(p.id, 0, 44) * 6), p.hq.pos);
   }
-  for (const m of Object.values(state.mines)) place(buildMine(m, hash01(m.pos.x, m.pos.y, 41) * 6), m.pos);
+  for (const m of Object.values(state.mines)) {
+    place(buildMine(m, hash01(m.pos.x, m.pos.y, 41) * 6), m.pos);
+    place(buildBeacon({ owner: m.owner, kind: "mine", capturer: m.capture?.by ?? null }, hash01(m.pos.x, m.pos.y, 45) * 6), m.pos);
+  }
   for (const c of Object.values(state.chests)) place(buildChest(c, hash01(c.pos.x, c.pos.y, 42) * 6), c.pos);
   for (const g of ghosts) place({ object: buildGhost(state, g), update: () => {} }, g.pos);
   return { group, update: (t) => anims.forEach((a) => a.update(t)) };
