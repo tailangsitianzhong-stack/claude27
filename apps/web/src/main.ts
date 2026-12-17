@@ -10,6 +10,8 @@ import { buildGalleryState } from "./gallery";
 import { Hud } from "./ui/hud";
 import { type Selection, captureOffer, key, planFor, previewAt, resolveClick } from "./ui/interaction";
 import { captureHtml, placePopup } from "./ui/capturePopup";
+import { type EdgeTarget, edgeTargets, idleShips, placeOnEdge } from "./ui/edgeMarkers";
+import { PLAYER_COLORS } from "./view3d/palette";
 import { Log } from "./ui/log";
 import { type MotionMode, MOTION_LABEL, MOTION_SCALE, loadMotion, nextMotion, saveMotion } from "./ui/motionSetting";
 import { FogMemory } from "./ui/fogMemory";
@@ -255,6 +257,11 @@ setInterval(() => {
   }
 }, 200);
 
+/** 母港が撃たれたら、その港の柱を点滅させる */
+function noteHqHits(events: readonly GameEvent[]): void {
+  for (const e of events) if (e.type === "DamageDealt" && typeof e.to === "object") view.alertHq(e.to.hq);
+}
+
 /** 盤面(艦・鉱山・宝箱)が変わりうる行動か */
 const CHANGES_BOARD = new Set<Action["type"]>(["MoveShip", "Attack", "Explore", "HQFire", "EndTurn", "UpgradeMine", "PlayCard", "AssignCommander", "CommanderSkill", "CaptureMine"]);
 
@@ -268,6 +275,7 @@ function dispatch(action: Action): string | null {
   state = shownFor(truth, fogViewer);
   const shown = fogViewer === null ? r.events : eventsFor(beforeTruth, truth, r.events, fogViewer);
   log.addEvents(shown, before, state);
+  noteHqHits(shown);
   observeFog(beforeTruth, truth, r.events);
   if (CHANGES_BOARD.has(action.type)) {
     const moves = movesIn(shown);
@@ -339,6 +347,10 @@ function renderAll(): void {
   renderFog();
   hud.setLocked(net ? lockReason() : null);
   el("tb-end").toggleAttribute("disabled", lockReason() !== null);
+  const left = lockReason() === null && state.status === "playing" ? idleShips(state, me()).length : 0;
+  if (left > 0) el("tb-end").dataset.left = String(left);
+  else delete el("tb-end").dataset.left;
+  edgeList = state.status === "playing" ? edgeTargets(state, me()) : [];
   renderInfo();
   hud.render(state);
   refreshHighlights();
@@ -590,7 +602,75 @@ function placeCapture(): void {
   captureEl.style.top = `${Math.round(at.top)}px`;
   captureEl.style.visibility = "visible";
 }
-view.onFrame(placeCapture);
+
+// ------------------------------------------------------------ 画面の外の自分の港・艦への矢印
+
+const edgeEl = el("edge");
+/** いまの盤面での目印の対象(renderAll で更新) */
+let edgeList: EdgeTarget[] = [];
+const edgeButtons = new Map<string, HTMLButtonElement>();
+const EDGE_MAX_SHIPS = 3;
+
+function placeEdges(): void {
+  const hide = state.status !== "playing" || document.getElementById("overlay")?.classList.contains("show");
+  const w = window.innerWidth, h = window.innerHeight;
+  const top = COMPACT() ? el("bar").getBoundingClientRect().bottom + 4 : 56;
+  const bottom = COMPACT() ? h - el("touchbar").getBoundingClientRect().top + 4 : 8;
+  const found: { t: EdgeTarget; x: number; y: number; angle: number; d: number }[] = [];
+  if (!hide) {
+    for (const t of edgeList) {
+      const p = view.tileToScreen(t.pos);
+      if (!p) continue;
+      const e = placeOnEdge(p, { w, h, top, bottom }, 26);
+      if (e) found.push({ t, ...e, d: Math.hypot(p.x - w / 2, p.y - h / 2) });
+    }
+  }
+  // 母港 + 画面の中心に近い順に艦を数隻
+  const shown = [...found.filter((f) => f.t.isHq), ...found.filter((f) => !f.t.isHq).sort((a, b) => a.d - b.d).slice(0, EDGE_MAX_SHIPS)];
+  // 重なった矢印は、縁に沿って横へずらす
+  const placed: { x: number; y: number }[] = [];
+  for (const f of shown) {
+    const tx = -Math.sin(f.angle), ty = Math.cos(f.angle);
+    for (let k = 0; k < 8 && placed.some((q) => Math.hypot(q.x - f.x, q.y - f.y) < 44); k++) {
+      const step = 44 * (Math.floor(k / 2) + 1) * (k % 2 === 0 ? 1 : -1);
+      const x = Math.min(w - 26, Math.max(26, f.x + tx * step)), y = Math.min(h - bottom - 26, Math.max(top + 26, f.y + ty * step));
+      if (!placed.some((q) => Math.hypot(q.x - x, q.y - y) < 44)) {
+        f.x = x;
+        f.y = y;
+        break;
+      }
+    }
+    placed.push({ x: f.x, y: f.y });
+  }
+  const ids = new Set(shown.map((f) => f.t.id));
+  for (const [id, b] of edgeButtons) if (!ids.has(id)) { b.remove(); edgeButtons.delete(id); }
+  const pc = "#" + PLAYER_COLORS[me()]!.toString(16).padStart(6, "0");
+  for (const f of shown) {
+    let b = edgeButtons.get(f.t.id);
+    if (!b) {
+      b = document.createElement("button");
+      b.innerHTML = `${icon(f.t.icon, { size: 24, tip: false })}<i></i>`;
+      b.setAttribute("aria-label", f.t.isHq ? "自分の母港へ" : "自分の艦へ");
+      b.dataset.pos = "";
+      const id = f.t.id;
+      b.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const t = edgeList.find((x) => x.id === id);
+        if (t) view.focusOn(t.pos);
+      });
+      edgeEl.appendChild(b);
+      edgeButtons.set(f.t.id, b);
+    }
+    b.style.setProperty("--pc", pc);
+    b.style.left = `${Math.round(f.x)}px`;
+    b.style.top = `${Math.round(f.y)}px`;
+    (b.querySelector("i") as HTMLElement).style.transform = `rotate(${f.angle + Math.PI / 2}rad) translateY(-27px)`;
+  }
+}
+view.onFrame(() => {
+  placeCapture();
+  placeEdges();
+});
 
 captureEl.addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>("[data-act]");
@@ -846,6 +926,7 @@ function applyStep(step: Step, speed = 1): Promise<void> {
   state = { ...step.state, map: before.map } as GameState;
   truth = state;
   log.addEvents(step.events, before, state);
+  noteHqHits(step.events);
   if (net?.client.seat != null) memories.get(net.client.seat)?.observe(state, step.events);
   const mine = (id: string) => (state.ships[id] ?? before.ships[id])?.owner === me();
   const moves = movesIn(step.events);

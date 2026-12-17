@@ -120,7 +120,7 @@ export class GameView {
     this.tiles = mesh;
     this.tops = tops;
     this.scene.add(mesh);
-    this.entities = buildStatics(state, tops, this.ghosts);
+    this.entities = buildStatics(state, tops, this.ghosts, this.hqAlert);
     this.scene.add(this.entities.group);
     // 盤面ごと作り直すので、艦も作り直す(向きの記憶も消える)
     this.ships.clear();
@@ -150,6 +150,12 @@ export class GameView {
     return Promise.all(done).then(() => undefined);
   }
 
+  /** 母港が撃たれた: 柱を数秒点滅させる(次の盤面の更新から) */
+  alertHq(owner: number, seconds = 5): void {
+    this.hqAlert.set(owner, this.clock.elapsedTime + seconds);
+  }
+  private hqAlert = new Map<number, number>();
+
   /** 画面を見ている人(その人の艦の ▼ を大きく・動ける艦だけ揺らす) */
   setViewer(pid: number | null): void {
     this.ships.setViewer(pid);
@@ -173,7 +179,7 @@ export class GameView {
       disposeGroup(this.entities.group);
     }
     const moving = new Set(this.ships.movingIds());
-    this.entities = buildStatics(this.shown, this.tops, this.ghosts.filter((g) => !g.id || !moving.has(g.id)));
+    this.entities = buildStatics(this.shown, this.tops, this.ghosts.filter((g) => !g.id || !moving.has(g.id)), this.hqAlert);
     this.scene.add(this.entities.group);
   }
 

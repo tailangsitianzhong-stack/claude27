@@ -183,3 +183,33 @@ describe("鉱山の占領(隣のマスの艦。ポップアップで実行)", ()
     expect(placePopup({ x: 200, y: 790 }, size, view).top).toBeLessThanOrEqual(800 - 64 - 160);
   });
 });
+
+import { edgeTargets, idleShips, placeOnEdge } from "./edgeMarkers";
+
+describe("画面の端の目印・あと N 隻", () => {
+  it("動き終えて行動済みの艦は、「あと N 隻」に数えない", () => {
+    const s = structuredClone(game());
+    const pid = queries.currentPlayerId(s);
+    const ships = queries.shipsOf(s, pid);
+    expect(idleShips(s, pid)).toHaveLength(ships.length);
+    ships[0]!.acted = true;
+    expect(idleShips(s, pid)).toHaveLength(ships.length); // 行動済みでも移動力が残っていれば動ける
+    ships[0]!.moveUsed = 999;
+    expect(idleShips(s, pid)).toHaveLength(ships.length - 1);
+    expect(edgeTargets(s, pid)[0]).toMatchObject({ id: "hq", isHq: true });
+  });
+
+  it("見える範囲の中なら null、外なら縁の点と向き", () => {
+    const v = { w: 400, h: 800, top: 100, bottom: 60 };
+    expect(placeOnEdge({ x: 200, y: 400 }, v, 20)).toBeNull();
+    const right = placeOnEdge({ x: 900, y: 440 }, v, 20)!;
+    expect(right.x).toBeCloseTo(380);
+    expect(right.angle).toBeCloseTo(0, 1);
+    const top = placeOnEdge({ x: 200, y: -500 }, v, 20)!;
+    expect(top.y).toBeCloseTo(120);
+    expect(top.angle).toBeCloseTo(-Math.PI / 2);
+    const corner = placeOnEdge({ x: 5000, y: 5000 }, v, 20)!;
+    expect(corner.x).toBeLessThanOrEqual(380);
+    expect(corner.y).toBeLessThanOrEqual(720);
+  });
+});

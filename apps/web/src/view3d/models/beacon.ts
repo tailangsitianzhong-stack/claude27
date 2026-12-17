@@ -37,6 +37,8 @@ export interface BeaconSpec {
   capturer?: number | null;
   /** 母港が撃たれた直後など、点滅させたい */
   alert?: boolean;
+  /** この時刻(描画の時計の秒)まで点滅する(撃たれた直後) */
+  alertUntil?: number;
 }
 
 /**
@@ -55,7 +57,7 @@ export function buildBeacon(spec: BeaconSpec, phase = 0): Animated {
   if (!neutral) root.add(ring(col, spec.kind === "hq" ? 0.5 : 0.36, 0.55));
   anim.push((t) => {
     const pulse = Math.sin(t * 2 + phase) * 0.05;
-    main.mat.opacity = spec.alert ? (Math.floor(t * 4) % 2 === 0 ? 0.8 : 0.15) : base + (neutral ? pulse * 0.4 : pulse);
+    main.mat.opacity = spec.alert || t < (spec.alertUntil ?? 0) ? (Math.floor(t * 4) % 2 === 0 ? 0.8 : 0.15) : base + (neutral ? pulse * 0.4 : pulse);
   });
   if (spec.capturer != null) {
     const c = beam(PLAYER_COLORS[spec.capturer % 4]!, BEAM_HEIGHT.mine, 0.7, 0.12);

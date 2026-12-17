@@ -72,7 +72,7 @@ export interface Entities {
  * 盤面の上の、艦以外のもの: 島の装飾・鉱山・宝箱・母港・霧の中の影。艦は ShipLayer が持つ。
  * tops = マスの上面の高さ。ユニットはその高さに置く。
  */
-export function buildStatics(state: GameState, tops: Float32Array, ghosts: readonly GhostShip[] = []): Entities {
+export function buildStatics(state: GameState, tops: Float32Array, ghosts: readonly GhostShip[] = [], hqAlertUntil: ReadonlyMap<number, number> = new Map()): Entities {
   const group = new THREE.Group();
   const anims: Animated[] = [];
   const size = state.map.size;
@@ -96,7 +96,7 @@ export function buildStatics(state: GameState, tops: Float32Array, ghosts: reado
     const bar = buildHpBar(p.hq.hp, RULES.hq.hp, 0.62);
     if (bar) hq.object.add(bar);
     place(hq, p.hq.pos);
-    if (p.alive) place(buildBeacon({ owner: p.id, kind: "hq" }, hash01(p.id, 0, 44) * 6), p.hq.pos);
+    if (p.alive) place(buildBeacon({ owner: p.id, kind: "hq", alertUntil: hqAlertUntil.get(p.id) ?? 0 }, hash01(p.id, 0, 44) * 6), p.hq.pos);
   }
   for (const m of Object.values(state.mines)) {
     place(buildMine(m, hash01(m.pos.x, m.pos.y, 41) * 6), m.pos);

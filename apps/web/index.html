@@ -88,6 +88,12 @@
       #capture .cp-go { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 44px; margin-top: 8px; font-size: 16px; font-weight: 700; background: #c2185b; border: 1px solid #ff6fb5; border-radius: 8px; }
       #capture .cp-go:active { background: #e91e8c; }
       #capture .cp-note { display: block; margin-top: 5px; color: #8aa9c4; font-size: 11px; line-height: 1.35; }
+      #bar .end[data-left]::after, #touchbar button.end[data-left]::after { content: "あと " attr(data-left) " 隻"; font-size: 11px; font-weight: 500; padding: 1px 6px; margin-left: 4px; border-radius: 9px; background: rgba(0,0,0,.35); white-space: nowrap; }
+      #touchbar button.end { position: relative; }
+      #touchbar button.end[data-left]::after { content: "あと" attr(data-left); position: absolute; top: -9px; right: 6px; margin: 0; padding: 1px 6px; background: #0a2038; border: 1px solid #fbbf24; font-size: 11px; }
+      #edge { position: fixed; inset: 0; z-index: 14; pointer-events: none; }
+      #edge button { position: absolute; width: 38px; height: 38px; margin: -19px 0 0 -19px; padding: 0; border-radius: 50%; border: 3px solid var(--pc); background: rgba(8,24,40,.88); pointer-events: auto; touch-action: manipulation; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+      #edge button i { position: absolute; left: 50%; top: 50%; width: 0; height: 0; border-left: 8px solid transparent; border-right: 8px solid transparent; border-bottom: 11px solid var(--pc); margin: -5.5px 0 0 -8px; }
       #unit .t { color: #ffd166; font-size: 12px; }
       #unit .pv { margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(160,200,235,.2); } #unit .pv b { color: #ff8a80; font-size: 15px; } #unit .pv em { color: #ff5252; font-style: normal; font-weight: 700; }
       #unit .pv small { color: #b7cfe4; margin-left: 6px; } #unit .pv.hint { color: #8aa9c4; font-size: 12px; }
@@ -186,6 +192,7 @@
     <div id="toast" class="toast"></div>
     <div id="unit" style="display:none"></div>
     <div id="capture" style="display:none"></div>
+    <div id="edge"></div>
     <div id="log"></div>
     <div id="overlay"></div>
     <div id="hover" class="panel"></div>

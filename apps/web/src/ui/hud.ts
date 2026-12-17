@@ -1,3 +1,4 @@
+import { idleShips } from "./edgeMarkers";
 import {
   type Action,
   type BuildOption,
@@ -131,6 +132,8 @@ export class Hud {
       const plus = inc[key] > 0 ? `<small>+${inc[key]}</small>` : "";
       return `<span class="res ${cls}" data-tip="${label}(ターン開始時の収入 +${inc[key]})">${icon(`res:${key}`, { size: 22, tip: false })}<b>${p.resources[key]}</b>${plus}</span>`;
     };
+    const left = this.lockedText ? 0 : idleShips(state, pid).length;
+    const leftAttr = left > 0 ? `data-left="${left}"` : "";
     const fleet = queries.fleetCount(state, pid);
     this.bar.innerHTML = `
       <span class="who" style="--pc:${hex(PLAYER_COLORS[pid]!)}"><span class="shape">${PLAYER_SHAPES[pid]}</span>${esc(p.name)}</span>
@@ -139,7 +142,7 @@ export class Hud {
       ${res("gold", "金", "gold")}${res("iron", "鉄", "iron")}${res("powder", "火薬", "powder")}
       <span class="fleet" data-tip="艦隊(建造中を含む)${fleet}/${RULES.fleetCap}">${icon("st:fleet", { size: 20, tip: false })}<b>${fleet}</b>/${RULES.fleetCap}</span>
       ${this.lockedText ? `<span class="wait">${esc(this.lockedText)}</span>` : ""}
-      <button class="end" data-act="end" ${this.lockedText ? "disabled" : ""}>${icon("ui:endturn", { size: 16, tip: false })}ターン終了</button>`;
+      <button class="end" data-act="end" ${leftAttr} ${this.lockedText ? "disabled" : ""}>${icon("ui:endturn", { size: 16, tip: false })}ターン終了</button>`;
     this.paintTimer();
   }
 
