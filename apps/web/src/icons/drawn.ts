@@ -63,6 +63,9 @@ export const DRAWN: Record<string, string> = {
   // ---- 操作
   // 戦場の霧(任意ルール): 霧の帯に半分隠れた艦影
   "ui:fog": `${hull(4.4, 6.4, 1.1, "#78909c")}<path d="M2.4 13.6c2.4-1.2 4.4 1.2 6.8 0s4.4 1.2 6.8 0 3.4.4 5.6 0v3.2c-2.2.4-3.4-.4-5.6 0s-4.4-1.2-6.8 0-4.4-1.2-6.8 0z" fill="#cfd8dc" ${stroke}/><path d="M4 18.6c2.4-1.2 4.4 1.2 6.8 0s4.4 1.2 6.8 0 1.8.4 3 0v2.8c-1.2.4-1.8-.4-3 0s-4.4-1.2-6.8 0-4.4-1.2-6.8 0z" fill="#b0bec5" ${stroke}/>`,
+  // 効果音: スピーカー(オン = 音の波、オフ = 赤い斜線)
+  "ui:sound-on": `<path d="M3.6 9.4h3.6L12.4 5v14l-5.2-4.4H3.6z" fill="#e8f1fa" ${stroke}/>${line("M15.6 9.2a4.2 4.2 0 0 1 0 5.6", "#e8f1fa", 2)}${line("M18.2 6.6a8 8 0 0 1 0 10.8", "#e8f1fa", 2)}`,
+  "ui:sound-off": `<path d="M3.6 9.4h3.6L12.4 5v14l-5.2-4.4H3.6z" fill="#90a4ae" ${stroke}/>${line("M16 9.4l5 5.2M21 9.4l-5 5.2", "#ef5350", 2.2)}`,
   "ui:menu": line("M4.4 6.4h15.2M4.4 12h15.2M4.4 17.6h15.2", "#e8f1fa", 2.4),
   "ui:info": `<circle cx="12" cy="12" r="9.4" fill="#42a5f5" ${stroke}/><circle cx="12" cy="7.4" r="1.6" fill="${HI}"/><path d="M12 11v6.6" stroke="${HI}" stroke-width="2.8" stroke-linecap="round"/>`,
   "ui:rotr": rotCw,

@@ -64,9 +64,6 @@ interface Transient {
 const TRANSIENT_CAP = 10;
 
 const easeInOut = (k: number) => k * k * (3 - 2 * k);
-const clampAbs = (v: number, m: number) => Math.max(-m, Math.min(m, v));
-/** a − b を −π..π に */
-const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
 let flatGeo: THREE.PlaneGeometry | null = null;
 /** 水面に寝かせた 1×1 の板(x 方向に伸ばして航跡の線に使う) */
@@ -247,21 +244,18 @@ export class EffectsLayer {
   }
 
   /**
-   * 狙う(艦が目標へ少し向き、砲口が目標へ向く)→ 発砲(閃光・反動・煙)→ 弾が弧を描いて飛ぶ(曳光の尾)。
+   * 狙う(艦の向きは変えない。砲口だけ目標へ向く)→ 発砲(閃光・反動・煙)→ 弾が弧を描いて飛ぶ(曳光の尾)。
    * 雷撃は水面の白い航跡の線が目標へ走る。艦の向き・位置は見た目だけ動かし、終わりに元へ戻す。
    */
   private shot(cue: Extract<Cue, { kind: "shot" }>): CuePlayer {
     const P = this.particles;
     const o = typeof cue.from === "string" ? this.host.shipObject(cue.from) : null;
     const base = o ? o.position.clone() : this.host.tileWorld(cue.fromTile);
-    const yaw0 = o?.rotation.y ?? 0;
     const target = this.unitWorld(cue.to, cue.toTile);
     const dx = target.x - base.x;
     const dz = target.z - base.z;
     const dist = Math.hypot(dx, dz) || 1;
     const dir = new THREE.Vector3(dx / dist, 0, dz / dist);
-    // 艦は、目標の向きへ(最大 0.8 ラジアン)見た目だけ向く
-    const turn = o ? clampAbs(angleDiff(Math.atan2(-dz, dx), yaw0), 0.8) : 0;
     const length = (typeof cue.from === "string" ? this.host.shipLength(cue.from) : 0.8) || 0.8;
     const muzzle = (o ? base.clone().addScaledVector(dir, length * 0.3) : base.clone()).add(new THREE.Vector3(0, o ? 0.26 : 0.5, 0));
     const end = target.clone().add(new THREE.Vector3(0, cue.torpedo ? 0.03 : 0.22, 0));
@@ -300,11 +294,15 @@ export class EffectsLayer {
       }
     };
 
+    let glint = false;
     const place = (local: number) => {
+      // 狙う間の溜め: 砲口に小さな光(艦は動かさない)
+      if (!glint && !cue.torpedo && local >= cue.aim * 0.4) {
+        glint = true;
+        P.spawn({ pos: muzzle.clone(), life: cue.aim * 0.9, size0: 0.05, size1: 0.22, color: 0xfff3c0, additive: true, opacity0: 0.2, opacity1: 0.9 });
+      }
       if (!o) return;
-      // 向き: aim の間に向き、そのあと飛ぶ間にゆっくり戻る
-      const s = local < cue.aim ? easeInOut(local / cue.aim) : 1 - easeInOut((local - cue.aim) / flight);
-      o.rotation.y = yaw0 + turn * s;
+      // 艦の向きは変えない(砲塔のあたりで狙う間の溜めの光だけ。反動は発砲の瞬間に)
       // 反動: 発砲の瞬間に後ろへ押され、すぐ戻る
       const after = local - cue.aim;
       const kick = cue.torpedo || after < 0 ? 0 : Math.exp(-after * 10);
@@ -339,7 +337,6 @@ export class EffectsLayer {
       },
       end: () => {
         if (o) {
-          o.rotation.y = yaw0;
           o.position.copy(base);
         }
         this.group.remove(core);

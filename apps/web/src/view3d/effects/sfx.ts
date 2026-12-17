@@ -34,11 +34,11 @@ export class Sfx {
   private lastAt = new Map<SfxName, number>();
 
   /** オン・オフを切り替える。オンにするときは、押した操作の中で呼ぶ(音を出す許可を得るため) */
-  setEnabled(on: boolean): void {
+  setEnabled(on: boolean): Promise<void> {
     this.enabled = on;
-    if (!on) return;
+    if (!on) return Promise.resolve();
     this.ensure();
-    void this.ctx?.resume();
+    return this.ctx?.resume().catch(() => {}) ?? Promise.resolve();
   }
 
   private ensure(): void {

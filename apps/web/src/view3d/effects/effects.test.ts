@@ -192,7 +192,7 @@ describe("演出の再生(EffectsLayer)", () => {
     expect(fx.busy).toBe(false);
   });
 
-  it("HP の棒はなめらかに減り(途中の値を通る)、撃った艦は向きと位置が元に戻る。数字が出る", async () => {
+  it("HP の棒はなめらかに減り(途中の値を通る)、撃った艦は向きを変えず位置は元に戻る。数字が出る", async () => {
     const { before, after, events, shipId, targetId } = shoot();
     const plan = planEffects(events, before, after, 1);
     const { h, log, obj } = host();
@@ -207,7 +207,7 @@ describe("演出の再生(EffectsLayer)", () => {
     while (t < plan.total + 0.2) {
       t += 1 / 30;
       fx.update(t);
-      if (Math.abs(obj.rotation.y - 0.3) > 0.05) turned = true;
+      if (Math.abs(obj.rotation.y - 0.3) > 1e-6) turned = true;
       numbers = Math.max(numbers, fx.texts.active);
     }
     const hpLog = log.filter((l) => l.startsWith(`hp ${targetId} `)).map((l) => Number(l.split(" ")[2]));
@@ -216,7 +216,7 @@ describe("演出の再生(EffectsLayer)", () => {
     expect(hpLog.at(-1)).toBe(hpAfter);
     // 単調に減る
     for (let i = 1; i < hpLog.length; i++) expect(hpLog[i]).toBeLessThanOrEqual(hpLog[i - 1]!);
-    expect(turned).toBe(true);
+    expect(turned).toBe(false);
     expect(obj.rotation.y).toBeCloseTo(0.3);
     expect(obj.position.x).toBeCloseTo(2);
     expect(obj.position.z).toBeCloseTo(2);

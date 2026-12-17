@@ -1,11 +1,12 @@
 import * as THREE from "three";
-import { type Coord, type GameEvent, type GameState, RULES, getShipClass } from "@kantai/core";
+import { type Coord, type GameEvent, type GameState, RULES, getShipClass, neighborsOf } from "@kantai/core";
 import { EffectsLayer } from "./effects/EffectsLayer";
 import type { SfxName } from "./effects/sfx";
 import { EMPTY_PLAN, type EffectPlan, planEffects } from "./effects/plan";
 import { CameraRig } from "./cameraRig";
 import { type BoardGeo, boardBounds, boundsCenter, boundsSpan, tileToWorld, indexToTile, worldToTile } from "./coords";
 import { hullClear } from "./motion/clearance";
+import { detourTiles } from "./motion/detour";
 import { motionFor } from "./motion/params";
 import { planTrajectory, yawOf } from "./motion/trajectory";
 import { Highlights } from "./highlights";
@@ -332,11 +333,25 @@ export class GameView {
     const e = this.ships.get(m.shipId);
     const def = e && getShipClass(e.classId);
     if (!e || !def || m.path.length === 0) return Promise.resolve();
-    const tiles = [m.from, ...m.path];
+    // 止まっている他の艦のマスを通り抜けて見えないよう、通り道にいれば避ける道へ(ルール上の経路は変えない)
+    const n = state.map.size;
+    const others = new Set(Object.values(state.ships).filter((s) => s.id !== m.shipId).map((s) => s.pos.y * n + s.pos.x));
+    const blocked = new Set<number>();
+    for (const o of [...Object.values(state.mines), ...Object.values(state.chests)]) blocked.add(o.pos.y * n + o.pos.x);
+    const tiles = detourTiles({
+      tiles: [m.from, ...m.path],
+      occupied: others,
+      passable: (c) => {
+        if (c.x < 0 || c.y < 0 || c.x >= n || c.y >= n) return false;
+        const t = state.map.terrain[c.y * n + c.x];
+        return (t === "sea" || t === "shoal") && !blocked.has(c.y * n + c.x);
+      },
+      neighbors: (c) => neighborsOf(state.map, c, 0),
+      key: (c) => c.y * n + c.x,
+    });
     const pts = tiles.map((t) => tileToWorld(t, this.geo));
     // 霧から出てきた艦は、最初の区間の向きで現れる
     const yaw0 = startYaw ?? yawOf(pts[1]!.x - pts[0]!.x, pts[1]!.z - pts[0]!.z);
-    const n = state.map.size;
     const onPath = new Set(tiles.map((t) => t.y * n + t.x));
     // 鉱山・宝箱のマスは入れない(経路には入らない)が、旋回で船体がかすめると重なって見えるので、足跡も避ける(ほかの艦は避けない: 港の前に並んでいて、避けると大回りできない)
     const solid = new Set<number>();

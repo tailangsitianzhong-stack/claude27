@@ -127,6 +127,21 @@ view.onHqFall = (owner) => {
   clearTimeout(fallTimer);
   fallTimer = window.setTimeout(() => banner.classList.remove("show"), 4200);
 };
+// 効果音のボタン(いつも画面の隅に出す)。押した操作の中で音の準備をし、オンにした瞬間に試し音を鳴らす
+const soundBtn = el("sound-btn");
+function renderSound(): void {
+  soundBtn.innerHTML = icon(sfx.enabled ? "ui:sound-on" : "ui:sound-off", { size: 26, tip: false });
+  soundBtn.classList.toggle("on", sfx.enabled);
+  soundBtn.setAttribute("aria-pressed", String(sfx.enabled));
+}
+function toggleSound(): void {
+  const ready = sfx.setEnabled(!sfx.enabled);
+  saveSound(localStorage, sfx.enabled);
+  renderSound();
+  if (sfx.enabled) void ready.then(() => sfx.play("hit", 0.8));
+}
+renderSound();
+soundBtn.addEventListener("click", toggleSound);
 const overlay = new Overlay(el("overlay"));
 const log = new Log(el("log"));
 const hud = new Hud(el("bar"), el("shop"), el("toast"), (a) => userDispatch(a));
@@ -406,9 +421,7 @@ function renderInfo(): void {
 // 艦の動きの設定ボタン(情報パネルの中。パネルは作り直されるので、親で受ける)
 infoEl.addEventListener("click", (e) => {
   if ((e.target as HTMLElement).closest("#sound-mode")) {
-    // 音の許可は、この押した操作の中でないと得られない
-    sfx.setEnabled(!sfx.enabled);
-    saveSound(localStorage, sfx.enabled);
+    toggleSound();
     renderInfo();
     return;
   }
