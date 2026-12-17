@@ -1,4 +1,4 @@
-import { type Action, type Coord, type GameEvent, type GameState, type PlayerId, applyAction, cardPlayability, createGame, eventsFor, getShipClass, queries, seesAll, visibleTiles, withoutHiddenShips } from "@kantai/core";
+import { type Action, type CardInstanceId, type Coord, type GameEvent, type GameState, type PlayerId, type Resources, applyAction, cardPlayability, createGame, eventsFor, getShipClass, queries, redactChest, seesAll, visibleTiles, withoutHiddenShips } from "@kantai/core";
 import { decide } from "@kantai/ai";
 import { AI_STEP_MS as NET_STEP_MS, type SeatInfo, type ServerMsg, type Step, isRoomCode } from "@kantai/net";
 import { NAME_KEY, OnlineClient, newRoomCode } from "./net/online";
@@ -146,15 +146,46 @@ renderSound();
 soundBtn.addEventListener("click", toggleSound);
 // 宝箱のルーレット(開けた本人にだけ出す。docs/m10-chest-roulette.md)
 const roulette = new ChestRoulette(el("roulette"));
-function maybeRoulette(events: readonly GameEvent[], before: GameState, after: GameState, viewer: PlayerId | null): void {
+/** ルーレットが止まるまで、開けた人の資源バー・手札の枚数・ログの更新を止める(結果の先ばれを防ぐ。docs §5-5) */
+let hold: { pid: PlayerId; resources: Resources; hand: CardInstanceId[] } | null = null;
+/** 資源バー・手札に出す state。止めている間は、開ける前の資源と手札に戻して見せる */
+function hudState(): GameState {
+  const h = hold;
+  if (!h) return state;
+  return { ...state, players: state.players.map((p) => (p.id === h.pid ? { ...p, resources: h.resources, hand: h.hand } : p)) };
+}
+/** 開けた人の画面にだけ出す。出したら true(ログの追加は閉じるまで遅らせるので、afterClose に任せる) */
+function maybeRoulette(events: readonly GameEvent[], before: GameState, after: GameState, viewer: PlayerId | null, afterClose: () => void): boolean {
   const rv = chestRevealFor(events, before, after, viewer);
-  if (!rv) return;
+  if (!rv || viewer === null) return false;
+  const p = before.players[viewer]!;
   void roulette.show(rv, {
     speed: Math.max(0.3, view.motionScale / 0.6),
     instant: view.motionScale <= 0,
     tick: () => sfx.play("tick"),
     landed: (rarity) => sfx.play(rarity === "SR" || rarity === "LR" ? "rare" : "win"),
+    onClose: () => {
+      hold = null;
+      afterClose();
+      renderAll();
+    },
   });
+  hold = { pid: viewer, resources: p.resources, hand: p.hand }; // show() は前のものを閉じて hold を外すので、その後に掛ける
+  return true;
+}
+/** ほかの人が宝箱を開けたときは、種類だけ知らせる(中身は届いていない) */
+function noticeChest(events: readonly GameEvent[], after: GameState, viewer: PlayerId | null): void {
+  for (const e of events) {
+    if (e.type !== "ChestOpened" || e.player === viewer) continue;
+    const who = after.players[e.player];
+    if (who) hud.showMessage(`${PLAYER_SHAPES[e.player]} ${who.name} が宝箱(T${e.tier})を開けた`, "ok");
+  }
+}
+/** 実行中のルーレットを閉じて止めを外す(ゲームの開始し直しなど) */
+function dropRoulette(): void {
+  hold = null;
+  roulette.close();
+  hold = null;
 }
 const overlay = new Overlay(el("overlay"));
 const log = new Log(el("log"));
@@ -192,6 +223,7 @@ let aiRun = 0;
 function startGame(players: SetupPlayer[], newSeed: number, opts: SetupOptions = { fog: QUICK_FOG }): void {
   seed = newSeed;
   aiRun++;
+  dropRoulette();
   truth = GALLERY
     ? buildGalleryState()
     : createGame({ seed, players: players.map((p) => ({ name: p.name, kind: p.ai ? ("ai" as const) : ("human" as const) })), ...(opts.fog ? { fog: true } : {}) }).state;
@@ -283,6 +315,7 @@ function runAi(): void {
 function userDispatch(action: Action): string | null {
   const why = lockReason();
   if (why) return why;
+  if (action.type === "EndTurn" && roulette.open) roulette.close();
   if (net) return sendOnline(action);
   return dispatch(action);
 }
@@ -314,6 +347,7 @@ const CHANGES_BOARD = new Set<Action["type"]>(["MoveShip", "Attack", "Explore", 
 
 /** 行動を core に渡す。失敗したら理由の文字列を返す */
 function dispatch(action: Action): string | null {
+  if (action.type === "EndTurn" && roulette.open) roulette.close(); // 手番の交代画面にルーレットを残さない
   const before = state;
   const beforeTruth = truth;
   const r = applyAction(truth, action);
@@ -321,9 +355,13 @@ function dispatch(action: Action): string | null {
   truth = r.state;
   state = shownFor(truth, fogViewer);
   const shown = fogViewer === null ? r.events : eventsFor(beforeTruth, truth, r.events, fogViewer);
-  log.addEvents(shown, before, state);
+  const hotseatSeats = truth.players.filter((p) => p.kind === "human").length;
+  // 人が 2 人以上いるホットシートでは、次の人にログから中身が読めないよう、中身はログに残さない
+  const logEvents = hotseatSeats > 1 ? redactChest([...shown], null) : shown;
+  const delayLog = action.type === "Explore" && maybeRoulette(shown, before, state, queries.getPlayer(beforeTruth, action.player).kind === "human" ? action.player : null, () => log.addEvents(logEvents, before, state));
+  if (!delayLog) log.addEvents(logEvents, before, state);
   noteHqHits(shown);
-  if (action.type === "Explore") maybeRoulette(shown, before, state, queries.getPlayer(beforeTruth, action.player).kind === "human" ? action.player : null);
+  if (action.type === "Explore") noticeChest(shown, state, fogViewer);
   observeFog(beforeTruth, truth, r.events);
   if (CHANGES_BOARD.has(action.type)) {
     const moves = movesIn(shown);
@@ -412,7 +450,7 @@ function renderAll(): void {
   else delete el("tb-end").dataset.left;
   edgeList = state.status === "playing" ? edgeTargets(state, me()) : [];
   renderInfo();
-  hud.render(state);
+  hud.render(hudState());
   refreshHighlights();
   renderUnit();
   renderCapture();
@@ -944,6 +982,7 @@ function enterOnlineGame(m: Extract<ServerMsg, { t: "sync" }>): void {
   s.queue = [];
   s.playing = false;
   aiRun++;
+  dropRoulette();
   state = m.state;
   truth = m.state;
   if (fresh || !memories.has(m.you)) {
@@ -991,9 +1030,11 @@ function applyStep(step: Step, speed = 1): Promise<void> {
   const before = state;
   state = { ...step.state, map: before.map } as GameState;
   truth = state;
-  log.addEvents(step.events, before, state);
+  if (roulette.open && step.events.some((e) => e.type === "TurnStarted")) roulette.close();
+  const delayLog = maybeRoulette(step.events, before, state, net?.client.seat ?? null, () => log.addEvents(step.events, before, state));
+  if (!delayLog) log.addEvents(step.events, before, state);
   noteHqHits(step.events);
-  maybeRoulette(step.events, before, state, net?.client.seat ?? null);
+  noticeChest(step.events, state, net?.client.seat ?? null);
   if (net?.client.seat != null) memories.get(net.client.seat)?.observe(state, step.events);
   const mine = (id: string) => (state.ships[id] ?? before.ships[id])?.owner === me();
   const moves = movesIn(step.events);
@@ -1075,5 +1116,5 @@ if (params.has("room")) {
 
 // URL に ?debug を付けたときだけ、検証用にビューを公開する(ブラウザでの自動検証が使う)
 if (params.has("debug")) {
-  (window as unknown as { __kantai: unknown }).__kantai = { view, hud, get state() { return state; }, get truth() { return truth; }, dispatch, get net() { return net; }, get ghosts() { return ghostsNow(); }, get motion() { return motion; } };
+  (window as unknown as { __kantai: unknown }).__kantai = { view, hud, get state() { return state; }, get truth() { return truth; }, dispatch, get net() { return net; }, applyStep, get ghosts() { return ghostsNow(); }, get motion() { return motion; } };
 }

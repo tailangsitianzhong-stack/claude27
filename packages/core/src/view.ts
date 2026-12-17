@@ -76,7 +76,7 @@ function shipRefs(e: GameEvent): ShipId[] {
  * 宝箱の中身を、開けた本人以外には伏せる(docs/m10-chest-roulette.md §5-1)。
  * 種類(result)・資源の増減・カードを引いたことを落とす。設計図は試合に 1 枚ずつしかないので、入手(BlueprintAcquired)は全員に見せる。
  */
-function redactChest(events: GameEvent[], viewer: PlayerId | null): GameEvent[] {
+export function redactChest(events: GameEvent[], viewer: PlayerId | null): GameEvent[] {
   const openers = new Set(events.flatMap((e) => (e.type === "ChestOpened" && e.player !== viewer ? [e.player] : [])));
   if (openers.size === 0) return events;
   const out: GameEvent[] = [];

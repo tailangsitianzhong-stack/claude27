@@ -43,7 +43,7 @@ export { buildCost, marketPrice } from "./handlers/economy";
 export { listBuildOptions, marketLimits } from "./shop";
 export type { BuildOption } from "./shop";
 export * as queries from "./queries";
-export { viewFor, HIDDEN, eventVisibleTo, eventsFor } from "./view";
+export { viewFor, HIDDEN, eventVisibleTo, eventsFor, redactChest } from "./view";
 export { SHIP_VISION, HQ_VISION, MINE_VISION, fogOn, seesAll, shipVision, visibleTiles, shipVisibleTo, visibleShipAt, visionSources, withoutHiddenShips } from "./fog";
 export { replay, Recorder, ReplayError } from "./replay";
 export type { GameRecord } from "./replay";
