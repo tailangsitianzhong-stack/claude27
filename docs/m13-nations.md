@@ -259,3 +259,9 @@ interface NationDef {
 - 哨戒艇は勝った側でもほとんど作られない(序盤の 1 隻が主)。哨戒艇の数値は「鉱山取り」として決める。
 - 戦艦の MOV 4 は弱すぎ、6 は強すぎ。5 が基準。
 - 確認: vitest 411 件・`tsc -b` 通過。
+
+## 12. N4(全体チェック)
+
+- vitest 411 件・`tsc -b` 通過。`check-online.mjs`(サーバーの通信)すべて OK。
+- ブラウザ: nations・prep・icons・mobile・ui・game・ai・fog・online・privacy・chest-online・cards・commander・capture・view・anim・markers・hex・effects・detour・chest・chest2・chest3 すべて NG なし。
+- `check-capture.cjs` はカメラが動いている最中にタップして、PC とスマホのどちらかが不定期に外れていた(国の追加が原因ではない。N1〜N3 のどの版でも同じ)。盤面を動かした後の待ちを 0.9 秒 → 2.2 秒にして、3 回連続で通ることを確認した。

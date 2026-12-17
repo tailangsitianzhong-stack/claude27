@@ -45,7 +45,7 @@ async function run(b, label, ctxOpts) {
   // スマホ: 指揮官の選択で開いた引き出しを閉じる
   if (await p.evaluate(() => document.body.classList.contains("sheet-open"))) await p.tap('#touchbar [data-panel="sheet"]');
   const info = await p.evaluate(placeBesideMine);
-  await p.waitForTimeout(900);
+  await p.waitForTimeout(2200);
   const tap = async (c) => {
     const s = await p.evaluate((c) => window.__kantai.view.tileToScreen(c), c);
     if (ctxOpts.hasTouch) await p.touchscreen.tap(s.x, s.y);
