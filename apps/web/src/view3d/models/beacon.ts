@@ -4,11 +4,11 @@ import type { Animated } from "./props";
 
 /** 光の柱の高さ(マスの幅 = 1)。宝箱の柱(最大 1.3)より高く、細い */
 export const BEAM_HEIGHT = { hq: 2.3, mine: 1.8, neutral: 1.2 } as const;
-const BEAM_R = 0.03;
+const BEAM_R = 0.05;
 const WHITE = 0xffffff;
 
-function beam(color: number, height: number, opacity: number, x = 0): { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial } {
-  const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+function beam(color: number, height: number, opacity: number, x = 0, additive = false): { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial } {
+  const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, ...(additive ? { blending: THREE.AdditiveBlending } : {}), depthWrite: false, side: THREE.DoubleSide });
   const mesh = new THREE.Mesh(new THREE.CylinderGeometry(BEAM_R * 0.6, BEAM_R, height, 8, 1, true), mat);
   mesh.position.set(x, 0.1 + height / 2, 0);
   mesh.raycast = () => {};
@@ -51,8 +51,8 @@ export function buildBeacon(spec: BeaconSpec, phase = 0): Animated {
   const neutral = spec.owner === null;
   const col = neutral ? WHITE : PLAYER_COLORS[spec.owner! % 4]!;
   const h = spec.kind === "hq" ? BEAM_HEIGHT.hq : neutral ? BEAM_HEIGHT.neutral : BEAM_HEIGHT.mine;
-  const base = neutral ? 0.16 : spec.kind === "hq" ? 0.55 : 0.45;
-  const main = beam(col, h, base);
+  const base = neutral ? 0.16 : spec.kind === "hq" ? 0.85 : 0.75;
+  const main = beam(col, h, base, 0, neutral); // 持ち主の色は、海の青に混ざらないよう加算合成にしない
   root.add(main.mesh);
   if (!neutral) root.add(ring(col, spec.kind === "hq" ? 0.5 : 0.36, 0.55));
   anim.push((t) => {

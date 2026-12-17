@@ -1,5 +1,5 @@
 /** 色の定義(プレイヤー色は旗の形でも区別する: design.md §12.6) */
-export const PLAYER_COLORS = [0x3b82f6, 0xef4444, 0xeab308, 0xf1f5f9] as const;
+export const PLAYER_COLORS = [0x3b82f6, 0xef4444, 0xeab308, 0x22c55e] as const;
 export const PLAYER_SHAPES = ["○", "△", "□", "◇"] as const;
 
 export const TERRAIN_COLORS = {
