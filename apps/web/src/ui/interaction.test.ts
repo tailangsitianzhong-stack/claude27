@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { applyAction, createGame, queries } from "@kantai/core";
+import { applyAction, createGame, neighborsOf, queries } from "@kantai/core";
 import type { Coord, GameState } from "@kantai/core";
-import { key, planFor, previewAt, resolveClick } from "./interaction";
+import { captureOffer, key, planFor, previewAt, resolveClick } from "./interaction";
+import { captureHtml, placePopup } from "./capturePopup";
 
 const game = (seed = 3): GameState =>
   createGame({ seed, players: [0, 1, 2, 3].map((i) => ({ name: `P${i}`, kind: "human" as const })) }).state;
@@ -112,5 +113,73 @@ describe("盤面のクリック解釈", () => {
         }
       }
     }
+  });
+});
+
+describe("鉱山の占領(隣のマスの艦。ポップアップで実行)", () => {
+  /** 手番の人の艦を 2 隻、同じ中立の鉱山の隣へ置く */
+  const setup = () => {
+    const s = structuredClone(game());
+    const pid = queries.currentPlayerId(s);
+    const mine = Object.values(s.mines).find((m) => m.owner === null && neighborsOf(s.map, m.pos, 0).filter((c) => queries.isFreeTile(s, c)).length >= 2)!;
+    const spots = neighborsOf(s.map, mine.pos, 0).filter((c) => queries.isFreeTile(s, c));
+    const [a, b] = queries.shipsOf(s, pid);
+    a!.pos = spots[0]!;
+    b!.pos = spots[1]!;
+    a!.hp = 5;
+    b!.hp = 9;
+    return { s, pid, mine, a: a!, b: b! };
+  };
+
+  it("艦を選ぶと、占領できる鉱山が計画に入る。タップは行動にならず(ポップアップで実行)、選択はそのまま", () => {
+    const { s, pid, mine, a } = setup();
+    const sel = { kind: "ship", shipId: a.id } as const;
+    expect([...planFor(s, pid, sel).captures]).toEqual([[key(mine.pos), mine.id]]);
+    const r = resolveClick(s, pid, sel, mine.pos);
+    expect(r.action).toBeNull();
+    expect(r.selection).toEqual(sel);
+  });
+
+  it("ポップアップの中身: 占領できる艦は HP の高い順。ボタンの行動は core が受理し、実行すると艦は行動済みで候補から外れる", () => {
+    const { s, pid, mine, a, b } = setup();
+    const offer = captureOffer(s, pid, mine.pos)!;
+    expect(offer.ships.map((x) => x.id)).toEqual([b.id, a.id]); // b の HP が高い
+    const act = { type: "CaptureMine", player: pid, shipId: offer.ships[0]!.id, mineId: mine.id } as const;
+    const res = applyAction(s, act);
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(captureOffer(res.state, pid, mine.pos)).toBeNull(); // 占領中の鉱山はもう始められない
+  });
+
+  it("占領できないとき(隣にいない・自分の鉱山・行動済み)は null", () => {
+    const { s, pid, mine, a, b } = setup();
+    a.acted = true;
+    b.acted = true;
+    expect(captureOffer(s, pid, mine.pos)).toBeNull();
+    const far = structuredClone(game());
+    expect(captureOffer(far, queries.currentPlayerId(far), Object.values(far.mines)[0]!.pos)).toBeNull();
+    expect(captureOffer(far, queries.currentPlayerId(far), { x: 0, y: 0 })).toBeNull();
+    expect(captureOffer(far, queries.currentPlayerId(far), null)).toBeNull();
+  });
+
+  it("ポップアップの HTML: 艦が 2 隻なら選択ボタン、1 隻なら 1 行。ボタンに鉱山と艦の ID が入る。絵文字は使わない", () => {
+    const { s, pid, mine, a, b } = setup();
+    const two = captureHtml(s, captureOffer(s, pid, mine.pos)!, a.id);
+    expect(two.match(/data-act="cp-pick"/g)).toHaveLength(2);
+    expect(two).toContain(`data-act="cp-go" data-ship="${a.id}" data-mine="${mine.id}"`);
+    b.acted = true;
+    const one = captureHtml(s, captureOffer(s, pid, mine.pos)!, a.id);
+    expect(one).not.toContain("cp-pick");
+    expect(one).toContain("占領する");
+    expect(/\p{Extended_Pictographic}/u.test(one.replace(/<svg[\s\S]*?<\/svg>/g, ""))).toBe(false);
+  });
+
+  it("ポップアップの位置: 鉱山の上に出し、上に入らなければ下。端とタッチバーで見切れない", () => {
+    const size = { w: 232, h: 160 };
+    const view = { w: 390, h: 800, bottomInset: 64 };
+    expect(placePopup({ x: 200, y: 400 }, size, view)).toEqual({ left: 84, top: 210 });
+    expect(placePopup({ x: 5, y: 400 }, size, view).left).toBe(8);
+    expect(placePopup({ x: 385, y: 400 }, size, view).left).toBe(390 - 232 - 8);
+    expect(placePopup({ x: 200, y: 60 }, size, view).top).toBe(90); // 上に入らない → 下
+    expect(placePopup({ x: 200, y: 790 }, size, view).top).toBeLessThanOrEqual(800 - 64 - 160);
   });
 });

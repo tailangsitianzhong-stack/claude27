@@ -8,7 +8,8 @@ import { activeSummary, cardTargetTiles, needsBoardTarget, playAction } from "./
 import { auraTiles, commanderSummary } from "./ui/commander";
 import { buildGalleryState } from "./gallery";
 import { Hud } from "./ui/hud";
-import { type Selection, key, planFor, previewAt, resolveClick } from "./ui/interaction";
+import { type Selection, captureOffer, key, planFor, previewAt, resolveClick } from "./ui/interaction";
+import { captureHtml, placePopup } from "./ui/capturePopup";
 import { Log } from "./ui/log";
 import { type MotionMode, MOTION_LABEL, MOTION_SCALE, loadMotion, nextMotion, saveMotion } from "./ui/motionSetting";
 import { FogMemory } from "./ui/fogMemory";
@@ -36,6 +37,7 @@ const stage = el("stage");
 const infoEl = el("info");
 const hoverEl = el("hover");
 const unitEl = el("unit");
+const captureEl = el("capture");
 
 const params = new URLSearchParams(location.search);
 const GALLERY = params.has("gallery");
@@ -254,7 +256,7 @@ setInterval(() => {
 }, 200);
 
 /** 盤面(艦・鉱山・宝箱)が変わりうる行動か */
-const CHANGES_BOARD = new Set<Action["type"]>(["MoveShip", "Attack", "Explore", "HQFire", "EndTurn", "UpgradeMine", "PlayCard", "AssignCommander", "CommanderSkill"]);
+const CHANGES_BOARD = new Set<Action["type"]>(["MoveShip", "Attack", "Explore", "HQFire", "EndTurn", "UpgradeMine", "PlayCard", "AssignCommander", "CommanderSkill", "CaptureMine"]);
 
 /** 行動を core に渡す。失敗したら理由の文字列を返す */
 function dispatch(action: Action): string | null {
@@ -277,6 +279,7 @@ function dispatch(action: Action): string | null {
   if (state.status === "finished") return finish(r.events);
   if (action.type === "EndTurn") {
     sel = null;
+    closeCapture();
     pendingCard = null;
     hud.setPendingCard(null);
     beginTurn();
@@ -339,6 +342,7 @@ function renderAll(): void {
   hud.render(state);
   refreshHighlights();
   renderUnit();
+  renderCapture();
 }
 
 function renderInfo(): void {
@@ -431,6 +435,7 @@ function refreshHighlights(): void {
   view.setHighlight("move", [...plan.moves.values()].map((m) => m.pos));
   view.setHighlight("attack", toCoords(plan.attacks.keys()));
   view.setHighlight("explore", toCoords(plan.explores.keys()));
+  view.setHighlight("capture", toCoords(plan.captures.keys()));
 }
 
 function renderUnit(): void {
@@ -493,6 +498,8 @@ view.onClick((t) => {
     else cancelCard();
     return;
   }
+  const wasOpen = capture;
+  closeCapture();
   const r = resolveClick(state, pid, sel, t);
   if (r.action && sel?.kind === "ship" && view.isMoving(sel.shipId)) return hud.showMessage("移動が終わるまで待ってください");
   if (r.action && TOUCH && t && (r.action.type === "Attack" || r.action.type === "HQFire")) {
@@ -510,6 +517,15 @@ view.onClick((t) => {
     if (err) hud.showMessage(err);
     return;
   }
+  // 鉱山をタップ: 隣に行動できる自艦がいれば、占領のポップアップを出す(同じ鉱山をもう一度タップで閉じる)
+  const offer = captureOffer(state, pid, t);
+  if (offer && wasOpen?.mineId !== offer.mine.id) {
+    const keepShip = sel?.kind === "ship" ? sel.shipId : undefined;
+    openCapture(offer.mine.id, keepShip);
+  } else if (t && !offer && wasOpen === null) {
+    const m = queries.mineAt(state, t);
+    if (m && m.owner !== pid && m.capture === null) hud.showMessage("艦を鉱山の隣へ動かすと、占領できます", "ok");
+  }
   sel = r.selection;
   const mine = sel?.kind === "tile" ? queries.mineAt(state, sel.tile) : undefined;
   hud.setSelectedMine(mine ? mine.id : null);
@@ -520,12 +536,82 @@ view.onClick((t) => {
 /** 選択・カードの取消(Esc キーと、画面の「選択解除」ボタン) */
 function clearSelection(): void {
   cancelCard();
+  closeCapture();
   sel = null;
   armedAttack = null;
   hud.setSelectedMine(null);
   refreshHighlights();
   renderUnit();
 }
+
+// ------------------------------------------------------------ 鉱山の占領ポップアップ
+
+/** 開いているポップアップ(鉱山と、占領に使う艦) */
+let capture: { mineId: string; shipId: string } | null = null;
+
+function openCapture(mineId: string, preferShip?: string): void {
+  const mine = state.mines[mineId];
+  const offer = mine ? captureOffer(state, me(), mine.pos) : null;
+  if (!offer) return;
+  capture = { mineId, shipId: offer.ships.some((s) => s.id === preferShip) ? preferShip! : offer.ships[0]!.id };
+  renderCapture();
+}
+
+function closeCapture(): void {
+  capture = null;
+  captureEl.style.display = "none";
+}
+
+/** 盤面が変わったとき: 占領できなくなっていれば閉じ、艦の選択・表示を合わせる */
+function renderCapture(): void {
+  if (!capture) return;
+  const mine = state.mines[capture.mineId];
+  const offer = mine && lockReason() === null && !isAiTurn() ? captureOffer(state, me(), mine.pos) : null;
+  if (!offer) return closeCapture();
+  if (!offer.ships.some((s) => s.id === capture!.shipId)) capture.shipId = offer.ships[0]!.id;
+  captureEl.innerHTML = captureHtml(state, offer, capture.shipId);
+  captureEl.style.display = "";
+  placeCapture();
+}
+
+/** ポップアップを鉱山のマスの近くに置く(カメラが動いても追う) */
+function placeCapture(): void {
+  if (!capture) return;
+  const mine = state.mines[capture.mineId];
+  const s = mine ? view.tileToScreen(mine.pos) : null;
+  if (!s) {
+    captureEl.style.visibility = "hidden";
+    return;
+  }
+  const bottomInset = COMPACT() ? 64 : 8;
+  const at = placePopup(s, { w: captureEl.offsetWidth, h: captureEl.offsetHeight }, { w: window.innerWidth, h: window.innerHeight, bottomInset });
+  captureEl.style.left = `${Math.round(at.left)}px`;
+  captureEl.style.top = `${Math.round(at.top)}px`;
+  captureEl.style.visibility = "visible";
+}
+view.onFrame(placeCapture);
+
+captureEl.addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>("[data-act]");
+  if (!b || !capture) return;
+  if (b.dataset.act === "cp-close") return clearSelection();
+  if (b.dataset.act === "cp-pick") {
+    capture.shipId = b.dataset.ship!;
+    sel = { kind: "ship", shipId: capture.shipId };
+    refreshHighlights();
+    renderUnit();
+    return renderCapture();
+  }
+  if (b.dataset.act === "cp-go") {
+    const err = userDispatch({ type: "CaptureMine", player: me(), shipId: b.dataset.ship!, mineId: b.dataset.mine! });
+    if (err) return hud.showMessage(err);
+    closeCapture();
+    sel = null;
+    hud.setSelectedMine(null);
+    refreshHighlights();
+    renderUnit();
+  }
+});
 
 // ------------------------------------------------------------ 狭い画面(スマホ)の操作
 

@@ -18,6 +18,7 @@ export const HIGHLIGHT_COLORS = {
   move: 0x5ff0c0, // 海の青に紛れない色
   attack: 0xff5252,
   explore: 0xffa94d,
+  capture: 0xff6fb5, // 占領できる鉱山
   card: 0xd08bff, // カードの対象にできるマス
   trap: 0xc2410c, // 自分の機雷(持ち主にだけ見える)
   aura: 0xffb300, // 指揮官のオーラが届くマス

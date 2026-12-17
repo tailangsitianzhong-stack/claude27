@@ -27,7 +27,10 @@ export function renderUnitPanel(
     }
     const st = effectiveStats(state, ship);
     const left = Math.max(0, st.mov - ship.moveUsed);
-    const status = ship.traitState.explored
+    const capturing = Object.values(state.mines).some((m) => m.capture?.shipId === ship.id);
+    const status = capturing
+      ? `${icon("ui:capture", { size: 14 })}占領中`
+      : ship.traitState.explored
       ? `${icon("st:acted", { size: 14 })}探索済み`
       : ship.acted
         ? `${icon("st:acted", { size: 14 })}行動済み`
@@ -50,6 +53,6 @@ export function renderUnitPanel(
        <small>${iconValue("res:powder", preview.powderCost, { size: 14 })}${[...preview.breakdown.atk, ...preview.breakdown.ignoreArmor, ...preview.breakdown.factor]
          .map((m) => ` / ${esc(m.source)}`)
          .join("")}</small></div>`
-    : `<div class="pv hint">青 = 移動、赤 = 攻撃、橙 = 宝箱を開ける</div>`;
+    : `<div class="pv hint">青 = 移動、赤 = 攻撃、橙 = 宝箱を開ける、桃 = 占領できる鉱山</div>`;
   el.innerHTML = body + pv;
 }

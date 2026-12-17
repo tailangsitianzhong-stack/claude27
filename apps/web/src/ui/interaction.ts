@@ -2,7 +2,9 @@ import {
   type Action,
   type Coord,
   type GameState,
+  type Mine,
   type PlayerId,
+  type Ship,
   type Unit,
   attackableTargets,
   computeAttack,
@@ -30,14 +32,16 @@ export interface Plan {
   attacks: Map<string, { target: Unit; preview: AttackPreview }>;
   /** 開けられる宝箱のマス → 宝箱 ID */
   explores: Map<string, string>;
+  /** 占領を始められる鉱山のマス → 鉱山 ID(ポップアップを出す。タップですぐには実行しない) */
+  captures: Map<string, string>;
 }
 
-const EMPTY: Plan = { moves: new Map(), attacks: new Map(), explores: new Map() };
+const EMPTY: Plan = { moves: new Map(), attacks: new Map(), explores: new Map(), captures: new Map() };
 
 /** 選択中のユニットが、いまできること。表示(ハイライト)とクリックの解釈の両方が使う唯一の情報源 */
 export function planFor(state: GameState, pid: PlayerId, sel: Selection): Plan {
   if (!sel || state.status === "finished") return EMPTY;
-  const plan: Plan = { moves: new Map(), attacks: new Map(), explores: new Map() };
+  const plan: Plan = { moves: new Map(), attacks: new Map(), explores: new Map(), captures: new Map() };
   const addAttacks = (attacker: Unit) => {
     for (const t of attackableTargets(state, attacker)) {
       const pos = t.target.kind === "ship" ? t.target.ship.pos : state.players[t.target.owner]!.hq.pos;
@@ -58,8 +62,27 @@ export function planFor(state: GameState, pid: PlayerId, sel: Selection): Plan {
         if (!c.opened && distance(state.map, c.pos, ship.pos) === 1) plan.explores.set(key(c.pos), c.id);
       }
     }
+    for (const m of queries.capturableMines(state, ship)) plan.captures.set(key(m.pos), m.id);
   }
   return plan;
+}
+
+/** 鉱山のポップアップの中身: その鉱山を、いま占領を始められる自分の艦(HP の高い順) */
+export interface CaptureOffer {
+  mine: Mine;
+  ships: Ship[];
+}
+
+/** そのマスの鉱山を占領できる自艦がいれば、ポップアップの中身を返す(なければ null) */
+export function captureOffer(state: GameState, pid: PlayerId, tile: Coord | null): CaptureOffer | null {
+  if (!tile || state.status === "finished") return null;
+  const mine = queries.mineAt(state, tile);
+  if (!mine) return null;
+  const ships = queries
+    .shipsOf(state, pid)
+    .filter((s) => queries.capturableMines(state, s).some((m) => m.id === mine.id))
+    .sort((a, b) => b.hp - a.hp || a.id.localeCompare(b.id));
+  return ships.length > 0 ? { mine, ships } : null;
 }
 
 /**
@@ -87,6 +110,8 @@ export function resolveClick(
     }
     const chestId = plan.explores.get(k);
     if (chestId) return { action: { type: "Explore", player: pid, shipId: sel.shipId, chestId }, selection: sel };
+    // 鉱山は、ポップアップの「占領する」で実行する(選択はそのまま)
+    if (plan.captures.has(k)) return { action: null, selection: sel };
     const move = plan.moves.get(k);
     if (move) return { action: { type: "MoveShip", player: pid, shipId: sel.shipId, path: move.path }, selection: sel };
   }

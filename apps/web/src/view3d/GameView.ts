@@ -182,7 +182,7 @@ export class GameView {
     const yaw0 = startYaw ?? yawOf(pts[1]!.x - pts[0]!.x, pts[1]!.z - pts[0]!.z);
     const n = state.map.size;
     const onPath = new Set(tiles.map((t) => t.y * n + t.x));
-    // 鉱山・宝箱のマスは、海でも船体が重なって見えるので、経路のマス以外では避ける(ほかの艦は避けない: 港の前に並んでいて、避けると大回りできない)
+    // 鉱山・宝箱のマスは入れない(経路には入らない)が、旋回で船体がかすめると重なって見えるので、足跡も避ける(ほかの艦は避けない: 港の前に並んでいて、避けると大回りできない)
     const solid = new Set<number>();
     for (const o of [...Object.values(state.mines), ...Object.values(state.chests)]) solid.add(o.pos.y * n + o.pos.x);
     const pointClear = (x: number, z: number): boolean => {
@@ -218,6 +218,12 @@ export class GameView {
     this.highlights?.clearAll();
     this.setHover(this.hovered);
   }
+
+  /** 毎フレーム、描画のあとに呼ぶ(マスに付くポップアップの位置合わせ用) */
+  onFrame(cb: () => void): void {
+    this.frameCb = cb;
+  }
+  private frameCb: (() => void) | null = null;
 
   onHover(cb: TileCallback): void {
     this.hoverCb = cb;
@@ -350,6 +356,7 @@ export class GameView {
     this.sun.position.set(f.x - 8, 22, f.z + 6);
     this.sun.target.position.set(f.x, 0, f.z);
     this.renderer.render(this.scene, this.rig.camera);
+    this.frameCb?.();
   }
 
   private bindInput(): void {

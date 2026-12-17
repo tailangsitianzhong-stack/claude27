@@ -68,6 +68,8 @@ export const DRAWN: Record<string, string> = {
   "ui:rotr": rotCw,
   "ui:rotl": `<g transform="matrix(-1 0 0 1 24 0)">${rotCw}</g>`,
   // 選択の解除: 丸に ×
+  // 鉱山の占領: 岩場に立てた旗(人は描かない)
+  "ui:capture": `<path d="M3.2 21h17.6" stroke="${L}" stroke-width="4.4" stroke-linecap="round"/><path d="M3.2 21h17.6" stroke="#b08968" stroke-width="2.2" stroke-linecap="round"/><path d="M7.4 21V3.4" stroke="${L}" stroke-width="4.2" stroke-linecap="round"/><path d="M7.4 21V3.4" stroke="#eceff1" stroke-width="2" stroke-linecap="round"/><path d="M8.4 4.2c3.6-1.8 5.6 1.6 9.2 0 .8-.4 1.6-.4 2.2-.2v8.2c-.6-.2-1.4-.2-2.2.2-3.6 1.8-5.6-1.6-9.2 0z" fill="#ff7043" ${stroke}/>`,
   "ui:clear": `<circle cx="12" cy="12" r="9.2" fill="#546e7a" ${stroke}/><path d="m8.4 8.4 7.2 7.2m0-7.2-7.2 7.2" stroke="${HI}" stroke-width="2.4" stroke-linecap="round"/>`,
   // ターン終了: 次へ(三角 + 縦棒)
   "ui:endturn": `<path d="M4.6 4.8 15.2 12 4.6 19.2z" fill="${HI}" ${stroke}/><rect x="16.2" y="4.8" width="3.4" height="14.4" rx=".8" fill="${HI}" ${stroke}/>`,

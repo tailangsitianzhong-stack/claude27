@@ -15,7 +15,7 @@ export const FIXED_IDS = [
   // 状態・指標
   "st:round", "st:time", "st:fleet", "st:level", "st:kills", "st:cooldown", "st:acted", "st:injured", "st:offline", "st:cpu",
   // 操作
-  "ui:menu", "ui:info", "ui:rotl", "ui:rotr", "ui:clear", "ui:endturn", "ui:build", "ui:market", "ui:hand", "ui:commander", "ui:sell", "ui:unknown", "ui:fog",
+  "ui:menu", "ui:info", "ui:rotl", "ui:rotr", "ui:clear", "ui:endturn", "ui:build", "ui:market", "ui:hand", "ui:commander", "ui:sell", "ui:unknown", "ui:fog", "ui:capture",
   // 盤面の物
   "map:mine-gold", "map:mine-iron", "map:mine-rich", "map:chest", "map:trap", "map:hq", "map:spotted",
   // 指揮官の系統
