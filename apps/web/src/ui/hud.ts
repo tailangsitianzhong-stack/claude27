@@ -136,7 +136,7 @@ export class Hud {
     const leftAttr = left > 0 ? `data-left="${left}"` : "";
     const fleet = queries.fleetCount(state, pid);
     this.bar.innerHTML = `
-      <span class="who" style="--pc:${hex(PLAYER_COLORS[pid]!)}"><span class="shape">${PLAYER_SHAPES[pid]}</span>${esc(p.name)}</span>
+      <span class="who" style="--pc:${hex(PLAYER_COLORS[pid]!)}"><span class="shape">${PLAYER_SHAPES[pid]}</span>${p.nation ? icon(`nation:${p.nation}`, { size: 20 }) : ""}${esc(p.name)}</span>
       <span class="tm" data-tip="持ち時間">${icon("st:time", { size: 18, tip: false })}<span class="timer"></span></span>
       <span class="round" data-tip="ラウンド ${state.round}/${state.config.roundLimit}">${icon("st:round", { size: 18, tip: false })}<b>${state.round}</b>/${state.config.roundLimit}</span>
       ${res("gold", "金", "gold")}${res("iron", "鉄", "iron")}${res("powder", "火薬", "powder")}
@@ -338,7 +338,7 @@ function shipCard(o: BuildOption, have: Resources): string {
   const traits = d.traits
     .map((t) => `<span class="trait ${t === "thin_deck" ? "weak" : ""}">${icon(`trait:${t}`, { size: 18, tip: false })}<span><b>${esc(TRAIT_TEXT[t].name)}</b> ${esc(TRAIT_TEXT[t].desc)}</span></span>`)
     .join("");
-  const nation = d.nation ? `<small>${NATION_NAME[d.nation]}</small>` : "";
+  const nation = d.nation ? `${icon(`nation:${d.nation}`, { size: 18, tip: false })}<small>${NATION_NAME[d.nation]}</small>` : "";
   return `<div class="ship r-${d.rarity} ${o.canBuild ? "" : "off"}"><div class="sp">${icon(`ship:${d.id}`, { size: 72, tip: false })}</div><div class="sb">
     <div class="head"><span class="badge">${RARITY_LABEL[d.rarity]}</span><b>${esc(d.name)}</b>${nation}
       <span class="cost"><span class="${short(o.cost.iron, have.iron)}">${iconValue("res:iron", o.cost.iron, { size: 16 })}</span>

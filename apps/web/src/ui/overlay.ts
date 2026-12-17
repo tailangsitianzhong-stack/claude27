@@ -260,7 +260,7 @@ export class Overlay {
         }).join("");
         const state = v.mine === null ? "" : v.mine === id ? " chosen" : " off";
         return `<div class="pcard ncard${state}" data-nation="${n.id}"><div class="pbd">
-          <div class="phead"><span class="nchip" style="background:${n.colors[0]};border-color:${n.colors[1]}"></span><b>${esc(n.name)}</b></div>
+          <div class="phead">${icon(`nation:${n.id}`, { size: 34, tip: false })}<b>${esc(n.name)}</b></div>
           <div class="ptext">${esc(n.theme)}</div>
           <div class="ptext"><b>${esc(n.passive.name)}</b> ${esc(n.passive.text)}</div>
           <table class="ntab"><tr><th></th><th>艦</th><th>HP</th><th>ATK</th><th>ARM</th><th>RNG</th><th>MOV</th></tr>${rows}</table>

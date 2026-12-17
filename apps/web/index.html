@@ -24,6 +24,9 @@
       #bar { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 14px; align-items: center; background: rgba(8,24,40,.86); border: 1px solid rgba(160,200,235,.3); border-radius: 10px; padding: 7px 14px; font-size: 14px; white-space: nowrap; }
       #bar b { font-size: 16px; }
       #bar .who { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+      #info .nations { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      #info .nrow { display: inline-flex; align-items: center; gap: 3px; }
+      #info .nrow .shape { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--pc); color: #0a2038; font-size: 11px; }
       #bar .shape { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--pc); color: #0a2038; font-size: 14px; }
       #bar .round, #bar .fleet { color: #b7cfe4; }
       #bar .res { display: inline-flex; align-items: center; gap: 5px; }
@@ -60,6 +63,9 @@
       #shop .badge { font-size: 10px; background: rgba(255,255,255,.15); border-radius: 4px; padding: 0 5px; }
       #shop .short { color: #ff8a80; font-weight: 600; }
       #shop .head .cost .icv { gap: 2px; }
+      #shop .head .ic[aria-label] + small, #shop .head small { white-space: nowrap; }
+      #shop .head { flex-wrap: wrap; }
+      #shop .head > b { min-width: 0; }
       #shop .mrow > span { display: inline-flex; align-items: center; gap: 4px; } #shop .mrow button { display: inline-flex; align-items: center; gap: 4px; } #shop .mrow .arr { opacity: .7; }
       #shop .mine b { display: inline-flex; align-items: center; gap: 4px; } #shop .mine button, #shop > button[data-act=expand] { display: inline-flex; align-items: center; gap: 4px; }
       #shop .sell { display: inline-flex; align-items: center; gap: 3px; }
@@ -180,7 +186,7 @@
       #overlay .pcard .pdone { margin-top: 6px; color: #ffd166; font-weight: 700; }
       #overlay .ncards { grid-template-columns: repeat(2, 1fr); }
       #overlay .ncard { border-left-width: 4px; }
-      #overlay .nchip { display: inline-block; width: 16px; height: 16px; border-radius: 4px; border: 2px solid; vertical-align: -3px; }
+      #overlay .ncard .phead .ic { flex: none; }
       #overlay .ntab { width: 100%; border-collapse: collapse; font-size: 11px; color: #dbe7f2; margin-top: 4px; }
       #overlay .ntab th, #overlay .ntab td { padding: 2px 4px; border-bottom: 1px solid rgba(160,200,235,.15); text-align: right; white-space: nowrap; }
       #overlay .ntab td:nth-child(2), #overlay .ntab th:nth-child(2), #overlay .ntab td:first-child { text-align: left; }

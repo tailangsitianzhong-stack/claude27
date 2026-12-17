@@ -4,7 +4,7 @@ import { DRAWN, hasIcon, icon, iconLabel, installSprite, installTooltips, kindOf
 
 const GROUPS: Record<string, string> = {
   res: "資源", stat: "能力値", st: "状態・指標", ui: "操作", map: "盤面の物", theme: "指揮官の系統",
-  ship: "艦", card: "カード", cmd: "指揮官", skill: "スキル", trait: "特性",
+  ship: "艦", card: "カード", cmd: "指揮官", skill: "スキル", trait: "特性", nation: "国の紋",
 };
 
 installSprite();

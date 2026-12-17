@@ -37,6 +37,23 @@ const STYLE: Record<string, Style> = {
   missouri: { tower: "block", funnels: 2, barrels: 3, turret: 1.1 },
   yamato: { tower: "pagoda", funnels: 1, barrels: 3, turret: 1.15, width: 0.34 },
   iowa: { tower: "block", funnels: 2, barrels: 3, turret: 1.1, width: 0.26 },
+  // 国の汎用艦(M13): 国の特徴を艦橋・煙突・砲の数で出す(日本=パゴダ、英国=三脚檣、米国=箱型・3 連装、ドイツ=1 本煙突・太い砲塔)
+  jp_patrol: { tower: "slim", funnels: 1, barrels: 1 },
+  jp_destroyer: { tower: "slim", funnels: 3, barrels: 1 },
+  jp_cruiser: { tower: "pagoda", funnels: 2, barrels: 2 },
+  jp_battleship: { tower: "pagoda", funnels: 2, barrels: 2, turret: 1.05 },
+  us_patrol: { tower: "slim", funnels: 1, barrels: 1 },
+  us_destroyer: { tower: "slim", funnels: 2, barrels: 1 },
+  us_cruiser: { tower: "block", funnels: 2, barrels: 3 },
+  us_battleship: { tower: "block", funnels: 2, barrels: 3, turret: 1.05 },
+  uk_patrol: { tower: "slim", funnels: 1, barrels: 1, width: 0.19 },
+  uk_destroyer: { tower: "tripod", funnels: 1, barrels: 2 },
+  uk_cruiser: { tower: "tripod", funnels: 2, barrels: 2 },
+  uk_battleship: { tower: "tripod", funnels: 2, barrels: 2, turret: 1.05 },
+  de_patrol: { tower: "slim", funnels: 1, barrels: 1 },
+  de_destroyer: { tower: "block", funnels: 1, barrels: 1 },
+  de_cruiser: { tower: "block", funnels: 1, barrels: 2 },
+  de_battleship: { tower: "block", funnels: 1, barrels: 3, turret: 1.1 },
 };
 const DEFAULT_STYLE: Style = { tower: "block", funnels: 1, barrels: 2 };
 

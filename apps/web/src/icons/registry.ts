@@ -3,7 +3,7 @@
  * 「画面に出しうる物」から機械的に作る(艦・カード・指揮官・特性はデータから)ので、データが増えると、絵の付け忘れがテストで見つかる。
  * ID は「種類:名前」。絵がまだない ID は PENDING に載せる(段階ごとに減らしていく)。
  */
-import { CARD_DEFS, COMMANDER_DEFS, SHIP_CLASSES } from "@kantai/core";
+import { CARD_DEFS, COMMANDER_DEFS, NATION_DEFS, SHIP_CLASSES } from "@kantai/core";
 import { TRAIT_TEXT } from "../ui/text";
 
 /** 手で決めている ID(名前はあとで labels.ts に) */
@@ -33,6 +33,7 @@ export function requiredIds(): string[] {
     ...CARD_DEFS.map((c) => `card:${c.id}`),
     ...COMMANDER_DEFS.flatMap((c) => [`cmd:${c.id}`, `skill:${c.id}`]),
     ...Object.keys(TRAIT_TEXT).map((id) => `trait:${id}`),
+    ...NATION_DEFS.map((n) => `nation:${n.id}`),
   ];
 }
 

@@ -1,5 +1,5 @@
 /** アイコンの名前(読み上げ・長押しの説明用)。艦・カード・指揮官・特性の名前はデータから引く */
-import { CARD_DEFS, COMMANDER_DEFS, SHIP_CLASSES } from "@kantai/core";
+import { CARD_DEFS, COMMANDER_DEFS, SHIP_CLASSES, getNationDef } from "@kantai/core";
 import { TRAIT_TEXT } from "../ui/text";
 
 const FIXED: Record<string, string> = {
@@ -21,6 +21,7 @@ export function iconLabel(id: string): string {
     case "card": return CARD_DEFS.find((c) => c.id === name)?.name ?? id;
     case "cmd": return COMMANDER_DEFS.find((c) => c.id === name)?.name ?? id;
     case "skill": return COMMANDER_DEFS.find((c) => c.id === name)?.skill.name ?? id;
+    case "nation": return getNationDef(name)?.name ?? id;
     case "trait": return TRAIT_TEXT[name as keyof typeof TRAIT_TEXT]?.name ?? id;
     default: return id;
   }

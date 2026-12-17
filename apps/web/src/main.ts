@@ -486,6 +486,7 @@ function renderInfo(): void {
     <div class="row">艦の動き <button id="motion-mode" class="kind" aria-label="艦の動きの速さを切り替える">${MOTION_LABEL[motionMode]}</button></div>
     <div class="row">効果音 <button id="sound-mode" class="kind" aria-label="効果音のオンとオフを切り替える">${sfx.enabled ? "オン" : "オフ"}</button></div>
     <div class="row">手番 <b>${PLAYER_SHAPES[cur.id]} ${cur.name}</b></div>
+    ${state.players.some((p) => p.nation) ? `<div class="row nations">国 ${state.players.map((p) => (p.nation ? `<span class="nrow" style="--pc:#${PLAYER_COLORS[p.id]!.toString(16).padStart(6, "0")}"><span class="shape">${PLAYER_SHAPES[p.id]}</span>${icon(`nation:${p.nation}`, { size: 22 })}</span>` : "")).join("")}</div>` : ""}
     <div class="row">${state.field ? icon(`card:${state.field.defId}`, { size: 28 }) : "場"} <b>${field ? esc(field) : "なし"}</b></div>
     ${cmdLine ? `<div class="row">${icon(queries.getPlayer(state, me()).commander ? `cmd:${queries.getPlayer(state, me()).commander!.defId}` : "ui:commander", { size: 22 })} 指揮官 <b>${esc(cmdLine)}</b></div>` : ""}
     ${effects.length ? `<div class="row eff">効果 ${effects.map((e) => `<b>${esc(e)}</b>`).join(" ・ ")}</div>` : ""}`;
