@@ -213,7 +213,11 @@ interface NetSession {
 let net: NetSession | null = null;
 
 /** 画面の主語: オンラインなら自分の席、ホットシートなら手番の人 */
-const me = () => (net && net.client.seat !== null ? net.client.seat : currentPid());
+/**
+ * この端末の人。オンラインは自分の席、ホットシートは「いま遊んでいる人」(CPU の手番中は直前の人)。
+ * メニュー・資源バー・手札・選択は、いつもこの人のものだけを映す(他人の資源・手札・造船は見せない)。
+ */
+const me = () => (net && net.client.seat !== null ? net.client.seat : (fogViewer ?? currentPid()));
 
 // ------------------------------------------------------------ ゲームの開始・進行
 
@@ -443,7 +447,8 @@ function finish(events: GameEvent[]): null {
 function renderAll(): void {
   view.setViewer(me());
   renderFog();
-  hud.setLocked(net ? lockReason() : null);
+  hud.viewer = me();
+  hud.setLocked(lockReason());
   el("tb-end").toggleAttribute("disabled", lockReason() !== null);
   const left = lockReason() === null && state.status === "playing" ? idleShips(state, me()).length : 0;
   if (left > 0) el("tb-end").dataset.left = String(left);
@@ -459,7 +464,7 @@ function renderAll(): void {
 function renderInfo(): void {
   const cur = queries.getPlayer(state, currentPid());
   const { field, effects } = activeSummary(state);
-  const cmdLine = commanderSummary(state, cur.id);
+  const cmdLine = commanderSummary(state, me());
   infoEl.innerHTML = `<h1>戦艦カードバトル</h1>
     ${net ? netInfo() : `<div class="row">マップ seed <b>${seed}</b>(${state.players.length} 人)</div>`}
     ${state.config.fog ? `<div class="row">${icon("ui:fog", { size: 22 })} 戦場の霧 <b>あり</b></div>` : ""}
@@ -467,7 +472,7 @@ function renderInfo(): void {
     <div class="row">効果音 <button id="sound-mode" class="kind" aria-label="効果音のオンとオフを切り替える">${sfx.enabled ? "オン" : "オフ"}</button></div>
     <div class="row">手番 <b>${PLAYER_SHAPES[cur.id]} ${cur.name}</b></div>
     <div class="row">${state.field ? icon(`card:${state.field.defId}`, { size: 28 }) : "場"} <b>${field ? esc(field) : "なし"}</b></div>
-    ${cmdLine ? `<div class="row">${icon(cur.commander ? `cmd:${cur.commander.defId}` : "ui:commander", { size: 22 })} 指揮官 <b>${esc(cmdLine)}</b></div>` : ""}
+    ${cmdLine ? `<div class="row">${icon(queries.getPlayer(state, me()).commander ? `cmd:${queries.getPlayer(state, me()).commander!.defId}` : "ui:commander", { size: 22 })} 指揮官 <b>${esc(cmdLine)}</b></div>` : ""}
     ${effects.length ? `<div class="row eff">効果 ${effects.map((e) => `<b>${esc(e)}</b>`).join(" ・ ")}</div>` : ""}`;
 }
 

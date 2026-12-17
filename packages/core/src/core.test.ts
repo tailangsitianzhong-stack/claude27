@@ -21,6 +21,7 @@ import {
   rotate90,
   toQuadrant,
   viewFor,
+  eventsFor,
 } from "./index";
 import { nextU32, pickWeighted, seedRng, shuffle } from "./rng";
 import { neighborsOf } from "./geometry";
@@ -389,5 +390,30 @@ describe("リプレイと隠し情報", () => {
     expect(Object.keys(v.cards)).toEqual(["k1"]);
     expect(v.traps).toEqual({});
     expect(s.players[1]!.hand).toEqual(["k2"]); // 元は不変
+  });
+  it("viewFor は他人の資源・建造中の艦の種類を伏せる(自分のは見える。終わったら見える)", () => {
+    const s = createGame(cfg()).state;
+    s.players[0]!.resources = { gold: 111, iron: 22, powder: 33 };
+    s.players[1]!.resources = { gold: 444, iron: 55, powder: 66 };
+    s.players[1]!.dock.queue = [{ classId: "cruiser", remaining: 2, paid: { iron: 18, gold: 25 } }];
+    const v = viewFor(s, 0);
+    expect(v.players[0]!.resources).toEqual({ gold: 111, iron: 22, powder: 33 });
+    expect(v.players[1]!.resources).toEqual({ gold: 0, iron: 0, powder: 0 });
+    expect(v.players[1]!.dock.queue).toEqual([{ classId: HIDDEN, remaining: 2, paid: { iron: 0, gold: 0 } }]);
+    expect(s.players[1]!.resources.gold).toBe(444); // 元は不変
+    expect(viewFor(s, null).players[0]!.resources.gold).toBe(0); // 観戦者は誰のも見えない
+    s.status = "finished";
+    expect(viewFor(s, 0).players[1]!.resources.gold).toBe(444);
+  });
+  it("eventsFor: 他人の資源の増減・建造の開始は届かない(自分のは届く)", () => {
+    const s = createGame(cfg()).state;
+    const ev: import("./index").GameEvent[] = [
+      { type: "ResourcesChanged", player: 0, delta: { gold: 5 }, reason: "income" },
+      { type: "ResourcesChanged", player: 1, delta: { gold: 9 }, reason: "income" },
+      { type: "BuildStarted", player: 1, classId: "cruiser" },
+      { type: "BuildStarted", player: 0, classId: "patrol" },
+    ];
+    const out = eventsFor(s, s, ev, 0);
+    expect(out.map((e) => ("player" in e ? e.player : -1))).toEqual([0, 0]);
   });
 });
