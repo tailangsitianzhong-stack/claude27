@@ -36,6 +36,14 @@ class FakeIo implements Transport {
   }
 }
 
+/** 準備中の人が全員、候補の先頭の指揮官を選ぶ */
+function pickAll(io: FakeIo, send: (id: string, msg: ClientMsg) => void) {
+  for (const c of io.list) {
+    const prep = io.last(c.id, "prep");
+    if (prep && prep.mine === null && prep.offers.length > 0) send(c.id, { t: "pick", commander: prep.offers[0]! });
+  }
+}
+
 let tokenN = 0;
 function setup() {
   const io = new FakeIo();
@@ -80,6 +88,8 @@ describe("待合室", () => {
     send("b", { t: "start" });
     expect(room.data!.phase).toBe("lobby");
     send("a", { t: "start", seed: 7 });
+    expect(room.data!.phase).toBe("prep");
+    pickAll(io, send);
     expect(room.data!.phase).toBe("playing");
     expect(room.data!.state!.players.map((p) => p.kind)).toEqual(["human", "human", "ai"]);
   });
@@ -116,6 +126,72 @@ describe("待合室", () => {
   });
 });
 
+describe("準備(試合前に指揮官を選ぶ)", () => {
+  function inPrep() {
+    const t = setup();
+    t.join("a", "A", true);
+    t.join("b", "B");
+    t.send("a", { t: "cpu", add: true });
+    t.send("a", { t: "start", seed: 11 });
+    return t;
+  }
+
+  it("開始で準備に入り、各自に自分の候補 3 人だけが届く。CPU は先に決まっている", () => {
+    const { io, room } = inPrep();
+    expect(room.data!.phase).toBe("prep");
+    const a = io.last("a", "prep")!;
+    const b = io.last("b", "prep")!;
+    expect(a).toMatchObject({ stage: "commander", you: 0, mine: null, done: [false, false, true] });
+    expect(a.offers).toHaveLength(3);
+    expect(b.offers).toEqual(room.data!.prep!.offers[1]);
+    expect(a.leftMs).toBeGreaterThan(0);
+    expect(io.last("a", "sync")).toBeUndefined();
+  });
+
+  it("選ぶと「選び終えた」だけが他人に届く(何を選んだかは伏せる)。変更・候補外は拒否。全員そろうと試合開始", () => {
+    const { io, room, send } = inPrep();
+    const offers = io.last("a", "prep")!.offers;
+    send("a", { t: "pick", commander: "nope" });
+    expect(io.last("a", "error")!.message).toContain("候補");
+    send("a", { t: "pick", commander: offers[1]! });
+    expect(io.last("a", "prep")).toMatchObject({ mine: offers[1], done: [true, false, true] });
+    const b = io.last("b", "prep")!;
+    expect(b.done).toEqual([true, false, true]);
+    expect(b.mine).toBeNull();
+    send("a", { t: "pick", commander: offers[0]! });
+    expect(io.last("a", "error")!.message).toContain("もう選んで");
+    const bo = io.last("b", "prep")!.offers;
+    send("b", { t: "pick", commander: bo[2]! });
+    expect(room.data!.phase).toBe("playing");
+    const st = room.data!.state!;
+    expect(st.players.map((p) => p.commander?.defId)).toEqual([offers[1], bo[2], room.data!.state!.config.players[2]!.commander]);
+    expect(st.players.every((p) => p.commander !== null)).toBe(true);
+    expect(io.last("b", "sync")!.state.players[0]!.commander!.defId).toBe(offers[1]); // 始まったら全員に見える
+  });
+
+  it("制限時間が来たら、まだの人は候補からランダムで始まる", () => {
+    const { io, room, send, tick } = inPrep();
+    send("a", { t: "pick", commander: io.last("a", "prep")!.offers[0]! });
+    expect(room.nextAlarm()).toBe(room.data!.prep!.deadline);
+    tick();
+    expect(room.data!.phase).toBe("playing");
+    expect(room.data!.state!.players[1]!.commander!.defId).toBeTruthy();
+    expect(room.data!.prep).toBeNull();
+  });
+
+  it("準備中に切断・再接続しても席は残り、戻ると準備の画面が届く", () => {
+    const { io, room, close, join } = inPrep();
+    const token = io.last("b", "welcome")!.token;
+    close("b");
+    expect(room.data!.seats).toHaveLength(3);
+    expect(io.last("a", "presence")!.seats[1]!.online).toBe(false);
+    io.open("b2");
+    room.handle("b2", { t: "hello", name: "B", token }, 0);
+    expect(io.last("b2", "prep")).toMatchObject({ you: 1, mine: null });
+    void join;
+  });
+});
+
 describe("試合", () => {
   /** 部屋主(席 0)が先手になる seed で始める(手番順は seed で決まる) */
   function started(cpu = false, fog = false) {
@@ -125,6 +201,7 @@ describe("試合", () => {
       if (cpu) t.send("a", { t: "cpu", add: true });
       else t.join("b", "B");
       t.send("a", { t: "start", seed, ...(fog ? { fog: true } : {}) });
+      pickAll(t.io, t.send);
       if (queries.currentPlayerId(t.room.data!.state!) === 0) return t;
     }
   }

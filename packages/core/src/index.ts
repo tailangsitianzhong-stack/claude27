@@ -2,6 +2,7 @@ export * from "./types";
 export * from "./actions";
 export * from "./events";
 export { RULES_VERSION } from "./version";
+export { prematchOffers, randomOffer } from "./prematch";
 export { RULES, goldEquivalent } from "./data/rules";
 export { SHIP_CLASSES, NAMED_SHIP_IDS, getShipClass, isNamedShip } from "./data/ships";
 export type { ShipClassDef, ShipHistory, Rarity, TraitId, HullType } from "./data/ships";

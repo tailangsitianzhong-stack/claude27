@@ -190,3 +190,12 @@ export const commanderName = (state: GameState, pid: PlayerId): string | null =>
   const cmd = state.players[pid]?.commander;
   return cmd ? (getCommanderDef(cmd.defId)?.name ?? null) : null;
 };
+
+/** 試合前の準備(M11)で CPU が選ぶ指揮官: 候補のうち commanderRank の順位がいちばん高い人(policy には POLICY を渡す) */
+export function pickPrematchCommander(offers: readonly string[], policy: Readonly<{ commanderRank: readonly string[] }>): string {
+  const rank = (id: string) => {
+    const r = policy.commanderRank.indexOf(id);
+    return r < 0 ? 99 : r;
+  };
+  return [...offers].sort((a, b) => rank(a) - rank(b))[0]!;
+}

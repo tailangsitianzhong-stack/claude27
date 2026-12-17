@@ -2,4 +2,4 @@
  * ルールのバージョン。結果が変わる変更(数値・ルール・マップ生成・乱数の消費順)をしたら上げる。
  * リプレイはこの値が一致する場合だけ再生できる。
  */
-export const RULES_VERSION = 12;
+export const RULES_VERSION = 13;

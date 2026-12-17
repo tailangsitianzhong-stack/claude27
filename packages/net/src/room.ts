@@ -4,9 +4,9 @@
  * - 行動は core の applyAction で検証する(手番・資源・射程など)。席と action.player が違えば拒否する。
  * - 持ち時間・CPU の手番・切断した人の代打は、nextAlarm() の時刻に alarm() を呼んでもらって進める。
  */
-import { type Action, type Coord, type GameEvent, type GameState, type PlayerId, ConfigError, applyAction, createGame, eventsFor, queries, viewFor, visibleTiles, seesAll } from "@kantai/core";
-import { decide } from "@kantai/ai";
-import { AFK_TIMEOUTS, AI_STEP_MS, type ClientMsg, MAX_SEATS, MIN_SEATS, NAME_MAX, type SeatInfo, type ServerMsg, type Step } from "./protocol";
+import { type Action, type Coord, type GameEvent, type GameState, type PlayerId, ConfigError, applyAction, createGame, eventsFor, prematchOffers, queries, randomOffer, viewFor, visibleTiles, seesAll } from "@kantai/core";
+import { POLICY, decide, pickPrematchCommander } from "@kantai/ai";
+import { AFK_TIMEOUTS, AI_STEP_MS, type ClientMsg, MAX_SEATS, MIN_SEATS, NAME_MAX, PREP_TIME_MS, type SeatInfo, type ServerMsg, type Step } from "./protocol";
 
 export interface Seat {
   name: string;
@@ -21,11 +21,25 @@ export interface Seat {
   afk: boolean;
 }
 
+/** 試合前の準備(M11): 試合の設定と、席ごとの候補・選んだもの */
+export interface PrepData {
+  seed: number;
+  fog: boolean;
+  /** 席ごとの指揮官の候補(prematchOffers(seed, 人数)) */
+  offers: string[][];
+  /** 選んだ指揮官(まだなら null)。CPU は準備に入った時点で決まる */
+  picks: (string | null)[];
+  /** 制限時間(epoch ms)。過ぎたら残りをランダムに決めて始める */
+  deadline: number;
+}
+
 /** 保存する部屋の状態(Durable Object のストレージに丸ごと書く) */
 export interface RoomData {
   v: 1;
   code: string;
-  phase: "lobby" | "playing" | "finished";
+  phase: "lobby" | "prep" | "playing" | "finished";
+  /** 準備中だけ(古い保存データには無い) */
+  prep?: PrepData | null;
   /** 部屋主の席(-1 = いない) */
   host: number;
   seats: Seat[];
@@ -122,6 +136,7 @@ export class Room {
       case "hello": return this.hello(conn, msg, now);
       case "cpu": return this.cpu(conn, msg.add);
       case "start": return this.start(conn, msg.seed, now, msg.fog === true);
+      case "pick": return this.pick(conn, msg.commander, now);
       case "act": return this.act(conn, msg.id, msg.action, now);
       case "rematch": return this.rematch(conn);
       case "back": return this.back(conn, now);
@@ -149,7 +164,7 @@ export class Room {
   nextAlarm(): number | null {
     const d = this.data;
     if (!d) return null;
-    const ts = [d.deadline, d.aiAt, d.idleSince === null ? null : d.idleSince + IDLE_EXPIRE_MS].filter((t): t is number => t !== null);
+    const ts = [d.deadline, d.aiAt, d.phase === "prep" ? (d.prep?.deadline ?? null) : null, d.idleSince === null ? null : d.idleSince + IDLE_EXPIRE_MS].filter((t): t is number => t !== null);
     return ts.length ? Math.min(...ts) : null;
   }
 
@@ -158,6 +173,12 @@ export class Room {
     const d = this.data;
     if (!d) return "expire";
     if (d.idleSince !== null && now >= d.idleSince + IDLE_EXPIRE_MS && this.humansOnline() === 0) return "expire";
+    if (d.phase === "prep" && d.prep && now >= d.prep.deadline) {
+      // 時間切れ: まだ選んでいない人の分は候補からランダム
+      const rand = this.opts.randomSeed ?? Math.random;
+      d.prep.picks = d.prep.picks.map((p, i) => p ?? randomOffer(d.prep!.offers[i]!, rand));
+      return this.begin(now);
+    }
     if (d.phase !== "playing" || !d.state) return;
     const pid = queries.currentPlayerId(d.state);
     if (d.deadline !== null && now >= d.deadline) {
@@ -205,6 +226,11 @@ export class Room {
     d.idleSince = null;
     this.io.send(conn.id, { t: "welcome", code: this.code, token: s.token!, seat: i });
     if (d.phase === "lobby") return this.broadcastLobby();
+    if (d.phase === "prep") {
+      this.sendPrep(conn, now);
+      this.broadcast({ t: "presence", seats: this.seatInfo() }, conn.id);
+      return;
+    }
     this.schedule(now);
     this.sendSync(conn, now);
     this.broadcast({ t: "presence", seats: this.seatInfo() }, conn.id);
@@ -225,23 +251,59 @@ export class Room {
     this.broadcastLobby();
   }
 
+  /** 待合室 → 準備(指揮官を選ぶ)。CPU の席はここで決める */
   private start(conn: Conn, seed: number | undefined, now: number, fog = false): void {
     const d = this.data;
     if (!d || d.phase !== "lobby") return this.err(conn, "待合室でだけ始められます");
     if (conn.seat !== d.host) return this.err(conn, "部屋主だけが始められます");
     if (d.seats.length < MIN_SEATS) return this.err(conn, `${MIN_SEATS} 人以上(CPU を含む)で始めてください`);
     const s = Number.isInteger(seed) && seed! > 0 ? seed! : Math.floor((this.opts.randomSeed ?? Math.random)() * 9000) + 1;
+    const offers = prematchOffers(s, d.seats.length);
+    d.prep = {
+      seed: s,
+      fog,
+      offers,
+      picks: d.seats.map((p, i) => (p.kind === "cpu" ? pickPrematchCommander(offers[i]!, POLICY) : null)),
+      deadline: now + PREP_TIME_MS,
+    };
+    d.phase = "prep";
+    if (d.prep.picks.every((p) => p !== null)) return this.begin(now);
+    this.broadcastPrep(now);
+  }
+
+  /** 準備中に指揮官を選ぶ(変更はできない) */
+  private pick(conn: Conn, commander: string, now: number): void {
+    const d = this.data;
+    if (!d || d.phase !== "prep" || !d.prep) return this.err(conn, "準備中ではありません");
+    if (conn.seat === null) return this.err(conn, "席がありません");
+    const prep = d.prep;
+    if (prep.picks[conn.seat] !== null) return this.err(conn, "指揮官はもう選んでいます");
+    if (typeof commander !== "string" || !prep.offers[conn.seat]!.includes(commander)) return this.err(conn, "その指揮官は候補にありません");
+    prep.picks[conn.seat] = commander;
+    if (prep.picks.every((p) => p !== null)) return this.begin(now);
+    this.broadcastPrep(now);
+  }
+
+  /** 全員の選択がそろった: 試合を作って始める */
+  private begin(now: number): void {
+    const d = this.data!;
+    const prep = d.prep!;
     try {
       d.state = createGame({
-        seed: s,
-        players: d.seats.map((p) => ({ name: p.name, kind: p.kind === "cpu" ? ("ai" as const) : ("human" as const) })),
-        ...(fog ? { fog: true } : {}),
+        seed: prep.seed,
+        players: d.seats.map((p, i) => ({ name: p.name, kind: p.kind === "cpu" ? ("ai" as const) : ("human" as const), commander: prep.picks[i]! })),
+        ...(prep.fog ? { fog: true } : {}),
         ...(this.opts.turnTimeMs ? { turnTimeSec: Math.round(this.opts.turnTimeMs / 1000) } : {}),
       }).state;
     } catch (e) {
-      return this.err(conn, e instanceof ConfigError ? e.message : "試合を作れませんでした");
+      // 起こらないはず(人数は待合室で確かめている)。待合室へ戻す
+      d.phase = "lobby";
+      d.prep = null;
+      this.broadcast({ t: "error", message: e instanceof ConfigError ? e.message : "試合を作れませんでした" });
+      return this.broadcastLobby();
     }
     d.phase = "playing";
+    d.prep = null;
     d.turn = -1;
     d.deadline = d.pausedLeft = d.aiAt = null;
     d.playbackUntil = now;
@@ -255,6 +317,7 @@ export class Room {
     if (conn.seat !== d.host) return this.err(conn, "部屋主だけが使えます");
     d.phase = "lobby";
     d.state = null;
+    d.prep = null;
     for (const s of d.seats) Object.assign(s, { timeouts: 0, afk: false });
     d.deadline = d.pausedLeft = d.aiAt = null;
     // 切断したままの人は外す
@@ -405,6 +468,28 @@ export class Room {
       }
       this.io.send(c.id, { t: "steps", steps, ai, turnLeftMs, ...(reply?.connId === c.id ? { reply: reply.id } : {}) });
     }
+  }
+
+  private sendPrep(conn: Conn, now: number, seats = this.seatInfo()): void {
+    const d = this.data!;
+    const prep = d.prep!;
+    const you = conn.seat!;
+    this.io.send(conn.id, {
+      t: "prep",
+      stage: "commander",
+      seats,
+      host: d.host,
+      you,
+      offers: prep.offers[you] ?? [],
+      mine: prep.picks[you] ?? null,
+      done: prep.picks.map((p) => p !== null),
+      leftMs: Math.max(0, prep.deadline - now),
+    });
+  }
+
+  private broadcastPrep(now: number): void {
+    const seats = this.seatInfo();
+    for (const c of this.io.conns()) if (c.seat !== null) this.sendPrep(c, now, seats);
   }
 
   private broadcastLobby(closingId?: string): void {

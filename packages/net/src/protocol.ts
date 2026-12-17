@@ -10,6 +10,8 @@ export const CODE_LENGTH = 5;
 export const MAX_SEATS = 4;
 export const MIN_SEATS = 2;
 export const NAME_MAX = 10;
+/** 試合前の準備(指揮官を選ぶ)の制限時間。過ぎたら、まだ選んでいない人の分を候補からランダムに決める */
+export const PREP_TIME_MS = 60_000;
 
 export function isRoomCode(s: string): boolean {
   return s.length === CODE_LENGTH && [...s].every((c) => CODE_ALPHABET.includes(c));
@@ -26,8 +28,10 @@ export type ClientMsg =
   | { t: "hello"; name: string; token?: string; create?: boolean }
   /** (部屋主・待合室)CPU の席を足す / 最後の CPU の席を外す */
   | { t: "cpu"; add: boolean }
-  /** (部屋主・待合室)試合を始める。fog = 戦場の霧(任意ルール) */
+  /** (部屋主・待合室)準備(指揮官を選ぶ)に進む。全員が選ぶと試合が始まる。fog = 戦場の霧(任意ルール) */
   | { t: "start"; seed?: number; fog?: boolean }
+  /** (準備中)指揮官を選ぶ。配られた候補のどれか。選んだら変えられない */
+  | { t: "pick"; commander: string }
   /** 行動。id は返事(エラー・反映)と対応させる番号 */
   | { t: "act"; id: number; action: Action }
   /** (部屋主・試合後)同じ顔ぶれで待合室に戻る */
@@ -57,6 +61,11 @@ export interface Step {
 export type ServerMsg =
   | { t: "welcome"; code: string; token: string; seat: number }
   | { t: "lobby"; seats: SeatInfo[]; host: number; you: number }
+  /**
+   * 試合前の準備(M11)。自分の候補と、自分が選んだもの、各席が選び終えたか(何を選んだかは全員が選ぶまで伏せる)。
+   * stage は選んでいる物(M13 で "nation" が増える)。leftMs = 制限時間の残り
+   */
+  | { t: "prep"; stage: "commander"; seats: SeatInfo[]; host: number; you: number; offers: string[]; mine: string | null; done: boolean[]; leftMs: number }
   /** 試合の全体(開始・再接続のとき) */
   | { t: "sync"; state: GameState; you: PlayerId; seats: SeatInfo[]; host: number; turnLeftMs: number | null }
   /**

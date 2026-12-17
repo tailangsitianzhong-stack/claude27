@@ -157,6 +157,11 @@ export interface Trap {
 export interface PlayerConfig {
   name: string;
   kind: "human" | "ai";
+  /**
+   * 試合前に選んだ指揮官(M11)。prematchOffers(seed, 人数)[席] のどれか。
+   * 省略すると従来どおり、試合中に配られた候補から ChooseCommander で選ぶ。
+   */
+  commander?: CommanderDefId;
 }
 
 export interface GameConfig {

@@ -13,6 +13,7 @@ import { getPlayer } from "./queries";
 import { drawCard, spawnShip, startTurn } from "./turn";
 import type { GameConfig, GameState, PlayerState, Quadrant } from "./types";
 import { RULES_VERSION } from "./version";
+import { prematchOffers } from "./prematch";
 
 /** 現行ルールのマップ生成器。差し替えたら RULES_VERSION を上げる */
 const MAP_GENERATOR: MapGenerator = generateMap;
@@ -30,6 +31,10 @@ export function createGame(config: GameConfig): { state: GameState; events: Game
   // 3 人戦は六角マスの三角盤(正方形では 3 席を完全に同じ条件にできないため。docs/m4-0-hex3p.md)
   const grid = config.grid ?? (n === 3 ? "hex" : "square");
   if (grid === "hex" && n !== 3) throw new ConfigError("六角マスの盤は 3 人戦専用です");
+  const offered = prematchOffers(config.seed, n);
+  config.players.forEach((pc, i) => {
+    if (pc.commander !== undefined && !offered[i]!.includes(pc.commander)) throw new ConfigError(`${i + 1} 番目の席の指揮官が候補にありません`);
+  });
   const quadrants: Quadrant[] = grid === "hex" ? HEX_SEATS : SEAT_QUADRANTS[n]!;
 
   const events: GameEvent[] = [];
@@ -121,6 +126,14 @@ export function createGame(config: GameConfig): { state: GameState; events: Game
   for (const p of players) {
     p.commanderOffers = shuffle(state, COMMANDER_DEFS.map((d) => d.id)).slice(0, RULES.commander.offers);
   }
+  // 試合前に選んだ指揮官(M11)。乱数は消費しない(候補の配り方は上と同じ順のまま)
+  config.players.forEach((pc, i) => {
+    if (pc.commander === undefined) return;
+    const p = players[i]!;
+    p.commander = { defId: pc.commander, shipId: null, injuredTurns: 0, cooldown: 0, kills: 0 };
+    p.commanderOffers = [];
+    ctx.emit({ type: "CommanderChosen", player: p.id, defId: pc.commander });
+  });
 
   for (const p of players) {
     for (const classId of RULES.startShips) {
