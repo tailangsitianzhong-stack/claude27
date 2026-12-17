@@ -175,3 +175,8 @@ M13 は大きいので、**最初は日本・米国・英国・ドイツの 4 �
 - **確認**: `check-prep.cjs`(ホットシート: 画面渡し・自分の指揮官で始まる・CPU は自動・スマホの幅)、`check-online.cjs`・`check-chest-online.cjs`・`check-privacy.cjs`・`check-ai/fog/game.cjs` は準備の手順を足した。サーバの `check-online.mjs` も `prep` → `pick` → `sync` の順に更新した。
 - **M13 に向けて**: 国を選ぶ段階は、同じ画面の前に差し込む(`PrepData` に国の候補と選択を足し、`stage:"nation"`)。
 - `check-online.cjs` の「再読み込み後も手番が一致」が時々ずれたのは、片方が CPU の手を 1 手ずつ見せている途中で比べていたため(確認側の競合)。見せ終わるのを待ってから比べるように直した(§C4 の記録の「稀なずれ」の原因)。
+
+## 12. Q3 の結果(M11 の全確認)
+
+- 型チェック・全テスト 395 件・ブラウザ確認(anim / view / game / ui / ai / fog / capture / markers / mobile / hex / cards / commander / effects / detour / icons / chest / chest2 / chest3 / chest-online / privacy / prep / online)すべて OK。`check-capture` は一度、描画が重いときに選択のタップを取りこぼして NG になったが、単独で再実行すると OK。
+- コアのルール版は 13(試合前に選んだ指揮官を受け取れるようにした)。古い記録(版 12)は再生できない。
