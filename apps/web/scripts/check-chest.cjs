@@ -63,6 +63,7 @@ function openChest(seedHint) {
   await p.waitForFunction(() => !document.getElementById("roulette").classList.contains("show"), null, { timeout: 6000 });
   expect("自動で閉じる", true);
 
+  await p.close(); // 描画が重いので、使い終えたページは閉じる
   // 2. タップでとばす
   const p2 = await b.newPage({ viewport: { width: 900, height: 640 } });
   await load(p2, "anim=0.6");
@@ -74,6 +75,7 @@ function openChest(seedHint) {
   await p2.evaluate(() => document.getElementById("roulette").click());
   expect("もう一度タップで閉じる", await p2.evaluate(() => document.getElementById("roulette").classList.contains("show")), false);
 
+  await p2.close();
   // 3. 動きなしは回さず結果だけ
   const p3 = await b.newPage({ viewport: { width: 900, height: 640 } });
   await load(p3, "anim=0");
@@ -81,6 +83,7 @@ function openChest(seedHint) {
   await p3.waitForFunction(() => document.getElementById("roulette").classList.contains("landed"), null, { timeout: 6000 });
   expect("動きなし: すぐ結果", true);
 
+  await p3.close();
   // 4. スマホの幅
   const p4 = await b.newPage({ ...devices["iPhone 13"] });
   await load(p4, "anim=0.18"); // 遅くして(約 10 秒)、重い描画でも撮れるように
