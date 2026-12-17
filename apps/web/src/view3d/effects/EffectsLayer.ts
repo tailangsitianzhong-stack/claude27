@@ -10,6 +10,8 @@ export interface EffectsHost {
   tileWorld(t: Coord): THREE.Vector3;
   /** 表示中の艦の模型(なければ null) */
   shipObject(id: string): THREE.Object3D | null;
+  /** HP が最大の ratio 以下の艦・母港(煙を出す位置)。key は艦の ID か "hq<持ち主>"。lift = 煙の出る高さ */
+  damagedUnits(ratio: number): { key: string; x: number; y: number; z: number; ratio: number; lift: number }[];
   /** 艦の模型の全長(砲口の位置の見積もり用) */
   shipLength(id: string): number;
   /** 艦の HP の棒を、この値で見せる(着弾の瞬間に減らす) */
@@ -57,6 +59,10 @@ let flatGeo: THREE.PlaneGeometry | null = null;
 /** 水面に寝かせた 1×1 の板(x 方向に伸ばして航跡の線に使う) */
 function getFlat(): THREE.PlaneGeometry {
   return (flatGeo ??= new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2));
+}
+let discGeo: THREE.CircleGeometry | null = null;
+function getDisc(): THREE.CircleGeometry {
+  return (discGeo ??= new THREE.CircleGeometry(1, 28).rotateX(-Math.PI / 2));
 }
 let ringGeo: THREE.RingGeometry | null = null;
 function getRing(): THREE.RingGeometry {
@@ -120,6 +126,7 @@ export class EffectsLayer {
     this.particles.update(dt);
     this.texts.update(dt);
     this.tickTransients(dt);
+    if (dt > 0) this.damageSmoke(dt);
   }
 
   /** 全部を最終の状態へ飛ばして終える(霧の視点の切り替え・演出なしへの切り替えなど) */
@@ -408,28 +415,78 @@ export class EffectsLayer {
     this.ring(sea, 0.12, 0.75 * s * f, 0.55, 0xffffff);
   }
 
-  /** 沈没: 傾き、船首から海の下へ。煙を引く。終わったら艦を表示から外す */
+  /**
+   * 沈没: 大きな爆発と誘爆 → 横へ傾き船首から沈む(海面より下は盤面のマスに隠れる)→
+   * 水面に泡と白い輪、油膜が残る。煙を引く。終わったら艦を表示から外す。
+   */
   private sink(cue: Extract<Cue, { kind: "sink" }>): CuePlayer {
     const o = this.host.shipObject(cue.shipId);
     this.host.hideShipMarks(cue.shipId);
-    const y0 = o?.position.y ?? 0;
+    const surface = this.host.tileWorld(cue.tile).y;
+    const y0 = o?.position.y ?? surface;
     const order = o?.rotation.order;
     if (o) o.rotation.order = "YXZ"; // 向き(y)を保ったまま、横倒し(x)と船首の下がり(z)を足す
     const P = this.particles;
-    let acc = 0;
+    const r = rand(this.seq++ * 6007);
+    const side = r() < 0.5 ? 1 : -1;
+    const length = this.host.shipLength(cue.shipId) || 0.8;
+    const cx = o?.position.x ?? this.host.tileWorld(cue.tile).x;
+    const cz = o?.position.z ?? this.host.tileWorld(cue.tile).z;
+    const onHull = () => new THREE.Vector3(cx + (r() - 0.5) * length * 0.6, y0 + 0.15 + r() * 0.15, cz + (r() - 0.5) * length * 0.6);
+    let smokeAcc = 0;
+    let bubbleAcc = 0;
+    // 誘爆(0 の大爆発のあと、前半に数回)
+    const secondary = [0.1, 0.22, 0.36].map((k) => ({ at: k * cue.dur, done: false }));
+    const flags = { foam1: false, foam2: false, burp: false, slick: false };
     if (o) this.burst(o.position.clone().add(new THREE.Vector3(0, 0.2, 0)), 1.4);
     return {
       update: (local, dt) => {
         if (!o) return;
         const k = Math.min(1, local / cue.dur);
         const e = k * k * (3 - 2 * k);
-        o.rotation.x = 0.5 * e;
-        o.rotation.z = -0.28 * e;
-        o.position.y = y0 - 0.9 * Math.pow(k, 1.5);
-        acc += dt;
-        if (acc > 0.12 && k < 0.8) {
-          acc = 0;
+        o.rotation.x = 0.55 * side * e;
+        o.rotation.z = -0.32 * e;
+        o.position.y = y0 - 1.0 * Math.pow(k, 1.4);
+        for (const sx of secondary) {
+          if (!sx.done && local >= sx.at) {
+            sx.done = true;
+            this.burst(onHull(), 0.8 + r() * 0.3);
+          }
+        }
+        smokeAcc += dt;
+        if (smokeAcc > 0.12 && k < 0.75) {
+          smokeAcc = 0;
           P.spawn({ pos: new THREE.Vector3(o.position.x, y0 + 0.25, o.position.z), vel: new THREE.Vector3(0, 0.35, 0), life: 1.4, size0: 0.25, size1: 0.8, color: 0x3a3f46, color1: 0x1c1f24, opacity0: 0.7, gravity: -0.1 });
+        }
+        const seaY = surface + 0.03;
+        // 水面の変化: 白い輪(沈み始めと、船体が水面の下に入るころ)・泡・油膜
+        if (!flags.foam1 && k >= 0.15) {
+          flags.foam1 = true;
+          this.ring(new THREE.Vector3(cx, seaY, cz), 0.25, length * 0.9, 1.1, 0xffffff);
+        }
+        if (!flags.foam2 && k >= 0.5) {
+          flags.foam2 = true;
+          this.ring(new THREE.Vector3(cx, seaY, cz), 0.2, length * 1.1, 1.3, 0xd8ecff);
+        }
+        if (!flags.burp && k >= 0.62) {
+          // 船体が水面の下に入るとき、空気がまとめて抜ける
+          flags.burp = true;
+          for (let i = 0; i < 10; i++) {
+            const a = r() * Math.PI * 2;
+            const rad = r() * length * 0.35;
+            P.spawn({ pos: new THREE.Vector3(cx + Math.cos(a) * rad, seaY, cz + Math.sin(a) * rad), vel: new THREE.Vector3(Math.cos(a) * 0.1, 0.25 + r() * 0.2, Math.sin(a) * 0.1), life: 0.9, size0: 0.07, size1: 0.15, color: 0xffffff, color1: 0xcfe8ff, opacity0: 0.8, delay: r() * 0.2 });
+          }
+        }
+        if (!flags.slick && k >= 0.3) {
+          flags.slick = true;
+          this.slick(new THREE.Vector3(cx, surface + 0.012, cz), length * 0.55, cue.dur * 1.4);
+        }
+        bubbleAcc += dt;
+        if (k >= 0.3 && bubbleAcc > 0.1 && P.active < 120) {
+          bubbleAcc = 0;
+          const a = r() * Math.PI * 2;
+          const rad = r() * length * 0.4;
+          P.spawn({ pos: new THREE.Vector3(cx + Math.cos(a) * rad, seaY, cz + Math.sin(a) * rad), vel: new THREE.Vector3(0, 0.05, 0), life: 1.1, size0: 0.06, size1: 0.14, color: 0xffffff, color1: 0xbfe0ff, opacity0: 0.75 });
         }
       },
       end: () => {
@@ -437,6 +494,59 @@ export class EffectsLayer {
         this.host.releaseShip(cue.shipId);
       },
     };
+  }
+
+  /** 水面の油膜: 暗い円がじわっと広がり、しばらく残って薄れる */
+  private slick(at: THREE.Vector3, radius: number, life: number): void {
+    if (this.transients.length >= TRANSIENT_CAP + 4) return;
+    const mat = new THREE.MeshBasicMaterial({ color: 0x120e0b, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const m = new THREE.Mesh(getDisc(), mat);
+    m.position.copy(at);
+    m.renderOrder = 4;
+    m.raycast = () => {};
+    this.group.add(m);
+    this.transients.push({
+      obj: m,
+      age: 0,
+      life,
+      tick: (k) => {
+        const grow = 1 - Math.pow(1 - Math.min(1, k / 0.5), 2);
+        const rr = radius * (0.35 + 0.65 * grow);
+        m.scale.set(rr, 1, rr);
+        mat.opacity = 0.55 * Math.min(1, k / 0.15) * (k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4);
+      },
+    });
+  }
+
+  // ------------------------------------------------------------ 損傷の煙(盤面の状態。合図ではなく常時)
+
+  private smokeAcc = new Map<string, number>();
+  private smokeRand = rand(99991);
+
+  /** HP が少ない艦・母港から、細い黒い煙を出し続ける。大きな演出を優先し、粒子が混んでいたら出さない */
+  private damageSmoke(dt: number): void {
+    const P = this.particles;
+    const list = this.host.damagedUnits(0.3);
+    const alive = new Set<string>();
+    for (const u of list) {
+      alive.add(u.key);
+      // 少ないほど濃く・多く
+      const every = 0.3 - 0.18 * (1 - u.ratio / 0.3);
+      const acc = (this.smokeAcc.get(u.key) ?? this.smokeRand() * every) + dt;
+      if (acc < every) {
+        this.smokeAcc.set(u.key, acc);
+        continue;
+      }
+      this.smokeAcc.set(u.key, 0);
+      if (P.active > 90) continue;
+      const r = this.smokeRand;
+      const sev = 1 - u.ratio / 0.3;
+      P.spawn({ pos: new THREE.Vector3(u.x + (r() - 0.5) * 0.2, u.y + u.lift, u.z + (r() - 0.5) * 0.2), vel: new THREE.Vector3(0.1, 0.3, 0.04), life: 1.8, size0: 0.2 + sev * 0.08, size1: 0.6 + sev * 0.3, color: 0x8a9098, color1: 0x3a3e44, opacity0: 0.75 + sev * 0.15, gravity: -0.08, drag: 0.5 });
+      if (u.ratio < 0.15 && r() < 0.5) {
+        P.spawn({ pos: new THREE.Vector3(u.x + (r() - 0.5) * 0.2, u.y + u.lift - 0.05, u.z + (r() - 0.5) * 0.2), vel: new THREE.Vector3(0, 0.5, 0), life: 0.4, size0: 0.12, size1: 0.02, color: 0xffd060, color1: 0xe03a10, additive: true, opacity0: 0.9 });
+      }
+    }
+    for (const k of this.smokeAcc.keys()) if (!alive.has(k)) this.smokeAcc.delete(k);
   }
 
   /** 母港の陥落: 連続爆発と煙(残る煙の柱・廃墟は E3) */

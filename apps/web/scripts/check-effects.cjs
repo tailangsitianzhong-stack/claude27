@@ -115,6 +115,20 @@ function setup(hp) {
   expect("撃った直後は母港の HP の棒が前の値", hq.shownNow, hq.hp0);
   await p.evaluate(() => window.__fxp);
   expect("演出のあとは母港の表示の上書きが外れる", await p.evaluate((o) => window.__kantai.view.hqHpShown.has(o), hq.o), false);
+
+  // 6. 損傷の煙: HP が 3 割以下の艦がいる間は煙の粒が出る。「動きなし」では出ない
+  for (const [anim, want] of [["0.6", true], ["0", false]]) {
+    await p.goto(`http://localhost:5199/?debug&seed=7&n=2&anim=${anim}`);
+    await p.waitForFunction(() => window.__kantai);
+    await p.waitForTimeout(800);
+    await p.evaluate(() => {
+      const k = window.__kantai;
+      Object.values(k.state.ships)[0].hp = 2;
+      k.view.updateEntities(k.state, []);
+    });
+    await p.waitForTimeout(2500);
+    expect(`損傷の煙(動き ${anim})`, await p.evaluate(() => window.__kantai.view.effects.particles.active > 0), want);
+  }
   expect("エラーなし", errs, []);
   await b.close();
   if (failed) process.exit(1);

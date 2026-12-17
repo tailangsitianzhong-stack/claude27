@@ -46,8 +46,9 @@ export const EFFECT_TIMES = {
   impact: 0.8,
   /** 次の砲撃までの間(連続攻撃など、同じ行動で何度も撃つとき) */
   gap: 0.25,
-  /** 撃沈: 着弾から沈み始めるまで / 沈む長さ */
+  /** 撃沈: 着弾から沈み始めるまで / 続けて沈む艦のずらし(脱落で全艦が沈むとき) / 沈む長さ */
   sinkDelay: 0.3,
+  sinkStagger: 0.4,
   sink: 3.0,
   /** 母港の陥落 */
   hqFall: 5.0,
@@ -80,6 +81,7 @@ export function planEffects(events: readonly GameEvent[], before: GameState, aft
   let lastImpact: number | null = null;
   let afterMoves = false;
   let moved = false;
+  let sinks = 0;
   for (const e of events) {
     switch (e.type) {
       case "ShipMoved":
@@ -135,7 +137,7 @@ export function planEffects(events: readonly GameEvent[], before: GameState, aft
         const s = before.ships[e.shipId] ?? after.ships[e.shipId];
         // 見えていなかった艦(霧)は沈む姿も見せない
         if (!before.ships[e.shipId] || !s) break;
-        const at = (lastImpact ?? cursor) + T(EFFECT_TIMES.sinkDelay);
+        const at = (lastImpact ?? cursor) + T(EFFECT_TIMES.sinkDelay) + T(EFFECT_TIMES.sinkStagger) * sinks++;
         cues.push({ kind: "sink", at, dur: T(EFFECT_TIMES.sink), shipId: e.shipId, tile: tileOf(e.shipId) ?? s.pos });
         held.push(e.shipId);
         break;

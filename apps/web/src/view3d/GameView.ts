@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { type Coord, type GameEvent, type GameState, getShipClass } from "@kantai/core";
+import { type Coord, type GameEvent, type GameState, RULES, getShipClass } from "@kantai/core";
 import { EffectsLayer } from "./effects/EffectsLayer";
 import { EMPTY_PLAN, type EffectPlan, planEffects } from "./effects/plan";
 import { CameraRig } from "./cameraRig";
@@ -104,6 +104,7 @@ export class GameView {
         return new THREE.Vector3(w.x, this.tops[t.y * this.size + t.x] ?? 0, w.z);
       },
       shipObject: (id) => this.ships.get(id)?.model.object ?? null,
+      damagedUnits: (ratio) => this.damagedUnits(ratio),
       shipLength: (id) => this.ships.get(id)?.model.length ?? 0.8,
       showShipHp: (id, hp) => this.ships.showHp(id, hp),
       showHqHp: (owner, hp) => this.showHqHp(owner, hp),
@@ -191,6 +192,21 @@ export class GameView {
     }
     if (done.length === 0) return Promise.resolve();
     return Promise.all(done).then(() => undefined);
+  }
+
+  /** 損傷した艦と母港(HP が最大の ratio 以下)。損傷の煙用。演出で遅らせている表示上の HP に合わせる */
+  private damagedUnits(ratio: number): { key: string; x: number; y: number; z: number; ratio: number; lift: number }[] {
+    if (this.motionScale <= 0) return []; // 「動きなし」は演出なし
+    const out = this.ships.damaged(ratio).map((d) => ({ key: d.id, x: d.x, y: d.y, z: d.z, ratio: d.ratio, lift: 0.3 }));
+    for (const p of this.shown?.players ?? []) {
+      if (!p.alive) continue;
+      const hp = this.hqHpShown.get(p.id) ?? p.hq.hp;
+      const r = hp / RULES.hq.hp;
+      if (hp <= 0 || r > ratio) continue;
+      const w = tileToWorld(p.hq.pos, this.geo);
+      out.push({ key: `hq${p.id}`, x: w.x, y: this.tops[p.hq.pos.y * this.size + p.hq.pos.x] ?? 0, z: w.z, ratio: r, lift: 0.45 });
+    }
+    return out;
   }
 
   /** 母港の HP の棒を、盤面より遅らせて見せる(着弾の演出) */

@@ -98,6 +98,20 @@ describe("演出の予定(planEffects)", () => {
     expect(p.cues.map((c) => c.kind)).toEqual(["impact"]);
   });
 
+  it("脱落で複数の艦が沈むときは、時間をずらして順に沈む", () => {
+    const s = game();
+    const ships = Object.values(s.ships).filter((x) => x.owner === 1).slice(0, 3);
+    expect(ships.length).toBeGreaterThan(1);
+    const events: GameEvent[] = ships.map((x) => ({ type: "ShipSunk", shipId: x.id, by: 0 }) as GameEvent);
+    const after = structuredClone(s);
+    for (const x of ships) delete after.ships[x.id];
+    const p = planEffects(events, s, after, 1);
+    const sinks = p.cues.filter((c) => c.kind === "sink").map((c) => c.at);
+    expect(sinks).toHaveLength(ships.length);
+    for (let i = 1; i < sinks.length; i++) expect(sinks[i]! - sinks[i - 1]!).toBeCloseTo(EFFECT_TIMES.sinkStagger);
+    expect(p.held).toHaveLength(ships.length);
+  });
+
   it("見えていなかった艦の沈没は見せない", () => {
     const { before, after, events, targetId } = shoot(1);
     const hidden = structuredClone(before);
@@ -139,17 +153,19 @@ describe("粒子のプール", () => {
 describe("演出の再生(EffectsLayer)", () => {
   const host = () => {
     const log: string[] = [];
+    const damaged: { key: string; x: number; y: number; z: number; ratio: number; lift: number }[] = [];
     const obj = new THREE.Object3D();
     const h: EffectsHost = {
       tileWorld: (t) => new THREE.Vector3(t.x, 0, t.y),
       shipObject: () => obj,
+      damagedUnits: () => damaged,
       shipLength: () => 0.8,
       showShipHp: (id, hp) => log.push(`hp ${id} ${hp}`),
       showHqHp: (owner, hp) => log.push(`hq ${owner} ${hp}`),
       hideShipMarks: (id) => log.push(`hide ${id}`),
       releaseShip: (id) => log.push(`release ${id}`),
     };
-    return { h, log, obj };
+    return { h, log, obj, damaged };
   };
 
   it("時計に合わせて再生し、着弾で HP を減らし、沈み終わりで艦を外して解決する", async () => {
@@ -220,6 +236,39 @@ describe("演出の再生(EffectsLayer)", () => {
     fx.update(t);
     while (t < plan.total + 0.2) fx.update((t += 1 / 30));
     expect(log.filter((l) => l.startsWith("hq 1 ")).at(-1)).toBe(`hq 1 ${hp - 6}`);
+  });
+
+  it("損傷の煙: 損傷した艦がいる間だけ煙の粒子が出続ける", () => {
+    const { h, damaged } = host();
+    const fx = new EffectsLayer(h);
+    let t = 0;
+    for (let i = 0; i < 30; i++) fx.update((t += 1 / 30));
+    expect(fx.particles.active).toBe(0);
+    damaged.push({ key: "a", x: 1, y: 0, z: 1, ratio: 0.1, lift: 0.3 });
+    for (let i = 0; i < 30; i++) fx.update((t += 1 / 30));
+    expect(fx.particles.active).toBeGreaterThan(0);
+    damaged.length = 0;
+    for (let i = 0; i < 90; i++) fx.update((t += 1 / 30));
+    expect(fx.particles.active).toBe(0);
+  });
+
+  it("撃沈: 水面に油膜と輪が残り、終わったら(打ち切りでも)飾りは消える", async () => {
+    const { before, after, events } = shoot(1);
+    const plan = planEffects(events, before, after, 1);
+    const { h } = host();
+    const fx = new EffectsLayer(h);
+    void fx.play(plan);
+    let t = 0;
+    let most = 0;
+    fx.update(t);
+    while (t < plan.total - 0.6) {
+      fx.update((t += 1 / 30));
+      most = Math.max(most, fx.group.children.length);
+    }
+    // 粒子・数字のほかに、輪・油膜が足されている
+    expect(most).toBeGreaterThan(2);
+    fx.finishAll();
+    expect(fx.group.children.length).toBe(2);
   });
 
   it("打ち切り: 最終の状態へ飛ばして解決する", async () => {

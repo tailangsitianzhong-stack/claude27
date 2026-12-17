@@ -69,6 +69,8 @@ export class ShipLayer {
   private held = new Set<string>();
   /** 演出の着弾まで、HP の棒を前の値で見せる(艦の ID → 見せる HP) */
   private hpShown = new Map<string, number>();
+  /** 沈み始めた艦(損傷の煙を出さない) */
+  private sinking = new Set<string>();
   /** 画面を見ている人(その人の艦の ▼ を大きく出す)。null = 決まっていない */
   private viewer: number | null = null;
   private lastState: GameState | null = null;
@@ -185,6 +187,7 @@ export class ShipLayer {
   /** 演出が終わった艦: 盤面にもういなければ消す */
   release(id: string): void {
     this.held.delete(id);
+    this.sinking.delete(id);
     if (!this.lastState?.ships[id] && !this.motions.has(id)) this.remove(id);
   }
   /** 着弾まで HP の棒を前の値で見せる(null で盤面の値に戻す) */
@@ -199,6 +202,7 @@ export class ShipLayer {
   }
   /** 沈み始め: ▼・HP の棒・旗艦の輪を消す */
   hideMarks(id: string): void {
+    this.sinking.add(id);
     const e = this.entries.get(id);
     if (!e) return;
     e.marker.visible = false;
@@ -219,6 +223,20 @@ export class ShipLayer {
     this.yaws.clear();
     this.held.clear();
     this.hpShown.clear();
+    this.sinking.clear();
+  }
+
+  /** 損傷した艦(表示上の HP が最大の ratio 以下。沈んでいる最中は除く)。損傷の煙用 */
+  damaged(ratio: number): { id: string; x: number; y: number; z: number; ratio: number }[] {
+    const out: { id: string; x: number; y: number; z: number; ratio: number }[] = [];
+    for (const e of this.entries.values()) {
+      if (this.sinking.has(e.id) || e.hp <= 0) continue;
+      const max = getShipClass(e.classId)?.hp ?? 0;
+      if (max <= 0 || e.hp / max > ratio) continue;
+      const p = e.model.object.position;
+      out.push({ id: e.id, x: p.x, y: p.y, z: p.z, ratio: e.hp / max });
+    }
+    return out;
   }
 
   get(id: string): ShipEntry | undefined {
