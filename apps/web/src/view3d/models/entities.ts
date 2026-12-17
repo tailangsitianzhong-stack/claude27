@@ -5,6 +5,7 @@ import { buildIslands } from "./island";
 import { buildBeacon } from "./beacon";
 import { buildChest, buildHQ, buildMine, type Animated } from "./props";
 import { buildHpBar } from "./hpBar";
+import { disposeGroup } from "../dispose";
 import { buildShip } from "./ship";
 import { headingFor } from "./heading";
 import { ShipLayer } from "./shipLayer";
@@ -66,13 +67,15 @@ export interface Entities {
   group: THREE.Group;
   /** 毎フレーム呼ぶ(t は秒) */
   update(t: number): void;
+  /** 母港の HP の棒を、この値に作り直す(着弾の演出で、盤面より遅らせて減らす) */
+  setHqHp?(owner: number, hp: number): void;
 }
 
 /**
  * 盤面の上の、艦以外のもの: 島の装飾・鉱山・宝箱・母港・霧の中の影。艦は ShipLayer が持つ。
  * tops = マスの上面の高さ。ユニットはその高さに置く。
  */
-export function buildStatics(state: GameState, tops: Float32Array, ghosts: readonly GhostShip[] = [], hqAlertUntil: ReadonlyMap<number, number> = new Map()): Entities {
+export function buildStatics(state: GameState, tops: Float32Array, ghosts: readonly GhostShip[] = [], hqAlertUntil: ReadonlyMap<number, number> = new Map(), hqHpShown: ReadonlyMap<number, number> = new Map()): Entities {
   const group = new THREE.Group();
   const anims: Animated[] = [];
   const size = state.map.size;
@@ -91,10 +94,27 @@ export function buildStatics(state: GameState, tops: Float32Array, ghosts: reado
   const islands = buildIslands(state.map, occupied);
   if (islands) group.add(islands);
 
+  const hqObjs = new Map<number, THREE.Object3D>();
+  const hqBars = new Map<number, THREE.Object3D>();
+  const putBar = (owner: number, hp: number) => {
+    const obj = hqObjs.get(owner);
+    if (!obj) return;
+    const old = hqBars.get(owner);
+    if (old) {
+      obj.remove(old);
+      disposeGroup(old);
+      hqBars.delete(owner);
+    }
+    const bar = buildHpBar(hp, RULES.hq.hp, 0.62);
+    if (bar) {
+      obj.add(bar);
+      hqBars.set(owner, bar);
+    }
+  };
   for (const p of state.players) {
     const hq = buildHQ(p.id, hash01(p.id, 0, 40) * 6);
-    const bar = buildHpBar(p.hq.hp, RULES.hq.hp, 0.62);
-    if (bar) hq.object.add(bar);
+    hqObjs.set(p.id, hq.object);
+    putBar(p.id, hqHpShown.get(p.id) ?? p.hq.hp);
     place(hq, p.hq.pos);
     if (p.alive) place(buildBeacon({ owner: p.id, kind: "hq", alertUntil: hqAlertUntil.get(p.id) ?? 0 }, hash01(p.id, 0, 44) * 6), p.hq.pos);
   }
@@ -104,7 +124,7 @@ export function buildStatics(state: GameState, tops: Float32Array, ghosts: reado
   }
   for (const c of Object.values(state.chests)) place(buildChest(c, hash01(c.pos.x, c.pos.y, 42) * 6), c.pos);
   for (const g of ghosts) place({ object: buildGhost(state, g), update: () => {} }, g.pos);
-  return { group, update: (t) => anims.forEach((a) => a.update(t)) };
+  return { group, update: (t) => anims.forEach((a) => a.update(t)), setHqHp: putBar };
 }
 
 /**

@@ -104,7 +104,9 @@ export class GameView {
         return new THREE.Vector3(w.x, this.tops[t.y * this.size + t.x] ?? 0, w.z);
       },
       shipObject: (id) => this.ships.get(id)?.model.object ?? null,
+      shipLength: (id) => this.ships.get(id)?.model.length ?? 0.8,
       showShipHp: (id, hp) => this.ships.showHp(id, hp),
+      showHqHp: (owner, hp) => this.showHqHp(owner, hp),
       hideShipMarks: (id) => this.ships.hideMarks(id),
       releaseShip: (id) => this.ships.release(id),
     });
@@ -142,7 +144,7 @@ export class GameView {
     this.tiles = mesh;
     this.tops = tops;
     this.scene.add(mesh);
-    this.entities = buildStatics(state, tops, this.ghosts, this.hqAlert);
+    this.entities = buildStatics(state, tops, this.ghosts, this.hqAlert, this.hqHpShown);
     this.scene.add(this.entities.group);
     // 盤面ごと作り直すので、艦も作り直す(向きの記憶も消える)。演出も打ち切る
     this.effects.finishAll();
@@ -171,18 +173,61 @@ export class GameView {
     this.lastEffects = plan;
     this.ships.hold(plan.held);
     for (const [id, hp] of plan.hpBefore) this.ships.showHp(id, hp);
+    for (const [owner, hp] of plan.hqHpBefore) this.hqHpShown.set(owner, hp);
     this.ships.sync(state, this.tops, new Set(moves.map((m) => m.shipId)));
     const done = moves.map((m) => this.startMove(state, m, before.get(m.shipId), opts));
     this.rebuildStatics();
     if (plan.cues.length > 0) {
       const moved = Promise.all(done);
-      const fx = (plan.afterMoves ? moved.then(() => this.effects.play(plan)) : this.effects.play(plan)).then(() => {
+      const start = () => {
+        this.attackCamera(plan);
+        return this.effects.play(plan);
+      };
+      const fx = (plan.afterMoves ? moved.then(start) : start()).then(() => {
         for (const id of plan.hpBefore.keys()) this.ships.showHp(id, null);
+        for (const owner of plan.hqHpBefore.keys()) this.clearHqHp(owner);
       });
       done.push(fx);
     }
     if (done.length === 0) return Promise.resolve();
     return Promise.all(done).then(() => undefined);
+  }
+
+  /** 母港の HP の棒を、盤面より遅らせて見せる(着弾の演出) */
+  private showHqHp(owner: number, hp: number): void {
+    this.hqHpShown.set(owner, hp);
+    this.entities?.setHqHp?.(owner, hp);
+  }
+  private clearHqHp(owner: number): void {
+    this.hqHpShown.delete(owner);
+    const hp = this.shown?.players[owner]?.hq.hp;
+    if (hp !== undefined) this.entities?.setHqHp?.(owner, hp);
+  }
+  private hqHpShown = new Map<number, number>();
+
+  /**
+   * 攻撃のカメラ: 撃つ側と撃たれる側の中間へ、画面からはみ出しそうなときだけ寄せる(いつも動かすと酔う・操作を奪う)。
+   * 移動を追っている最中・動きなしのときは動かさない。
+   */
+  private attackCamera(plan: EffectPlan): void {
+    if (this.following || this.motionScale <= 0) return;
+    const shot = plan.cues.find((c) => c.kind === "shot");
+    const hit = plan.cues.find((c) => c.kind === "impact");
+    const a = shot?.kind === "shot" ? shot.fromTile : null;
+    const b = shot?.kind === "shot" ? shot.toTile : hit?.kind === "impact" ? hit.tile : null;
+    if (!b) return;
+    const pts = [a, b].filter((c): c is Coord => !!c).map((c) => {
+      const w = tileToWorld(c, this.geo);
+      return new THREE.Vector3(w.x, this.tops[c.y * this.size + c.x] ?? 0, w.z);
+    });
+    // 両方が画面の中ほど(NDC の ±0.7)に見えているなら、動かさない
+    const inside = pts.every((p) => {
+      const q = p.clone().project(this.rig.camera);
+      return Math.abs(q.x) < 0.7 && Math.abs(q.y) < 0.7 && q.z < 1;
+    });
+    if (inside) return;
+    const mid = pts.reduce((m, p) => m.add(p), new THREE.Vector3()).multiplyScalar(1 / pts.length);
+    this.rig.panTo(mid.x, mid.z);
   }
 
   /** 母港が撃たれた: 柱を数秒点滅させる(次の盤面の更新から) */
@@ -215,7 +260,7 @@ export class GameView {
       disposeGroup(this.entities.group);
     }
     const moving = new Set(this.ships.movingIds());
-    this.entities = buildStatics(this.shown, this.tops, this.ghosts.filter((g) => !g.id || !moving.has(g.id)), this.hqAlert);
+    this.entities = buildStatics(this.shown, this.tops, this.ghosts.filter((g) => !g.id || !moving.has(g.id)), this.hqAlert, this.hqHpShown);
     this.scene.add(this.entities.group);
   }
 

@@ -35,6 +35,40 @@ describe("演出の予定(planEffects)", () => {
     expect(p.total).toBeLessThan(2);
   });
 
+  it("発砲は狙う時間(aim)を含み、着弾の「前の HP」を持つ。続けて当たると前の着弾の後の値", () => {
+    const { before, after, events, targetId } = shoot();
+    const p = planEffects(events, before, after, 1);
+    const shot = p.cues.find((c) => c.kind === "shot");
+    expect(shot?.kind === "shot" && shot.aim).toBeCloseTo(EFFECT_TIMES.aim);
+    expect(shot!.dur).toBeGreaterThan(EFFECT_TIMES.aim);
+    const hit = p.cues.find((c) => c.kind === "impact");
+    expect(hit?.kind === "impact" && hit.hpBefore).toBe(before.ships[targetId]!.hp);
+    // 同じ艦へ 2 回: 2 回目の前の値 = 1 回目の後の値
+    const from = (events.find((e) => e.type === "ShotFired") as Extract<GameEvent, { type: "ShotFired" }>).from;
+    const hp0 = before.ships[targetId]!.hp;
+    const two: GameEvent[] = [
+      { type: "ShotFired", from, to: targetId },
+      { type: "DamageDealt", to: targetId, amount: 3, hpAfter: hp0 - 3, kind: "main" },
+      { type: "ShotFired", from, to: targetId },
+      { type: "DamageDealt", to: targetId, amount: 4, hpAfter: hp0 - 7, kind: "main" },
+    ];
+    const q = planEffects(two, before, after, 1);
+    const hits = q.cues.filter((c) => c.kind === "impact");
+    expect(hits.map((h) => (h.kind === "impact" ? [h.hpBefore, h.hpAfter] : []))).toEqual([
+      [before.ships[targetId]!.hp, before.ships[targetId]!.hp - 3],
+      [before.ships[targetId]!.hp - 3, before.ships[targetId]!.hp - 7],
+    ]);
+  });
+
+  it("母港への着弾: HP の棒の前の値を持つ", () => {
+    const s = game();
+    const hp = s.players[1]!.hq.hp;
+    const ev: GameEvent[] = [{ type: "DamageDealt", to: { hq: 1 }, amount: 6, hpAfter: hp - 6, kind: "main" }];
+    const p = planEffects(ev, s, s, 1);
+    expect(p.hqHpBefore.get(1)).toBe(hp);
+    expect(p.cues).toMatchObject([{ kind: "impact", hpBefore: hp, hpAfter: hp - 6 }]);
+  });
+
   it("撃沈: 着弾のあとで沈む。沈み終わるまで艦を表示に残す", () => {
     const { before, after, events, targetId } = shoot(1);
     expect(after.ships[targetId]).toBeUndefined();
@@ -109,7 +143,9 @@ describe("演出の再生(EffectsLayer)", () => {
     const h: EffectsHost = {
       tileWorld: (t) => new THREE.Vector3(t.x, 0, t.y),
       shipObject: () => obj,
+      shipLength: () => 0.8,
       showShipHp: (id, hp) => log.push(`hp ${id} ${hp}`),
+      showHqHp: (owner, hp) => log.push(`hq ${owner} ${hp}`),
       hideShipMarks: (id) => log.push(`hide ${id}`),
       releaseShip: (id) => log.push(`release ${id}`),
     };
@@ -138,6 +174,52 @@ describe("演出の再生(EffectsLayer)", () => {
     expect(sank).toBe(true);
     expect(done).toBe(true);
     expect(fx.busy).toBe(false);
+  });
+
+  it("HP の棒はなめらかに減り(途中の値を通る)、撃った艦は向きと位置が元に戻る。数字が出る", async () => {
+    const { before, after, events, shipId, targetId } = shoot();
+    const plan = planEffects(events, before, after, 1);
+    const { h, log, obj } = host();
+    obj.rotation.y = 0.3;
+    obj.position.set(2, 0, 2);
+    const fx = new EffectsLayer(h);
+    void fx.play(plan);
+    let t = 0;
+    fx.update(t);
+    let turned = false;
+    let numbers = 0;
+    while (t < plan.total + 0.2) {
+      t += 1 / 30;
+      fx.update(t);
+      if (Math.abs(obj.rotation.y - 0.3) > 0.05) turned = true;
+      numbers = Math.max(numbers, fx.texts.active);
+    }
+    const hpLog = log.filter((l) => l.startsWith(`hp ${targetId} `)).map((l) => Number(l.split(" ")[2]));
+    const hpAfter = after.ships[targetId]!.hp;
+    expect(hpLog.length).toBeGreaterThan(2);
+    expect(hpLog.at(-1)).toBe(hpAfter);
+    // 単調に減る
+    for (let i = 1; i < hpLog.length; i++) expect(hpLog[i]).toBeLessThanOrEqual(hpLog[i - 1]!);
+    expect(turned).toBe(true);
+    expect(obj.rotation.y).toBeCloseTo(0.3);
+    expect(obj.position.x).toBeCloseTo(2);
+    expect(obj.position.z).toBeCloseTo(2);
+    expect(numbers).toBeGreaterThan(0);
+    expect(shipId).toBeTruthy();
+  });
+
+  it("母港への着弾で、母港の HP の棒を減らす", async () => {
+    const s = game();
+    const hp = s.players[1]!.hq.hp;
+    const ev: GameEvent[] = [{ type: "DamageDealt", to: { hq: 1 }, amount: 6, hpAfter: hp - 6, kind: "main" }];
+    const plan = planEffects(ev, s, s, 1);
+    const { h, log } = host();
+    const fx = new EffectsLayer(h);
+    void fx.play(plan);
+    let t = 0;
+    fx.update(t);
+    while (t < plan.total + 0.2) fx.update((t += 1 / 30));
+    expect(log.filter((l) => l.startsWith("hq 1 ")).at(-1)).toBe(`hq 1 ${hp - 6}`);
   });
 
   it("打ち切り: 最終の状態へ飛ばして解決する", async () => {

@@ -9,10 +9,10 @@ import { type Coord, type GameEvent, type GameState, distance, getShipClass } fr
 export type UnitRef = string | { hq: number };
 
 export type Cue =
-  /** 発砲 → 弾が飛ぶ(at から dur 秒で着弾)。雷撃は水面を走る */
-  | { kind: "shot"; at: number; dur: number; from: UnitRef; to: UnitRef; fromTile: Coord; toTile: Coord; torpedo: boolean }
+  /** 狙う(aim 秒)→ 発砲 → 弾が飛ぶ(at から dur 秒で着弾)。雷撃は水面を走る */
+  | { kind: "shot"; at: number; dur: number; aim: number; from: UnitRef; to: UnitRef; fromTile: Coord; toTile: Coord; torpedo: boolean }
   /** 着弾(爆発・ダメージの数字・HP の棒の減少) */
-  | { kind: "impact"; at: number; dur: number; to: UnitRef; tile: Coord; amount: number; hpAfter: number; dmg: "main" | "splash" | "trap"; lethal: boolean }
+  | { kind: "impact"; at: number; dur: number; to: UnitRef; tile: Coord; amount: number; hpBefore: number; hpAfter: number; dmg: "main" | "splash" | "trap"; lethal: boolean }
   /** 艦の沈没(傾いて沈む)。終わったら艦を盤面の表示から外す */
   | { kind: "sink"; at: number; dur: number; shipId: string; tile: Coord }
   /** 母港の陥落(連続爆発・煙) */
@@ -28,10 +28,14 @@ export interface EffectPlan {
   held: string[];
   /** 着弾まで HP の棒を前の値で見せる(艦の ID → 前の HP) */
   hpBefore: Map<string, number>;
+  /** 母港の HP の棒も同じ(持ち主 → 前の HP) */
+  hqHpBefore: Map<number, number>;
 }
 
 /** 長さの基準(秒。「ふつう」の速さ = 1)。docs/m9-effects.md §5 の 5 */
 export const EFFECT_TIMES = {
+  /** 撃つ前に目標へ向く時間(見た目だけ) */
+  aim: 0.22,
   /** 弾の飛ぶ時間 = base + perTile × 距離(上限 max) */
   flightBase: 0.35,
   flightPerTile: 0.06,
@@ -49,7 +53,7 @@ export const EFFECT_TIMES = {
   hqFall: 5.0,
 } as const;
 
-export const EMPTY_PLAN: EffectPlan = { cues: [], total: 0, afterMoves: false, held: [], hpBefore: new Map() };
+export const EMPTY_PLAN: EffectPlan = { cues: [], total: 0, afterMoves: false, held: [], hpBefore: new Map(), hqHpBefore: new Map() };
 
 const sameRef = (a: UnitRef, b: UnitRef) => (typeof a === "string" ? a === b : typeof b === "object" && a.hq === b.hq);
 
@@ -63,6 +67,9 @@ export function planEffects(events: readonly GameEvent[], before: GameState, aft
   const cues: Cue[] = [];
   const held: string[] = [];
   const hpBefore = new Map<string, number>();
+  const hqHpBefore = new Map<number, number>();
+  /** いま見せている HP(続けて当たったときの「前の値」) */
+  const running = new Map<string, number>();
   const tileOf = (u: UnitRef): Coord | null => {
     if (typeof u === "object") return before.players[u.hq]?.hq.pos ?? after.players[u.hq]?.hq.pos ?? null;
     return after.ships[u]?.pos ?? before.ships[u]?.pos ?? null;
@@ -85,13 +92,14 @@ export function planEffects(events: readonly GameEvent[], before: GameState, aft
         const attacker = typeof e.from === "string" ? before.ships[e.from] : undefined;
         const dist = fromTile ? distance(before.map, fromTile, toTile) : 0;
         const torpedo = !!attacker && dist === 1 && !!getShipClass(attacker.classId)?.traits.includes("torpedo");
+        const aim = T(EFFECT_TIMES.aim);
         const flight = T(torpedo ? EFFECT_TIMES.torpedoFlight : Math.min(EFFECT_TIMES.flightMax, EFFECT_TIMES.flightBase + EFFECT_TIMES.flightPerTile * dist));
         // 撃った艦が見えないとき(霧)は、弾は見せず、着弾だけ
         if (fromTile && (typeof e.from === "object" || before.ships[e.from])) {
-          cues.push({ kind: "shot", at: cursor, dur: flight, from: e.from, to: e.to, fromTile, toTile, torpedo });
+          cues.push({ kind: "shot", at: cursor, dur: aim + flight, aim, from: e.from, to: e.to, fromTile, toTile, torpedo });
         }
-        lastShot = { to: e.to, land: cursor + flight };
-        cursor += flight + T(EFFECT_TIMES.gap);
+        lastShot = { to: e.to, land: cursor + aim + flight };
+        cursor += aim + flight + T(EFFECT_TIMES.gap);
         break;
       }
       case "DamageDealt": {
@@ -107,11 +115,18 @@ export function planEffects(events: readonly GameEvent[], before: GameState, aft
         } else {
           at = cursor;
         }
-        if (typeof e.to === "string" && !hpBefore.has(e.to)) {
-          const s = before.ships[e.to];
-          if (s) hpBefore.set(e.to, s.hp);
+        const key = typeof e.to === "string" ? e.to : `hq${e.to.hq}`;
+        if (!running.has(key)) {
+          const was = typeof e.to === "string" ? before.ships[e.to]?.hp : before.players[e.to.hq]?.hq.hp;
+          running.set(key, was ?? e.hpAfter + e.amount);
+          if (was !== undefined) {
+            if (typeof e.to === "string") hpBefore.set(e.to, was);
+            else hqHpBefore.set(e.to.hq, was);
+          }
         }
-        cues.push({ kind: "impact", at, dur: T(EFFECT_TIMES.impact), to: e.to, tile, amount: e.amount, hpAfter: e.hpAfter, dmg: e.kind, lethal: e.hpAfter <= 0 });
+        const prev = running.get(key)!;
+        running.set(key, e.hpAfter);
+        cues.push({ kind: "impact", at, dur: T(EFFECT_TIMES.impact), to: e.to, tile, amount: e.amount, hpBefore: prev, hpAfter: e.hpAfter, dmg: e.kind, lethal: e.hpAfter <= 0 });
         lastImpact = at;
         cursor = Math.max(cursor, at + T(EFFECT_TIMES.gap));
         break;
@@ -137,5 +152,5 @@ export function planEffects(events: readonly GameEvent[], before: GameState, aft
     }
   }
   const total = cues.reduce((m, c) => Math.max(m, c.at + c.dur), 0);
-  return cues.length === 0 ? EMPTY_PLAN : { cues, total, afterMoves, held, hpBefore };
+  return cues.length === 0 ? EMPTY_PLAN : { cues, total, afterMoves, held, hpBefore, hqHpBefore };
 }

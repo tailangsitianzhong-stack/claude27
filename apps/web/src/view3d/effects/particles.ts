@@ -41,7 +41,7 @@ interface Live {
 
 let softTex: THREE.Texture | null | undefined;
 /** ふちのぼけた丸(全部の粒子で共有) */
-function softTexture(): THREE.Texture | null {
+export function softTexture(): THREE.Texture | null {
   if (softTex !== undefined) return softTex;
   if (typeof document === "undefined") return (softTex = null);
   const c = document.createElement("canvas");

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { Coord } from "@kantai/core";
-import { ParticlePool } from "./particles";
+import { DamageTexts } from "./damageText";
+import { ParticlePool, softTexture } from "./particles";
 import type { Cue, EffectPlan, UnitRef } from "./plan";
 
 /** 演出が盤面に触るための窓口(GameView が用意する) */
@@ -9,8 +10,12 @@ export interface EffectsHost {
   tileWorld(t: Coord): THREE.Vector3;
   /** 表示中の艦の模型(なければ null) */
   shipObject(id: string): THREE.Object3D | null;
+  /** 艦の模型の全長(砲口の位置の見積もり用) */
+  shipLength(id: string): number;
   /** 艦の HP の棒を、この値で見せる(着弾の瞬間に減らす) */
   showShipHp(id: string, hp: number): void;
+  /** 母港の HP の棒を、この値で見せる */
+  showHqHp(owner: number, hp: number): void;
   /** 沈み始め: ▼・HP の棒を消す */
   hideShipMarks(id: string): void;
   /** 沈み終わった(または打ち切り): 表示から外してよい */
@@ -32,6 +37,32 @@ interface Run {
   resolve: () => void;
 }
 
+/** 短時間だけ出す飾り(水の輪・航跡の線)。時間が来たら自分で消える */
+interface Transient {
+  obj: THREE.Object3D;
+  age: number;
+  life: number;
+  /** k = 0..1 */
+  tick: (k: number) => void;
+}
+
+const TRANSIENT_CAP = 10;
+
+const easeInOut = (k: number) => k * k * (3 - 2 * k);
+const clampAbs = (v: number, m: number) => Math.max(-m, Math.min(m, v));
+/** a − b を −π..π に */
+const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+
+let flatGeo: THREE.PlaneGeometry | null = null;
+/** 水面に寝かせた 1×1 の板(x 方向に伸ばして航跡の線に使う) */
+function getFlat(): THREE.PlaneGeometry {
+  return (flatGeo ??= new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2));
+}
+let ringGeo: THREE.RingGeometry | null = null;
+function getRing(): THREE.RingGeometry {
+  return (ringGeo ??= new THREE.RingGeometry(0.72, 1, 28).rotateX(-Math.PI / 2));
+}
+
 const rand = (seed: number) => {
   let s = seed >>> 0 || 1;
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
@@ -44,12 +75,15 @@ const rand = (seed: number) => {
 export class EffectsLayer {
   readonly group = new THREE.Group();
   readonly particles = new ParticlePool();
+  readonly texts = new DamageTexts();
+  private transients: Transient[] = [];
   private runs: Run[] = [];
   private last: number | null = null;
   private seq = 1;
 
   constructor(private host: EffectsHost) {
     this.group.add(this.particles.group);
+    this.group.add(this.texts.group);
   }
 
   /** 予定を再生する。全部終わったら(または打ち切られたら)解決する */
@@ -84,6 +118,8 @@ export class EffectsLayer {
       if (run.ended.every(Boolean)) this.finishRun(run);
     }
     this.particles.update(dt);
+    this.texts.update(dt);
+    this.tickTransients(dt);
   }
 
   /** 全部を最終の状態へ飛ばして終える(霧の視点の切り替え・演出なしへの切り替えなど) */
@@ -97,11 +133,70 @@ export class EffectsLayer {
       this.finishRun(run);
     }
     this.particles.clear();
+    this.texts.clear();
+    for (const t of [...this.transients]) this.dropTransient(t);
   }
 
   dispose(): void {
     this.finishAll();
     this.particles.dispose();
+    this.texts.dispose();
+  }
+
+  // ------------------------------------------------------------ 飾り(輪・線・光の玉)
+
+  /** 光る丸のスプライト(弾の芯)。粒子のプールを使わず、1 発ごとに作って消す */
+  private sprite(color: number, size: number, additive: boolean): THREE.Sprite {
+    const map = softTexture();
+    const mat = new THREE.SpriteMaterial({ ...(map ? { map } : {}), color, transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending });
+    const sp = new THREE.Sprite(mat);
+    sp.scale.set(size, size, 1);
+    sp.raycast = () => {};
+    sp.renderOrder = 7;
+    return sp;
+  }
+
+  /** 水面に広がる輪(水しぶき・波紋) */
+  private ring(at: THREE.Vector3, r0: number, r1: number, life: number, color: number): void {
+    if (this.transients.length >= TRANSIENT_CAP) return;
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.7, depthWrite: false, side: THREE.DoubleSide });
+    const m = new THREE.Mesh(getRing(), mat);
+    m.position.copy(at);
+    m.renderOrder = 5;
+    m.raycast = () => {};
+    this.group.add(m);
+    this.transients.push({
+      obj: m,
+      age: 0,
+      life,
+      tick: (k) => {
+        const r = r0 + (r1 - r0) * (1 - Math.pow(1 - k, 2));
+        m.scale.set(r, 1, r);
+        mat.opacity = 0.7 * (1 - k);
+      },
+    });
+  }
+
+  /** 物を時間をかけて薄くして消す */
+  private fade(obj: THREE.Mesh, life: number): void {
+    const mat = obj.material as THREE.MeshBasicMaterial;
+    const o0 = mat.opacity;
+    this.transients.push({ obj, age: 0, life, tick: (k) => (mat.opacity = o0 * (1 - k)) });
+  }
+
+  private tickTransients(dt: number): void {
+    for (const t of [...this.transients]) {
+      t.age += dt;
+      if (t.age >= t.life) this.dropTransient(t);
+      else t.tick(t.age / t.life);
+    }
+  }
+
+  private dropTransient(t: Transient): void {
+    this.transients = this.transients.filter((x) => x !== t);
+    this.group.remove(t.obj);
+    const m = t.obj as THREE.Mesh;
+    (m.material as THREE.Material | undefined)?.dispose();
   }
 
   private finishRun(run: Run): void {
@@ -128,64 +223,189 @@ export class EffectsLayer {
     }
   }
 
-  /** 発砲(閃光と煙)→ 弾が弧を描いて飛ぶ(雷撃は水面を走る) */
+  /**
+   * 狙う(艦が目標へ少し向き、砲口が目標へ向く)→ 発砲(閃光・反動・煙)→ 弾が弧を描いて飛ぶ(曳光の尾)。
+   * 雷撃は水面の白い航跡の線が目標へ走る。艦の向き・位置は見た目だけ動かし、終わりに元へ戻す。
+   */
   private shot(cue: Extract<Cue, { kind: "shot" }>): CuePlayer {
-    const from = this.unitWorld(cue.from, cue.fromTile).add(new THREE.Vector3(0, cue.torpedo ? 0.03 : 0.25, 0));
-    const to = this.unitWorld(cue.to, cue.toTile).add(new THREE.Vector3(0, cue.torpedo ? 0.03 : 0.2, 0));
     const P = this.particles;
-    if (!cue.torpedo) {
-      P.spawn({ pos: from.clone(), life: 0.18, size0: 0.35, size1: 0.7, color: 0xfff3c0, color1: 0xff9a3c, additive: true, opacity0: 1 });
-      const r = rand(this.seq++);
-      for (let i = 0; i < 3; i++) {
-        P.spawn({ pos: from.clone(), vel: new THREE.Vector3((r() - 0.5) * 0.4, 0.25 + r() * 0.2, (r() - 0.5) * 0.4), life: 0.9, size0: 0.15, size1: 0.5, color: 0xe8edf2, color1: 0x9aa4b2, opacity0: 0.7, gravity: -0.2, drag: 1.5, delay: i * 0.03 });
-      }
+    const o = typeof cue.from === "string" ? this.host.shipObject(cue.from) : null;
+    const base = o ? o.position.clone() : this.host.tileWorld(cue.fromTile);
+    const yaw0 = o?.rotation.y ?? 0;
+    const target = this.unitWorld(cue.to, cue.toTile);
+    const dx = target.x - base.x;
+    const dz = target.z - base.z;
+    const dist = Math.hypot(dx, dz) || 1;
+    const dir = new THREE.Vector3(dx / dist, 0, dz / dist);
+    // 艦は、目標の向きへ(最大 0.8 ラジアン)見た目だけ向く
+    const turn = o ? clampAbs(angleDiff(Math.atan2(-dz, dx), yaw0), 0.8) : 0;
+    const length = (typeof cue.from === "string" ? this.host.shipLength(cue.from) : 0.8) || 0.8;
+    const muzzle = (o ? base.clone().addScaledVector(dir, length * 0.3) : base.clone()).add(new THREE.Vector3(0, o ? 0.26 : 0.5, 0));
+    const end = target.clone().add(new THREE.Vector3(0, cue.torpedo ? 0.03 : 0.22, 0));
+    const flight = Math.max(0.05, cue.dur - cue.aim);
+    const arc = cue.torpedo ? 0 : 0.3 + dist * 0.12;
+    const head = muzzle.clone();
+    const rnd = rand(this.seq++ * 31);
+
+    // 弾の本体(光る芯)。雷撃は水面の線も
+    const core = this.sprite(cue.torpedo ? 0xffffff : 0xfff1c4, cue.torpedo ? 0.16 : 0.2, !cue.torpedo);
+    core.visible = false;
+    this.group.add(core);
+    let line: THREE.Mesh | null = null;
+    if (cue.torpedo) {
+      line = new THREE.Mesh(getFlat(), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false }));
+      line.renderOrder = 5;
+      line.visible = false;
+      this.group.add(line);
     }
-    const arc = cue.torpedo ? 0 : 0.35 + from.distanceTo(to) * 0.08;
-    const pos = new THREE.Vector3();
+
+    let fired = false;
     let trailAcc = 0;
+    const fire = () => {
+      fired = true;
+      core.visible = true;
+      if (cue.torpedo) {
+        this.ring(muzzle.clone().setY(base.y + 0.03), 0.1, 0.45, 0.5, 0xffffff);
+        for (let i = 0; i < 4; i++) P.spawn({ pos: muzzle.clone().setY(base.y + 0.05), vel: new THREE.Vector3((rnd() - 0.5) * 0.5, 0.5 + rnd() * 0.4, (rnd() - 0.5) * 0.5), life: 0.6, size0: 0.1, size1: 0.22, color: 0xffffff, opacity0: 0.8, gravity: 2 });
+        return;
+      }
+      P.spawn({ pos: muzzle.clone(), life: 0.2, size0: 0.4, size1: 0.9, color: 0xfff6d0, color1: 0xff9a3c, additive: true, opacity0: 1 });
+      P.spawn({ pos: muzzle.clone().addScaledVector(dir, 0.18), life: 0.12, size0: 0.25, size1: 0.5, color: 0xffffff, color1: 0xffd070, additive: true, opacity0: 1 });
+      for (let i = 0; i < 4; i++) {
+        P.spawn({ pos: muzzle.clone().addScaledVector(dir, 0.1 + i * 0.07), vel: dir.clone().multiplyScalar(0.5 + rnd() * 0.3).add(new THREE.Vector3((rnd() - 0.5) * 0.25, 0.2 + rnd() * 0.2, (rnd() - 0.5) * 0.25)), life: 1.0, size0: 0.15, size1: 0.55, color: 0xeef2f6, color1: 0x9aa4b2, opacity0: 0.7, gravity: -0.2, drag: 1.6, delay: i * 0.03 });
+      }
+    };
+
+    const place = (local: number) => {
+      if (!o) return;
+      // 向き: aim の間に向き、そのあと飛ぶ間にゆっくり戻る
+      const s = local < cue.aim ? easeInOut(local / cue.aim) : 1 - easeInOut((local - cue.aim) / flight);
+      o.rotation.y = yaw0 + turn * s;
+      // 反動: 発砲の瞬間に後ろへ押され、すぐ戻る
+      const after = local - cue.aim;
+      const kick = cue.torpedo || after < 0 ? 0 : Math.exp(-after * 10);
+      o.position.set(base.x - dir.x * 0.08 * kick, base.y, base.z - dir.z * 0.08 * kick);
+    };
+
     return {
       update: (local, dt) => {
-        const k = Math.min(1, local / cue.dur);
-        pos.lerpVectors(from, to, k);
-        pos.y += arc * 4 * k * (1 - k);
+        place(local);
+        if (local < cue.aim) return;
+        if (!fired) fire();
+        const k = Math.min(1, (local - cue.aim) / flight);
+        head.lerpVectors(muzzle, end, k);
+        head.y += arc * 4 * k * (1 - k);
+        core.position.copy(head);
         trailAcc += dt;
-        if (trailAcc >= 0.03) {
+        if (cue.torpedo && line) {
+          // 水面を走る線: 発射点から先頭まで
+          const len = Math.max(0.01, Math.hypot(head.x - muzzle.x, head.z - muzzle.z));
+          line.visible = true;
+          line.position.set((head.x + muzzle.x) / 2, base.y + 0.025, (head.z + muzzle.z) / 2);
+          line.scale.set(len, 1, 0.07);
+          line.rotation.y = Math.atan2(-(head.z - muzzle.z), head.x - muzzle.x);
+          if (trailAcc >= 0.045) {
+            trailAcc = 0;
+            P.spawn({ pos: head.clone().setY(base.y + 0.04), vel: new THREE.Vector3((rnd() - 0.5) * 0.15, 0.1, (rnd() - 0.5) * 0.15), life: 0.7, size0: 0.1, size1: 0.28, color: 0xffffff, opacity0: 0.6, drag: 1.5 });
+          }
+        } else if (trailAcc >= 0.025) {
           trailAcc = 0;
-          if (cue.torpedo) P.spawn({ pos: pos.clone(), life: 0.6, size0: 0.12, size1: 0.3, color: 0xffffff, opacity0: 0.8 });
-          else P.spawn({ pos: pos.clone(), life: 0.22, size0: 0.14, size1: 0.05, color: 0xffe08a, color1: 0xff7a1a, additive: true, opacity0: 1 });
+          P.spawn({ pos: head.clone(), life: 0.28, size0: 0.15, size1: 0.04, color: 0xffe9a8, color1: 0xff7a1a, additive: true, opacity0: 1 });
         }
       },
-      end: () => {},
+      end: () => {
+        if (o) {
+          o.rotation.y = yaw0;
+          o.position.copy(base);
+        }
+        this.group.remove(core);
+        (core.material as THREE.Material).dispose();
+        if (line) this.fade(line, 0.6);
+      },
     };
   }
 
-  /** 着弾: 閃光 → 火の玉 → 煙と水しぶき。大きいダメージほど大きく。HP の棒をここで減らす */
+  /** 着弾: 閃光 → 火の玉 → 煙と水しぶき(ダメージが大きいほど大きく)。艦が揺れ、数字が浮き、HP の棒が縮む */
   private impact(cue: Extract<Cue, { kind: "impact" }>): CuePlayer {
-    const at = this.unitWorld(cue.to, cue.tile).add(new THREE.Vector3(0, 0.15, 0));
+    const ship = typeof cue.to === "string" ? cue.to : null;
+    const o = ship ? this.host.shipObject(ship) : null;
+    const lift = ship ? 0.15 : 0.4;
+    const at = this.unitWorld(cue.to, cue.tile).add(new THREE.Vector3(0, lift, 0));
     const s = Math.min(1.6, 0.6 + cue.amount / 20);
-    this.burst(at, s, cue.dmg === "trap");
-    if (typeof cue.to === "string") this.host.showShipHp(cue.to, Math.max(0, cue.hpAfter));
-    return { update: () => {}, end: () => typeof cue.to === "string" && this.host.showShipHp(cue.to, Math.max(0, cue.hpAfter)) };
+    this.burst(at, s, cue.dmg);
+    if (cue.amount > 0) this.texts.spawn(`\u2212${cue.amount}`, cue.dmg, at.clone().add(new THREE.Vector3(0, ship ? 0.7 : 0.9, 0)), cue.dur * 1.3, cue.lethal);
+    const hpAfter = Math.max(0, cue.hpAfter);
+    const hpBefore = Math.max(0, cue.hpBefore);
+    const show = (hp: number) => (typeof cue.to === "string" ? this.host.showShipHp(cue.to, hp) : this.host.showHqHp(cue.to.hq, hp));
+    // 揺れと HP の減りは最初の 3 割で終える(沈没はそのあとに始まるので、位置をいじらない)
+    const span = cue.dur * 0.3;
+    const base = o ? o.position.clone() : null;
+    let shown = hpBefore;
+    let settled = false;
+    const settle = () => {
+      if (settled) return;
+      settled = true;
+      if (o && base) o.position.copy(base);
+      show(hpAfter);
+    };
+    return {
+      update: (local) => {
+        if (settled) return;
+        if (local >= span) return settle();
+        const k = local / span;
+        const hp = Math.round(hpBefore + (hpAfter - hpBefore) * easeInOut(k));
+        if (hp !== shown) {
+          shown = hp;
+          show(hp);
+        }
+        if (o && base) {
+          const amp = 0.05 * (1 - k) * Math.min(1, 0.4 + cue.amount / 15);
+          o.position.set(base.x + Math.sin(local * 90) * amp * 0.6, base.y + Math.abs(Math.sin(local * 70)) * amp, base.z + Math.cos(local * 80) * amp * 0.6);
+        }
+      },
+      end: settle,
+    };
   }
 
-  /** 爆発 1 つ(着弾・沈没・陥落で共通) */
-  private burst(at: THREE.Vector3, s: number, waterColumn = false): void {
+  /** 爆発 1 つ(着弾・沈没・陥落で共通)。style: 砲弾 / 副次 / 機雷(水柱) */
+  private burst(at: THREE.Vector3, s: number, style: "main" | "splash" | "trap" = "main"): void {
     const P = this.particles;
     const r = rand(this.seq++ * 7919);
-    P.spawn({ pos: at.clone(), life: 0.25, size0: 0.3 * s, size1: 1.0 * s, color: 0xffffff, color1: 0xffa040, additive: true, opacity0: 1 });
+    const sea = at.clone().setY(at.y - 0.12);
+    if (style === "trap") {
+      // 水中の爆発: 太い水柱が立ち上がり、落ちながら白い泡が広がる
+      P.spawn({ pos: sea.clone(), life: 0.2, size0: 0.3 * s, size1: 0.8 * s, color: 0xfff0b0, color1: 0xff8a30, additive: true, opacity0: 0.9 });
+      for (let i = 0; i < 12; i++) {
+        const a = r() * Math.PI * 2;
+        P.spawn({ pos: sea.clone(), vel: new THREE.Vector3(Math.cos(a) * 0.35, 2.6 + r() * 1.2, Math.sin(a) * 0.35), life: 0.95, size0: 0.28 * s, size1: 0.44 * s, color: 0xffffff, color1: 0xbfe0ff, opacity0: 0.9, gravity: 5.5, delay: i * 0.012 });
+      }
+      for (let i = 0; i < 4; i++) {
+        P.spawn({ pos: sea.clone().add(new THREE.Vector3((r() - 0.5) * 0.3, 0.05, (r() - 0.5) * 0.3)), vel: new THREE.Vector3((r() - 0.5) * 0.4, 0.15, (r() - 0.5) * 0.4), life: 1.3, size0: 0.3 * s, size1: 0.9 * s, color: 0xf2f8ff, opacity0: 0.5, drag: 1.2, delay: 0.25 });
+      }
+      this.ring(sea, 0.2, 1.1 * s, 0.7, 0xffffff);
+      this.ring(sea, 0.1, 0.7 * s, 0.5, 0xbfe0ff);
+      return;
+    }
+    const f = style === "splash" ? 0.7 : 1;
+    P.spawn({ pos: at.clone(), life: 0.25, size0: 0.3 * s * f, size1: 1.0 * s * f, color: 0xffffff, color1: 0xffa040, additive: true, opacity0: 1 });
     for (let i = 0; i < 8; i++) {
       const a = r() * Math.PI * 2;
-      P.spawn({ pos: at.clone(), vel: new THREE.Vector3(Math.cos(a) * 0.8 * s, 0.4 + r() * 0.9, Math.sin(a) * 0.8 * s), life: 0.45 + r() * 0.2, size0: 0.22 * s, size1: 0.05, color: 0xffd060, color1: 0xd03010, additive: true, opacity0: 1, drag: 3 });
+      P.spawn({ pos: at.clone(), vel: new THREE.Vector3(Math.cos(a) * 0.8 * s * f, 0.4 + r() * 0.9, Math.sin(a) * 0.8 * s * f), life: 0.45 + r() * 0.2, size0: 0.22 * s * f, size1: 0.05, color: 0xffd060, color1: 0xd03010, additive: true, opacity0: 1, drag: 3 });
     }
     for (let i = 0; i < 6; i++) {
-      P.spawn({ pos: at.clone().add(new THREE.Vector3((r() - 0.5) * 0.2, 0, (r() - 0.5) * 0.2)), vel: new THREE.Vector3((r() - 0.5) * 0.3, 0.3 + r() * 0.3, (r() - 0.5) * 0.3), life: 1.3 + r() * 0.5, size0: 0.2 * s, size1: 0.75 * s, color: 0x4a4f57, color1: 0x23272e, opacity0: 0.75, gravity: -0.15, drag: 1, delay: 0.08 });
+      P.spawn({ pos: at.clone().add(new THREE.Vector3((r() - 0.5) * 0.2, 0, (r() - 0.5) * 0.2)), vel: new THREE.Vector3((r() - 0.5) * 0.3, 0.3 + r() * 0.3, (r() - 0.5) * 0.3), life: 1.3 + r() * 0.5, size0: 0.2 * s * f, size1: 0.75 * s * f, color: 0x4a4f57, color1: 0x23272e, opacity0: 0.75, gravity: -0.15, drag: 1, delay: 0.08 });
     }
-    const n = waterColumn ? 12 : 6;
+    // 破片: 暗い小さな粒が弧を描いて落ちる
+    for (let i = 0; i < 5; i++) {
+      const a = r() * Math.PI * 2;
+      P.spawn({ pos: at.clone(), vel: new THREE.Vector3(Math.cos(a) * 1.1, 1.6 + r() * 1.2, Math.sin(a) * 1.1), life: 0.7, size0: 0.07, size1: 0.05, color: 0x2a2623, opacity0: 1, opacity1: 0.9, gravity: 7 });
+    }
+    const n = style === "splash" ? 9 : 6;
     for (let i = 0; i < n; i++) {
       const a = r() * Math.PI * 2;
-      const up = waterColumn ? 2.4 + r() : 1.2 + r() * 0.8;
-      P.spawn({ pos: at.clone().setY(at.y - 0.12), vel: new THREE.Vector3(Math.cos(a) * 0.5, up, Math.sin(a) * 0.5), life: 0.8, size0: 0.12 * s, size1: 0.25 * s, color: 0xffffff, color1: 0xcfe8ff, opacity0: 0.9, gravity: 4.5 });
+      P.spawn({ pos: sea.clone(), vel: new THREE.Vector3(Math.cos(a) * 0.5, 1.2 + r() * 0.8, Math.sin(a) * 0.5), life: 0.8, size0: 0.12 * s, size1: 0.25 * s, color: 0xffffff, color1: 0xcfe8ff, opacity0: 0.9, gravity: 4.5 });
     }
+    this.ring(sea, 0.12, 0.75 * s * f, 0.55, 0xffffff);
   }
 
   /** 沈没: 傾き、船首から海の下へ。煙を引く。終わったら艦を表示から外す */

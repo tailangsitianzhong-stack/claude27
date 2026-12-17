@@ -71,6 +71,50 @@ function setup(hp) {
   await p.evaluate((i) => window.__kantai.dispatch({ type: "Attack", player: i.me, shipId: i.ship, targetId: i.enemy }), i);
   expect("演出なし: 予定なし", await p.evaluate(() => window.__kantai.view.lastEffects.cues.length), 0);
   expect("演出なし: すぐ消える", await p.evaluate((id) => !window.__kantai.view.ships.get(id), i.enemy), true);
+
+  // 4. 攻撃のカメラ: 画面の外で撃ち合うときだけ、中間へ寄る。見えているなら動かさない
+  const focusOf = () => window.__kantai.view.rig.focusPoint;
+  await p.goto("http://localhost:5199/?debug&seed=7&n=2&anim=0.6");
+  await p.waitForFunction(() => window.__kantai);
+  await p.waitForTimeout(800);
+  i = await p.evaluate(setup, 30);
+  await p.waitForTimeout(600);
+  const f0 = await p.evaluate(() => ({ ...window.__kantai.view.rig.focusPoint }));
+  await p.evaluate((i) => window.__kantai.dispatch({ type: "Attack", player: i.me, shipId: i.ship, targetId: i.enemy }), i);
+  await p.evaluate(() => window.__kantai.motion);
+  await p.waitForTimeout(300);
+  const f1 = await p.evaluate(() => ({ ...window.__kantai.view.rig.focusPoint }));
+  expect("見えている攻撃ではカメラを動かさない", Math.hypot(f1.x - f0.x, f1.z - f0.z) < 0.05, true);
+  await p.goto("http://localhost:5199/?debug&seed=7&n=2&anim=0.6");
+  await p.waitForFunction(() => window.__kantai);
+  await p.waitForTimeout(800);
+  i = await p.evaluate(setup, 30);
+  await p.evaluate(() => { const n = window.__kantai.truth.map.size; window.__kantai.view.rig.focus(n * 0.9, n * 0.9, 9); });
+  await p.waitForTimeout(600);
+  const g0 = await p.evaluate(() => ({ ...window.__kantai.view.rig.focusPoint }));
+  await p.evaluate((i) => window.__kantai.dispatch({ type: "Attack", player: i.me, shipId: i.ship, targetId: i.enemy }), i);
+  await p.evaluate(() => window.__kantai.motion);
+  await p.waitForTimeout(1200);
+  const g1 = await p.evaluate(() => ({ ...window.__kantai.view.rig.focusPoint }));
+  expect("画面の外の攻撃ではカメラが寄る", Math.hypot(g1.x - g0.x, g1.z - g0.z) > 2, true);
+
+  // 5. 母港への攻撃: 母港の HP の棒は着弾まで前の値、終わると盤面の値
+  await p.goto("http://localhost:5199/?debug&seed=7&n=2&anim=0.6");
+  await p.waitForFunction(() => window.__kantai);
+  await p.waitForTimeout(800);
+  const hq = await p.evaluate(() => {
+    const k = window.__kantai, st = k.state, me = k.truth.turnOrder[k.truth.turnIndex], o = 1 - me;
+    const ship = Object.values(st.ships).find((s) => s.owner === me);
+    const before = structuredClone(st), after = structuredClone(st);
+    const hp0 = st.players[o].hq.hp;
+    after.players[o].hq.hp = hp0 - 9;
+    const events = [{ type: "ShotFired", from: ship.id, to: { hq: o } }, { type: "DamageDealt", to: { hq: o }, amount: 9, hpAfter: hp0 - 9, kind: "main" }];
+    window.__fxp = k.view.updateEntities(after, [], [], { effects: { events, before } });
+    return { o, hp0, shownNow: k.view.hqHpShown.get(o) };
+  });
+  expect("撃った直後は母港の HP の棒が前の値", hq.shownNow, hq.hp0);
+  await p.evaluate(() => window.__fxp);
+  expect("演出のあとは母港の表示の上書きが外れる", await p.evaluate((o) => window.__kantai.view.hqHpShown.has(o), hq.o), false);
   expect("エラーなし", errs, []);
   await b.close();
   if (failed) process.exit(1);
