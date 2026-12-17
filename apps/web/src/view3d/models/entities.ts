@@ -3,7 +3,7 @@ import { type Coord, type GameState, RULES } from "@kantai/core";
 import { hash01, tileToWorld } from "../coords";
 import { buildIslands } from "./island";
 import { buildBeacon } from "./beacon";
-import { buildChest, buildHQ, buildMine, type Animated } from "./props";
+import { buildChest, buildHQ, buildHQRuin, buildMine, type Animated } from "./props";
 import { buildHpBar } from "./hpBar";
 import { disposeGroup } from "../dispose";
 import { buildShip } from "./ship";
@@ -69,13 +69,17 @@ export interface Entities {
   update(t: number): void;
   /** 母港の HP の棒を、この値に作り直す(着弾の演出で、盤面より遅らせて減らす) */
   setHqHp?(owner: number, hp: number): void;
+  /** 陥落の演出中の母港の模型(崩れる動きをつける用)。なければ null */
+  hqObject?(owner: number): THREE.Object3D | null;
+  /** 母港を廃墟に差し替える(光の柱・HP の棒も外す) */
+  ruinHq?(owner: number): void;
 }
 
 /**
  * 盤面の上の、艦以外のもの: 島の装飾・鉱山・宝箱・母港・霧の中の影。艦は ShipLayer が持つ。
  * tops = マスの上面の高さ。ユニットはその高さに置く。
  */
-export function buildStatics(state: GameState, tops: Float32Array, ghosts: readonly GhostShip[] = [], hqAlertUntil: ReadonlyMap<number, number> = new Map(), hqHpShown: ReadonlyMap<number, number> = new Map()): Entities {
+export function buildStatics(state: GameState, tops: Float32Array, ghosts: readonly GhostShip[] = [], hqAlertUntil: ReadonlyMap<number, number> = new Map(), hqHpShown: ReadonlyMap<number, number> = new Map(), hqIntact: ReadonlySet<number> = new Set()): Entities {
   const group = new THREE.Group();
   const anims: Animated[] = [];
   const size = state.map.size;
@@ -111,12 +115,22 @@ export function buildStatics(state: GameState, tops: Float32Array, ghosts: reado
       hqBars.set(owner, bar);
     }
   };
+  const hqBeacons = new Map<number, Animated>();
+  const hqPos = new Map<number, Coord>();
   for (const p of state.players) {
+    hqPos.set(p.id, p.hq.pos);
+    // 脱落した母港は廃墟。ただし陥落の演出が終わるまでは、元の姿(hqIntact)で見せる
+    if (!p.alive && !hqIntact.has(p.id)) {
+      place(buildHQRuin(p.id), p.hq.pos);
+      continue;
+    }
     const hq = buildHQ(p.id, hash01(p.id, 0, 40) * 6);
     hqObjs.set(p.id, hq.object);
     putBar(p.id, hqHpShown.get(p.id) ?? p.hq.hp);
     place(hq, p.hq.pos);
-    if (p.alive) place(buildBeacon({ owner: p.id, kind: "hq", alertUntil: hqAlertUntil.get(p.id) ?? 0 }, hash01(p.id, 0, 44) * 6), p.hq.pos);
+    const beacon = buildBeacon({ owner: p.id, kind: "hq", alertUntil: hqAlertUntil.get(p.id) ?? 0 }, hash01(p.id, 0, 44) * 6);
+    hqBeacons.set(p.id, beacon);
+    place(beacon, p.hq.pos);
   }
   for (const m of Object.values(state.mines)) {
     place(buildMine(m, hash01(m.pos.x, m.pos.y, 41) * 6), m.pos);
@@ -124,7 +138,25 @@ export function buildStatics(state: GameState, tops: Float32Array, ghosts: reado
   }
   for (const c of Object.values(state.chests)) place(buildChest(c, hash01(c.pos.x, c.pos.y, 42) * 6), c.pos);
   for (const g of ghosts) place({ object: buildGhost(state, g), update: () => {} }, g.pos);
-  return { group, update: (t) => anims.forEach((a) => a.update(t)), setHqHp: putBar };
+  const ruinHq = (owner: number) => {
+    const obj = hqObjs.get(owner);
+    const pos = hqPos.get(owner);
+    if (!obj || !pos) return;
+    const bar = hqBars.get(owner);
+    if (bar) disposeGroup(bar);
+    hqBars.delete(owner);
+    group.remove(obj);
+    disposeGroup(obj);
+    hqObjs.delete(owner);
+    const bc = hqBeacons.get(owner);
+    if (bc) {
+      group.remove(bc.object);
+      disposeGroup(bc.object);
+      hqBeacons.delete(owner);
+    }
+    place(buildHQRuin(owner), pos);
+  };
+  return { group, update: (t) => anims.forEach((a) => a.update(t)), setHqHp: putBar, hqObject: (o) => hqObjs.get(o) ?? null, ruinHq };
 }
 
 /**

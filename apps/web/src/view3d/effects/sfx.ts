@@ -1,0 +1,177 @@
+/**
+ * 効果音(docs/m9-effects.md §3)。外部の音声ファイルは使わず、WebAudio で砲声・爆発・水音などを合成する。
+ * 既定はオフ(スマホの周りへの配慮)。設定は端末ごとに localStorage に覚える。
+ * ブラウザは「ユーザーの操作のあと」でないと音を出せないので、オンにしたボタン操作の中で AudioContext を作る。
+ */
+export type SfxName = "fire" | "torpedo" | "hit" | "splash" | "mine" | "sink" | "blast" | "fall";
+
+export const SOUND_KEY = "kantai.sound";
+
+/** 覚えている設定(既定はオフ) */
+export function loadSound(storage: Pick<Storage, "getItem"> | null): boolean {
+  try {
+    return storage?.getItem(SOUND_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+export function saveSound(storage: Pick<Storage, "setItem"> | null, on: boolean): void {
+  try {
+    storage?.setItem(SOUND_KEY, on ? "on" : "off");
+  } catch {
+    // 覚えられなくても動作に影響はない
+  }
+}
+
+/** 同じ音を鳴らす最短の間隔(秒)。連続爆発・何隻も沈むときに音が重なって割れないように */
+const MIN_GAP: Record<SfxName, number> = { fire: 0.08, torpedo: 0.2, hit: 0.07, splash: 0.12, mine: 0.2, sink: 0.4, blast: 0.12, fall: 1 };
+
+export class Sfx {
+  enabled = false;
+  private ctx: AudioContext | null = null;
+  private out: GainNode | null = null;
+  private noise: AudioBuffer | null = null;
+  private lastAt = new Map<SfxName, number>();
+
+  /** オン・オフを切り替える。オンにするときは、押した操作の中で呼ぶ(音を出す許可を得るため) */
+  setEnabled(on: boolean): void {
+    this.enabled = on;
+    if (!on) return;
+    this.ensure();
+    void this.ctx?.resume();
+  }
+
+  private ensure(): void {
+    if (this.ctx || typeof window === "undefined") return;
+    const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AC) return;
+    const ctx = new AC();
+    // 音量をそろえ、重なっても割れにくくする
+    const comp = ctx.createDynamicsCompressor();
+    const out = ctx.createGain();
+    out.gain.value = 0.35;
+    out.connect(comp).connect(ctx.destination);
+    const len = ctx.sampleRate;
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    this.ctx = ctx;
+    this.out = out;
+    this.noise = buf;
+  }
+
+  /** 鳴らす。power = 大きさ(0.5〜1.6 くらい。大きいダメージほど大きく) */
+  play(name: SfxName, power = 1): void {
+    if (!this.enabled) return;
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== "running" || !this.out || !this.noise) return;
+    const now = ctx.currentTime;
+    if (now - (this.lastAt.get(name) ?? -1) < MIN_GAP[name]) return;
+    this.lastAt.set(name, now);
+    const p = Math.max(0.3, Math.min(1.8, power));
+    switch (name) {
+      case "fire": return this.fire(now, p);
+      case "torpedo": return this.splash(now, 0.5, 0.35);
+      case "hit": return this.boom(now, p, 0.55);
+      case "blast": return this.boom(now, p * 0.8, 0.45);
+      case "splash": return this.splash(now, p, 0.4);
+      case "mine": return this.mine(now, p);
+      case "sink": return this.sink(now);
+      case "fall": return this.fall(now);
+    }
+  }
+
+  // ---- 合成の部品 ----
+
+  /** 雑音(ノイズ)の 1 音。フィルターの周波数を from → to へ動かし、音量は急に立ち上げて指数で減らす */
+  private burst(t: number, dur: number, vol: number, type: BiquadFilterType, from: number, to: number, q = 0.7): void {
+    const ctx = this.ctx!;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    f.Q.value = q;
+    f.frequency.setValueAtTime(from, t);
+    f.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f).connect(g).connect(this.out!);
+    src.start(t, Math.random() * 0.5, dur + 0.05);
+  }
+
+  /** 低い音(ドン)。周波数を f0 → f1 へ下げる */
+  private thump(t: number, dur: number, vol: number, f0: number, f1: number): void {
+    const ctx = this.ctx!;
+    const o = ctx.createOscillator();
+    o.type = "sine";
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(this.out!);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  }
+
+  /** 砲声: 低いドンと、はじける高め・低めの雑音 */
+  private fire(t: number, p: number): void {
+    this.thump(t, 0.28, 0.9 * p, 150, 42);
+    this.burst(t, 0.32, 0.8 * p, "lowpass", 2400, 260);
+    this.burst(t, 0.07, 0.35 * p, "highpass", 3000, 1200);
+  }
+
+  /** 爆発(着弾): 雑音の轟きと低い響き */
+  private boom(t: number, p: number, len: number): void {
+    this.thump(t, len, 0.8 * p, 95, 30);
+    this.burst(t, len, 0.9 * p, "lowpass", 1400, 140);
+    this.burst(t, 0.1, 0.3 * p, "bandpass", 2200, 900, 1.2);
+  }
+
+  /** 水しぶき: 高めの雑音がさっと */
+  private splash(t: number, p: number, len: number): void {
+    this.burst(t, len, 0.5 * p, "bandpass", 1800, 700, 0.9);
+    this.burst(t + 0.05, len * 0.8, 0.25 * p, "highpass", 4000, 2000);
+  }
+
+  /** 機雷: 水中の爆発(こもった低音)と水柱 */
+  private mine(t: number, p: number): void {
+    this.thump(t, 0.6, 1.0 * p, 70, 28);
+    this.burst(t, 0.5, 0.6 * p, "lowpass", 500, 90);
+    this.splash(t + 0.12, p * 0.9, 0.55);
+  }
+
+  /** 沈没: 長い軋みと低い響き、あとから泡の音 */
+  private sink(t: number): void {
+    this.boom(t, 1.2, 0.8);
+    this.burst(t + 0.2, 2.4, 0.4, "lowpass", 260, 60, 2.5);
+    const ctx = this.ctx!;
+    for (let i = 0; i < 6; i++) {
+      const bt = t + 1.2 + i * 0.22 + Math.random() * 0.1;
+      const o = ctx.createOscillator();
+      o.type = "sine";
+      const f = 300 + Math.random() * 400;
+      o.frequency.setValueAtTime(f, bt);
+      o.frequency.exponentialRampToValueAtTime(f * 2.2, bt + 0.08);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, bt);
+      g.gain.exponentialRampToValueAtTime(0.12, bt + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, bt + 0.09);
+      o.connect(g).connect(this.out!);
+      o.start(bt);
+      o.stop(bt + 0.12);
+    }
+  }
+
+  /** 母港の陥落: 大きな連続爆発と、長く続く低い崩れる音 */
+  private fall(t: number): void {
+    this.boom(t, 1.6, 0.9);
+    this.thump(t + 0.1, 1.6, 0.9, 60, 24);
+    this.burst(t + 0.2, 3.2, 0.55, "lowpass", 500, 70, 1.5);
+    this.boom(t + 0.9, 1.3, 0.7);
+    this.boom(t + 1.8, 1.4, 0.8);
+  }
+}

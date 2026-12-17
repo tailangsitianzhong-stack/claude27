@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { type Coord, type GameEvent, type GameState, RULES, getShipClass } from "@kantai/core";
 import { EffectsLayer } from "./effects/EffectsLayer";
+import type { SfxName } from "./effects/sfx";
 import { EMPTY_PLAN, type EffectPlan, planEffects } from "./effects/plan";
 import { CameraRig } from "./cameraRig";
 import { type BoardGeo, boardBounds, boundsCenter, boundsSpan, tileToWorld, indexToTile, worldToTile } from "./coords";
@@ -105,6 +106,15 @@ export class GameView {
       },
       shipObject: (id) => this.ships.get(id)?.model.object ?? null,
       damagedUnits: (ratio) => this.damagedUnits(ratio),
+      fallenHqs: () => this.fallenHqs(),
+      hqObject: (owner) => this.entities?.hqObject?.(owner) ?? null,
+      ruinHq: (owner) => {
+        this.hqIntact.delete(owner);
+        this.entities?.ruinHq?.(owner);
+      },
+      cameraTo: (t, d) => this.cameraTo(t, d),
+      announceHqFall: (owner) => this.onHqFall?.(owner),
+      sfx: (name, power) => this.sfx?.(name, power),
       shipLength: (id) => this.ships.get(id)?.model.length ?? 0.8,
       showShipHp: (id, hp) => this.ships.showHp(id, hp),
       showHqHp: (owner, hp) => this.showHqHp(owner, hp),
@@ -127,6 +137,7 @@ export class GameView {
     this.ghosts = ghosts;
     this.shown = state;
     this.following = null;
+    this.hqIntact.clear();
     this.size = state.map.size;
     this.geo = { size: state.map.size, ...(state.map.grid ? { grid: state.map.grid } : {}) };
     const bounds = boardBounds(this.geo);
@@ -145,7 +156,7 @@ export class GameView {
     this.tiles = mesh;
     this.tops = tops;
     this.scene.add(mesh);
-    this.entities = buildStatics(state, tops, this.ghosts, this.hqAlert, this.hqHpShown);
+    this.entities = buildStatics(state, tops, this.ghosts, this.hqAlert, this.hqHpShown, this.hqIntact);
     this.scene.add(this.entities.group);
     // 盤面ごと作り直すので、艦も作り直す(向きの記憶も消える)。演出も打ち切る
     this.effects.finishAll();
@@ -172,6 +183,10 @@ export class GameView {
     // 演出: 沈む艦は沈み終わるまで残し、撃たれた艦の HP の棒は着弾まで前の値で見せる
     const plan = opts.effects ? planEffects(opts.effects.events, opts.effects.before, state, (this.motionScale / EFFECT_BASE_MOTION) * (opts.speed ?? 1)) : EMPTY_PLAN;
     this.lastEffects = plan;
+    // 脱落した母港は、陥落の演出が終わるまで元の姿で見せる。演出なしなら、帯だけすぐ出す
+    const fallen = plan.cues.flatMap((c) => (c.kind === "hqFall" ? [c.owner] : []));
+    for (const o of fallen) this.hqIntact.add(o);
+    if (plan.cues.length === 0) for (const e of opts.effects?.events ?? []) if (e.type === "PlayerEliminated") this.onHqFall?.(e.player);
     this.ships.hold(plan.held);
     for (const [id, hp] of plan.hpBefore) this.ships.showHp(id, hp);
     for (const [owner, hp] of plan.hqHpBefore) this.hqHpShown.set(owner, hp);
@@ -187,6 +202,10 @@ export class GameView {
       const fx = (plan.afterMoves ? moved.then(start) : start()).then(() => {
         for (const id of plan.hpBefore.keys()) this.ships.showHp(id, null);
         for (const owner of plan.hqHpBefore.keys()) this.clearHqHp(owner);
+        for (const o of fallen) {
+          this.hqIntact.delete(o);
+          this.entities?.ruinHq?.(o);
+        }
       });
       done.push(fx);
     }
@@ -220,6 +239,35 @@ export class GameView {
     if (hp !== undefined) this.entities?.setHqHp?.(owner, hp);
   }
   private hqHpShown = new Map<number, number>();
+  /** 脱落したが、陥落の演出が終わるまで元の姿で見せる母港(持ち主) */
+  private hqIntact = new Set<number>();
+  /** 母港が陥落した(演出の始まり。「動きなし」では状態の更新の直後)。画面の帯を出す用 */
+  onHqFall?: (owner: number) => void;
+  /** 効果音(設定でオンのときだけ鳴らす側が決める) */
+  sfx?: (name: SfxName, power?: number) => void;
+
+  /** 陥落した母港(廃墟になって煙を出し続ける)。「動きなし」では出さない */
+  private fallenHqs(): { key: string; x: number; y: number; z: number }[] {
+    if (this.motionScale <= 0) return [];
+    const out: { key: string; x: number; y: number; z: number }[] = [];
+    for (const p of this.shown?.players ?? []) {
+      if (p.alive || this.hqIntact.has(p.id)) continue;
+      const w = tileToWorld(p.hq.pos, this.geo);
+      out.push({ key: `hq${p.id}`, x: w.x, y: this.tops[p.hq.pos.y * this.size + p.hq.pos.x] ?? 0, z: w.z });
+    }
+    return out;
+  }
+
+  /** 陥落のカメラ: 母港へ寄って近づく。戻す関数を返す(距離だけ戻す) */
+  private cameraTo(t: Coord, distance: number): () => void {
+    if (this.motionScale <= 0) return () => {};
+    const w = tileToWorld(t, this.geo);
+    const prev = this.rig.zoomGoal;
+    this.following = null;
+    this.rig.panTo(w.x, w.z);
+    if (prev > distance) this.rig.zoomTo(distance);
+    return () => this.rig.zoomTo(prev);
+  }
 
   /**
    * 攻撃のカメラ: 撃つ側と撃たれる側の中間へ、画面からはみ出しそうなときだけ寄せる(いつも動かすと酔う・操作を奪う)。
@@ -276,7 +324,7 @@ export class GameView {
       disposeGroup(this.entities.group);
     }
     const moving = new Set(this.ships.movingIds());
-    this.entities = buildStatics(this.shown, this.tops, this.ghosts.filter((g) => !g.id || !moving.has(g.id)), this.hqAlert, this.hqHpShown);
+    this.entities = buildStatics(this.shown, this.tops, this.ghosts.filter((g) => !g.id || !moving.has(g.id)), this.hqAlert, this.hqHpShown, this.hqIntact);
     this.scene.add(this.entities.group);
   }
 

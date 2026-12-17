@@ -74,6 +74,8 @@
       #shop .note { color: #8aa9c4; font-size: 12px; }
       .toast { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); padding: 7px 16px; border-radius: 8px; background: #7f1d1d; border: 1px solid #f87171; opacity: 0; transition: opacity .2s; pointer-events: none; }
       .toast.ok { background: #14532d; border-color: #4ade80; } .toast.show { opacity: 1; }
+      .fall { position: fixed; left: 50%; top: 30%; transform: translate(-50%, -8px); z-index: 18; display: flex; align-items: center; gap: 10px; padding: 10px 22px; border-radius: 10px; background: rgba(40,8,8,.9); border: 1px solid #ef4444; border-left: 8px solid var(--c, #ef4444); font-size: 20px; font-weight: 700; letter-spacing: .04em; opacity: 0; pointer-events: none; transition: opacity .35s, transform .35s; white-space: nowrap; }
+      .fall.show { opacity: 1; transform: translate(-50%, 0); }
       #bar .timer { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 17px; padding: 1px 9px; border-radius: 6px; background: rgba(255,255,255,.1); }
       #bar .timer.low { background: #b91c1c; animation: blink 1s infinite; }
       @keyframes blink { 50% { opacity: .55; } }
@@ -157,6 +159,7 @@
         #bar b { font-size: 14px; } #bar .timer { font-size: 15px; } #bar .res .ic { width: 20px; height: 20px; }
         #bar .end { display: none; }
         #bar .wait { flex-basis: 100%; text-align: center; font-size: 12px; }
+        .fall { font-size: 16px; padding: 8px 14px; max-width: 92vw; top: 28%; }
         .toast { top: calc(env(safe-area-inset-top) + 92px); max-width: 86vw; text-align: center; font-size: 13px; z-index: 20; }
         #hover { display: none; }
         #info, #log { display: none; }
@@ -194,6 +197,7 @@
     <div id="bar"></div>
     <div id="shop"></div>
     <div id="toast" class="toast"></div>
+    <div id="fall" class="fall" role="status" aria-live="polite"></div>
     <div id="unit" style="display:none"></div>
     <div id="capture" style="display:none"></div>
     <div id="edge"></div>

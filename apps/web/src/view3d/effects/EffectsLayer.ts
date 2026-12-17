@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { Coord } from "@kantai/core";
 import { DamageTexts } from "./damageText";
+import type { SfxName } from "./sfx";
 import { ParticlePool, softTexture } from "./particles";
 import type { Cue, EffectPlan, UnitRef } from "./plan";
 
@@ -12,6 +13,18 @@ export interface EffectsHost {
   shipObject(id: string): THREE.Object3D | null;
   /** HP が最大の ratio 以下の艦・母港(煙を出す位置)。key は艦の ID か "hq<持ち主>"。lift = 煙の出る高さ */
   damagedUnits(ratio: number): { key: string; x: number; y: number; z: number; ratio: number; lift: number }[];
+  /** 陥落した母港(廃墟)。煙の柱を立てる位置 */
+  fallenHqs?(): { key: string; x: number; y: number; z: number }[];
+  /** 陥落の演出中の母港の模型 */
+  hqObject?(owner: number): THREE.Object3D | null;
+  /** 母港を廃墟の模型に差し替える */
+  ruinHq?(owner: number): void;
+  /** カメラを母港へ寄せる。戻す関数を返す */
+  cameraTo?(tile: Coord, distance: number): () => void;
+  /** 「◯◯の母港が陥落」の帯を出す */
+  announceHqFall?(owner: number): void;
+  /** 効果音(設定がオフなら何もしない) */
+  sfx?(name: SfxName, power?: number): void;
   /** 艦の模型の全長(砲口の位置の見積もり用) */
   shipLength(id: string): number;
   /** 艦の HP の棒を、この値で見せる(着弾の瞬間に減らす) */
@@ -126,7 +139,10 @@ export class EffectsLayer {
     this.particles.update(dt);
     this.texts.update(dt);
     this.tickTransients(dt);
-    if (dt > 0) this.damageSmoke(dt);
+    if (dt > 0) {
+      this.damageSmoke(dt);
+      this.ruinSmoke(dt);
+    }
   }
 
   /** 全部を最終の状態へ飛ばして終える(霧の視点の切り替え・演出なしへの切り替えなど) */
@@ -271,6 +287,7 @@ export class EffectsLayer {
     const fire = () => {
       fired = true;
       core.visible = true;
+      this.host.sfx?.(cue.torpedo ? "torpedo" : "fire");
       if (cue.torpedo) {
         this.ring(muzzle.clone().setY(base.y + 0.03), 0.1, 0.45, 0.5, 0xffffff);
         for (let i = 0; i < 4; i++) P.spawn({ pos: muzzle.clone().setY(base.y + 0.05), vel: new THREE.Vector3((rnd() - 0.5) * 0.5, 0.5 + rnd() * 0.4, (rnd() - 0.5) * 0.5), life: 0.6, size0: 0.1, size1: 0.22, color: 0xffffff, opacity0: 0.8, gravity: 2 });
@@ -340,6 +357,7 @@ export class EffectsLayer {
     const at = this.unitWorld(cue.to, cue.tile).add(new THREE.Vector3(0, lift, 0));
     const s = Math.min(1.6, 0.6 + cue.amount / 20);
     this.burst(at, s, cue.dmg);
+    this.host.sfx?.(cue.dmg === "trap" ? "mine" : cue.dmg === "splash" ? "blast" : "hit", s);
     if (cue.amount > 0) this.texts.spawn(`\u2212${cue.amount}`, cue.dmg, at.clone().add(new THREE.Vector3(0, ship ? 0.7 : 0.9, 0)), cue.dur * 1.3, cue.lethal);
     const hpAfter = Math.max(0, cue.hpAfter);
     const hpBefore = Math.max(0, cue.hpBefore);
@@ -423,6 +441,7 @@ export class EffectsLayer {
     const o = this.host.shipObject(cue.shipId);
     this.host.hideShipMarks(cue.shipId);
     const surface = this.host.tileWorld(cue.tile).y;
+    this.host.sfx?.("sink");
     const y0 = o?.position.y ?? surface;
     const order = o?.rotation.order;
     if (o) o.rotation.order = "YXZ"; // 向き(y)を保ったまま、横倒し(x)と船首の下がり(z)を足す
@@ -549,25 +568,97 @@ export class EffectsLayer {
     for (const k of this.smokeAcc.keys()) if (!alive.has(k)) this.smokeAcc.delete(k);
   }
 
-  /** 母港の陥落: 連続爆発と煙(残る煙の柱・廃墟は E3) */
+  /**
+   * 母港の陥落(5 秒): カメラが母港へ寄る → 連続爆発 + 建物が傾いて潰れる → 6 割で大きな崩落(粉塵)と同時に廃墟へ差し替え →
+   * 煙が立ちのぼる(以後は ruinSmoke が、ゲームの終わりまで煙の柱を出し続ける)。帯・効果音もここで。
+   */
   private hqFall(cue: Extract<Cue, { kind: "hqFall" }>): CuePlayer {
     const base = this.host.tileWorld(cue.tile);
     const r = rand(this.seq++ * 104729);
+    const hq = this.host.hqObject?.(cue.owner) ?? null;
+    const pos0 = hq?.position.clone();
+    const scale0 = hq?.scale.clone();
+    const rot0 = hq?.rotation.clone();
+    const side = r() < 0.5 ? 1 : -1;
+    const restoreCam = this.host.cameraTo?.(cue.tile, 6.5) ?? (() => {});
+    this.host.announceHqFall?.(cue.owner);
+    this.host.sfx?.("fall");
+    const P = this.particles;
+    const COLLAPSE = 0.6;
     let next = 0;
     let acc = 0;
+    let swapped = false;
+    const swap = () => {
+      if (swapped) return;
+      swapped = true;
+      this.host.ruinHq?.(cue.owner);
+    };
     return {
       update: (local, dt) => {
-        if (local >= next && local < cue.dur * 0.6) {
-          this.burst(base.clone().add(new THREE.Vector3((r() - 0.5) * 0.7, 0.15 + r() * 0.25, (r() - 0.5) * 0.7)), 1 + r() * 0.6);
-          next = local + cue.dur * 0.08;
+        const k = local / cue.dur;
+        if (k < COLLAPSE) {
+          if (local >= next) {
+            this.burst(base.clone().add(new THREE.Vector3((r() - 0.5) * 0.7, 0.15 + r() * 0.3, (r() - 0.5) * 0.7)), 1 + r() * 0.6);
+            next = local + cue.dur * 0.07;
+          }
+          // 建物が揺れながら傾き、縮んで潰れていく
+          if (hq && pos0 && scale0 && rot0) {
+            const e = Math.pow(k / COLLAPSE, 1.6);
+            const shake = 0.012 * (0.4 + e);
+            hq.position.set(pos0.x + Math.sin(local * 55) * shake, pos0.y - 0.04 * e, pos0.z + Math.cos(local * 47) * shake);
+            hq.rotation.z = rot0.z + 0.16 * side * e;
+            hq.rotation.x = rot0.x + 0.08 * e;
+            hq.scale.set(scale0.x, scale0.y * (1 - 0.45 * e), scale0.z);
+          }
+        } else if (!swapped) {
+          // 崩落: 粉塵が広がり、大きな爆発とともに廃墟へ
+          swap();
+          this.burst(base.clone().add(new THREE.Vector3(0, 0.25, 0)), 2.1);
+          this.ring(base.clone().setY(base.y + 0.03), 0.3, 1.6, 1.0, 0xd8d2c8);
+          for (let i = 0; i < 12; i++) {
+            const a = r() * Math.PI * 2;
+            P.spawn({ pos: base.clone().add(new THREE.Vector3(Math.cos(a) * 0.15, 0.12, Math.sin(a) * 0.15)), vel: new THREE.Vector3(Math.cos(a) * (0.5 + r() * 0.5), 0.25 + r() * 0.35, Math.sin(a) * (0.5 + r() * 0.5)), life: 1.8, size0: 0.35, size1: 1.1, color: 0x8c8378, color1: 0x4a4540, opacity0: 0.75, drag: 1.6, gravity: -0.05 });
+          }
         }
         acc += dt;
-        if (acc > 0.15) {
+        if (acc > 0.15 && k < 0.95) {
           acc = 0;
-          this.particles.spawn({ pos: base.clone().add(new THREE.Vector3((r() - 0.5) * 0.4, 0.3, (r() - 0.5) * 0.4)), vel: new THREE.Vector3(0.05, 0.5, 0), life: 2.5, size0: 0.35, size1: 1.2, color: 0x2b2f36, color1: 0x111317, opacity0: 0.8, gravity: -0.05 });
+          P.spawn({ pos: base.clone().add(new THREE.Vector3((r() - 0.5) * 0.4, 0.3, (r() - 0.5) * 0.4)), vel: new THREE.Vector3(0.1, 0.6, 0.03), life: 2.8, size0: 0.35, size1: 1.3, color: 0x5a5e65, color1: 0x1c1e22, opacity0: 0.8, gravity: -0.05, drag: 0.3 });
         }
       },
-      end: () => {},
+      end: () => {
+        swap();
+        restoreCam();
+        void pos0;
+      },
     };
+  }
+
+  // ------------------------------------------------------------ 陥落した母港の煙の柱(盤面の状態。ゲームの終わりまで)
+
+  private columnAcc = new Map<string, number>();
+  private columnRand = rand(7771);
+
+  /** 廃墟になった母港から、黒い煙の柱を出し続ける。粒子が混んでいたら間引く */
+  private ruinSmoke(dt: number): void {
+    const list = this.host.fallenHqs?.() ?? [];
+    const P = this.particles;
+    const alive = new Set<string>();
+    const r = this.columnRand;
+    for (const u of list) {
+      alive.add(u.key);
+      const acc = (this.columnAcc.get(u.key) ?? r() * 0.12) + dt;
+      if (acc < 0.12) {
+        this.columnAcc.set(u.key, acc);
+        continue;
+      }
+      this.columnAcc.set(u.key, 0);
+      if (P.active > 110) continue;
+      P.spawn({ pos: new THREE.Vector3(u.x + (r() - 0.5) * 0.18, u.y + 0.2, u.z + (r() - 0.5) * 0.18), vel: new THREE.Vector3(0.16, 0.85, 0.05), life: 4.2, size0: 0.32, size1: 1.5, color: 0x666a71, color1: 0x1c1e22, opacity0: 0.85, gravity: -0.04, drag: 0.25 });
+      if (r() < 0.3) {
+        P.spawn({ pos: new THREE.Vector3(u.x + (r() - 0.5) * 0.3, u.y + 0.1, u.z + (r() - 0.5) * 0.3), vel: new THREE.Vector3(0, 0.45, 0), life: 0.5, size0: 0.2, size1: 0.03, color: 0xffd060, color1: 0xe03a10, additive: true, opacity0: 0.9 });
+      }
+    }
+    for (const k of this.columnAcc.keys()) if (!alive.has(k)) this.columnAcc.delete(k);
   }
 }

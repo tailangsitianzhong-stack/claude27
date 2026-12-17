@@ -13,6 +13,7 @@ import { captureHtml, placePopup } from "./ui/capturePopup";
 import { type EdgeTarget, edgeTargets, idleShips, placeOnEdge } from "./ui/edgeMarkers";
 import { PLAYER_COLORS } from "./view3d/palette";
 import { Log } from "./ui/log";
+import { Sfx, loadSound, saveSound } from "./view3d/effects/sfx";
 import { type MotionMode, MOTION_LABEL, MOTION_SCALE, loadMotion, nextMotion, saveMotion } from "./ui/motionSetting";
 import { FogMemory } from "./ui/fogMemory";
 import { Overlay, type SetupOptions, type SetupPlayer } from "./ui/overlay";
@@ -110,6 +111,22 @@ view.motionScale = MOTION_SCALE[motionMode];
 // ?anim=0 で瞬間移動、数を渡すと速さの倍率(検証用。設定より優先)
 const ANIM_OVERRIDE = params.has("anim") ? Math.max(0, Number(params.get("anim")) || 0) : null;
 if (ANIM_OVERRIDE !== null) view.motionScale = ANIM_OVERRIDE;
+// 効果音(既定はオフ。端末に覚える)。鳴らすのは演出(GameView)の側
+const sfx = new Sfx();
+sfx.enabled = loadSound(localStorage);
+view.sfx = (name, power) => sfx.play(name, power);
+// 母港の陥落の帯(絵と文字)。演出の始まりに出して、数秒で消す
+let fallTimer = 0;
+view.onHqFall = (owner) => {
+  const p = state.players[owner];
+  if (!p) return;
+  const banner = el("fall");
+  banner.style.setProperty("--c", `#${PLAYER_COLORS[owner % 4]!.toString(16).padStart(6, "0")}`);
+  banner.innerHTML = `${icon("map:hq", { size: 30 })}<span>${PLAYER_SHAPES[owner]} ${esc(p.name)} の母港が陥落</span>`;
+  banner.classList.add("show");
+  clearTimeout(fallTimer);
+  fallTimer = window.setTimeout(() => banner.classList.remove("show"), 4200);
+};
 const overlay = new Overlay(el("overlay"));
 const log = new Log(el("log"));
 const hud = new Hud(el("bar"), el("shop"), el("toast"), (a) => userDispatch(a));
@@ -379,6 +396,7 @@ function renderInfo(): void {
     ${net ? netInfo() : `<div class="row">マップ seed <b>${seed}</b>(${state.players.length} 人)</div>`}
     ${state.config.fog ? `<div class="row">${icon("ui:fog", { size: 22 })} 戦場の霧 <b>あり</b></div>` : ""}
     <div class="row">艦の動き <button id="motion-mode" class="kind" aria-label="艦の動きの速さを切り替える">${MOTION_LABEL[motionMode]}</button></div>
+    <div class="row">効果音 <button id="sound-mode" class="kind" aria-label="効果音のオンとオフを切り替える">${sfx.enabled ? "オン" : "オフ"}</button></div>
     <div class="row">手番 <b>${PLAYER_SHAPES[cur.id]} ${cur.name}</b></div>
     <div class="row">${state.field ? icon(`card:${state.field.defId}`, { size: 28 }) : "場"} <b>${field ? esc(field) : "なし"}</b></div>
     ${cmdLine ? `<div class="row">${icon(cur.commander ? `cmd:${cur.commander.defId}` : "ui:commander", { size: 22 })} 指揮官 <b>${esc(cmdLine)}</b></div>` : ""}
@@ -387,6 +405,13 @@ function renderInfo(): void {
 
 // 艦の動きの設定ボタン(情報パネルの中。パネルは作り直されるので、親で受ける)
 infoEl.addEventListener("click", (e) => {
+  if ((e.target as HTMLElement).closest("#sound-mode")) {
+    // 音の許可は、この押した操作の中でないと得られない
+    sfx.setEnabled(!sfx.enabled);
+    saveSound(localStorage, sfx.enabled);
+    renderInfo();
+    return;
+  }
   if (!(e.target as HTMLElement).closest("#motion-mode")) return;
   motionMode = nextMotion(motionMode);
   saveMotion(localStorage, motionMode);

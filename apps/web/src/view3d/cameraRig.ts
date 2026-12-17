@@ -61,6 +61,15 @@ export class CameraRig {
     this.distanceGoal = clamp(this.distanceGoal * factor, CAMERA.minDistance, CAMERA.maxDistance);
   }
 
+  /** いまの距離の目標(元へ戻す用) */
+  get zoomGoal(): number {
+    return this.distanceGoal;
+  }
+  /** 距離をこの値にする(なめらかに) */
+  zoomTo(distance: number): void {
+    this.distanceGoal = clamp(distance, CAMERA.minDistance, CAMERA.maxDistance);
+  }
+
   /** 画面の右・奥へ、ワールド単位で移動 */
   pan(right: number, forward: number): void {
     const d = panDelta(right, forward, this.azimuthGoal);

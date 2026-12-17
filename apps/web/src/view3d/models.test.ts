@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { SHIP_CLASSES, createGame, getShipClass } from "@kantai/core";
 import type { Chest, Mine } from "@kantai/core";
-import { buildEntities, headingFor } from "./models/entities";
+import { buildEntities, buildStatics, headingFor } from "./models/entities";
 import { buildFlag } from "./models/flag";
 import { buildChest, buildHQ, buildMine } from "./models/props";
 import { buildShip, shipDimensions } from "./models/ship";
@@ -459,5 +459,23 @@ describe("艦の層(ShipLayer: 艦の物を ID ごとに持ち続ける)", () =>
       expect(layer.isMoving(s.id)).toBe(false);
       expect(layer.get(s.id)!.model.object.position.x).toBe(to.x + 0.5);
     });
+  });
+});
+
+describe("陥落した母港", () => {
+  const hqKids = (g: THREE.Object3D) => g.children.length;
+  it("脱落した母港は廃墟(光の柱・HP の棒なし)。演出中(hqIntact)は元の姿で、ruinHq で廃墟に差し替わる", () => {
+    const state = createGame({ seed: 2, players: [0, 1].map((i) => ({ name: `P${i}`, kind: "human" as const })) }).state;
+    const tops = new Float32Array(state.map.size * state.map.size);
+    const alive = buildStatics(state, tops);
+    state.players[1]!.alive = false;
+    const ruined = buildStatics(state, tops);
+    expect(hqKids(ruined.group)).toBeLessThan(hqKids(alive.group)); // 母港 + 光の柱 → 廃墟だけ
+    const intact = buildStatics(state, tops, [], new Map(), new Map(), new Set([1]));
+    expect(hqKids(intact.group)).toBe(hqKids(alive.group));
+    expect(intact.hqObject?.(1)).not.toBeNull();
+    intact.ruinHq?.(1);
+    expect(intact.hqObject?.(1)).toBeNull();
+    expect(hqKids(intact.group)).toBe(hqKids(ruined.group));
   });
 });

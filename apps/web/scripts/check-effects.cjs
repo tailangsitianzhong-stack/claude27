@@ -129,6 +129,42 @@ function setup(hp) {
     await p.waitForTimeout(2500);
     expect(`損傷の煙(動き ${anim})`, await p.evaluate(() => window.__kantai.view.effects.particles.active > 0), want);
   }
+
+  // 7. 母港の陥落: 帯が出る(動きなしでも)、演出が終わると廃墟、煙の柱(動きありのみ)
+  for (const anim of ["0.6", "0"]) {
+    await p.goto(`http://localhost:5199/?debug&seed=7&n=2&anim=${anim}`);
+    await p.waitForFunction(() => window.__kantai);
+    await p.waitForTimeout(800);
+    const o = await p.evaluate(() => {
+      const k = window.__kantai, st = k.state, me = k.truth.turnOrder[k.truth.turnIndex], o = 1 - me;
+      const before = structuredClone(st), after = structuredClone(st);
+      after.players[o].alive = false;
+      after.players[o].hq.hp = 0;
+      for (const s of Object.values(after.ships)) if (s.owner === o) delete after.ships[s.id];
+      const events = [{ type: "PlayerEliminated", player: o, by: me }];
+      window.__fxp = k.view.updateEntities(after, [], [], { effects: { events, before } });
+      return o;
+    });
+    const intactNow = await p.evaluate((o) => !!window.__kantai.view.entities.hqObject(o), o);
+    expect(`陥落(動き ${anim}): 演出が終わるまで元の姿か、動きなしなら即廃墟`, intactNow, anim !== "0");
+    await p.waitForFunction(() => document.getElementById("fall").classList.contains("show"), null, { timeout: 8000 });
+    expect(`陥落(動き ${anim}): 帯`, await p.evaluate(() => document.getElementById("fall").textContent.includes("母港が陥落")), true);
+    await p.evaluate(() => window.__fxp);
+    expect(`陥落(動き ${anim}): 終わると廃墟`, await p.evaluate((o) => window.__kantai.view.entities.hqObject(o), o), null);
+    await p.waitForTimeout(1500);
+    expect(`陥落(動き ${anim}): 煙の柱`, await p.evaluate(() => window.__kantai.view.effects.particles.active > 0), anim !== "0");
+  }
+
+  // 8. 効果音: 既定はオフ。ボタンでオン・オフ、端末に覚える
+  await p.goto("http://localhost:5199/?debug&seed=7&n=2&anim=0.6");
+  await p.waitForFunction(() => window.__kantai);
+  await p.waitForTimeout(800);
+  expect("効果音の既定はオフ", await p.evaluate(() => document.getElementById("sound-mode").textContent), "オフ");
+  await p.click("#sound-mode");
+  expect("押すとオン", await p.evaluate(() => document.getElementById("sound-mode").textContent), "オン");
+  expect("覚える", await p.evaluate(() => localStorage.getItem("kantai.sound")), "on");
+  await p.click("#sound-mode");
+  expect("もう一度でオフ", await p.evaluate(() => localStorage.getItem("kantai.sound")), "off");
   expect("エラーなし", errs, []);
   await b.close();
   if (failed) process.exit(1);

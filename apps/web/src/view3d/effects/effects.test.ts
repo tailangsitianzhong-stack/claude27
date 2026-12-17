@@ -271,6 +271,50 @@ describe("演出の再生(EffectsLayer)", () => {
     expect(fx.group.children.length).toBe(2);
   });
 
+  it("母港の陥落: カメラが寄り、帯と効果音が出て、6 割で廃墟に差し替わり、終わるとカメラを戻す", async () => {
+    const s = game();
+    const plan = planEffects([{ type: "PlayerEliminated", player: 1, by: 0 }], s, s, 1);
+    const calls: string[] = [];
+    const { h } = host();
+    const hq = new THREE.Group();
+    h.hqObject = () => hq;
+    h.ruinHq = (o) => calls.push(`ruin ${o}`);
+    h.cameraTo = (_t, d) => {
+      calls.push(`cam ${d}`);
+      return () => calls.push("cam-restore");
+    };
+    h.announceHqFall = (o) => calls.push(`banner ${o}`);
+    h.sfx = (n) => calls.push(`sfx ${n}`);
+    const fx = new EffectsLayer(h);
+    void fx.play(plan);
+    let t = 0;
+    fx.update(t);
+    const at = plan.cues[0]!.at;
+    while (t < at + 0.1) fx.update((t += 1 / 30));
+    expect(calls).toEqual(["cam 6.5", "banner 1", "sfx fall"]);
+    let tilted = false;
+    while (t < plan.total * 0.55) {
+      fx.update((t += 1 / 30));
+      if (Math.abs(hq.rotation.z) > 0.01) tilted = true;
+    }
+    expect(calls).not.toContain("ruin 1");
+    expect(tilted).toBe(true);
+    while (t < plan.total * 0.7) fx.update((t += 1 / 30));
+    expect(calls).toContain("ruin 1");
+    while (t < plan.total + 0.2) fx.update((t += 1 / 30));
+    expect(calls.at(-1)).toBe("cam-restore");
+    expect(calls.filter((c) => c === "ruin 1")).toHaveLength(1);
+  });
+
+  it("陥落した母港の煙の柱: 廃墟がある間は出続ける", () => {
+    const { h } = host();
+    h.fallenHqs = () => [{ key: "hq1", x: 1, y: 0, z: 1 }];
+    const fx = new EffectsLayer(h);
+    let t = 0;
+    for (let i = 0; i < 90; i++) fx.update((t += 1 / 30));
+    expect(fx.particles.active).toBeGreaterThan(10);
+  });
+
   it("打ち切り: 最終の状態へ飛ばして解決する", async () => {
     const { before, after, events, targetId } = shoot(1);
     const { h, log } = host();
