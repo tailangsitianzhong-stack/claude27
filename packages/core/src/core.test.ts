@@ -4,6 +4,7 @@ import {
   type Action,
   type GameConfig,
   type GameState,
+  type Mine,
   HIDDEN,
   NAMED_SHIP_IDS,
   RULES,
@@ -22,6 +23,13 @@ import {
   viewFor,
 } from "./index";
 import { nextU32, pickWeighted, seedRng, shuffle } from "./rng";
+import { neighborsOf } from "./geometry";
+import { reachableTiles } from "./movement";
+import { getLegalActions } from "./legal";
+const ok = (r: ReturnType<typeof applyAction>): GameState => {
+  if (!r.ok) throw new Error(r.error.message);
+  return r.state;
+};
 
 const cfg = (n = 4, seed = 42, extra: Partial<GameConfig> = {}): GameConfig => ({
   players: Array.from({ length: n }, (_, i) => ({ name: `P${i}`, kind: "human" as const })),
@@ -240,30 +248,115 @@ describe("建造", () => {
   });
 });
 
-describe("占領", () => {
-  it("鉱山上で手番を終え、次の自分の開始フェーズで確定", () => {
-    let s = createGame(cfg(2)).state;
+describe("占領(隣のマスから。docs/m7b-mine-capture.md)", () => {
+  /** 手番の人の艦を、鉱山の隣の空きマスに置く(移動を使わず直接) */
+  const besideMine = (s: GameState, pick: (m: Mine) => boolean) => {
     const p = cur(s);
-    const enemyMine = Object.values(s.mines).find((m) => m.owner !== null && m.owner !== p)!;
-    // M1-4 の移動実装前なので、テストでは直接配置する
+    const mine = Object.values(s.mines).find((m) => pick(m) && neighborsOf(s.map, m.pos, 0).some((c) => queries.isFreeTile(s, c)))!;
     const ship = queries.shipsOf(s, p)[0]!;
-    ship.pos = { ...enemyMine.pos };
-    s = endTurn(s);
-    expect(s.mines[enemyMine.id]!.capture).toEqual({ by: p, shipId: ship.id });
-    s = endTurn(s);
-    expect(s.mines[enemyMine.id]!.owner).toBe(p);
-    expect(s.mines[enemyMine.id]!.capture).toBeNull();
-  });
-  it("確定前に艦が離れていれば占領は取り消し", () => {
+    ship.pos = neighborsOf(s.map, mine.pos, 0).find((c) => queries.isFreeTile(s, c))!;
+    return { p, mine, ship };
+  };
+
+  it("隣の艦が占領を始め、次の自分の開始フェーズで確定する。艦は行動済みになる", () => {
     let s = createGame(cfg(2)).state;
+    const { p, mine, ship } = besideMine(s, (m) => m.owner !== null && m.owner !== cur(s));
+    const r = applyAction(s, { type: "CaptureMine", player: p, shipId: ship.id, mineId: mine.id });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    s = r.state;
+    expect(r.events).toContainEqual({ type: "CaptureStarted", mineId: mine.id, player: p, shipId: ship.id });
+    expect(s.mines[mine.id]!.capture).toEqual({ by: p, shipId: ship.id });
+    expect(s.ships[ship.id]!.acted).toBe(true);
+    s = endTurn(s);
+    expect(s.mines[mine.id]!.owner).not.toBe(p); // 相手の手番ではまだ
+    s = endTurn(s);
+    expect(s.mines[mine.id]!.owner).toBe(p);
+    expect(s.mines[mine.id]!.capture).toBeNull();
+  });
+
+  it("確定前に艦が隣を離れた・沈んだら、占領は取り消し", () => {
+    for (const away of ["moved", "sunk"] as const) {
+      let s = createGame(cfg(2)).state;
+      const { p, mine, ship } = besideMine(s, (m) => m.owner !== cur(s));
+      s = ok(applyAction(s, { type: "CaptureMine", player: p, shipId: ship.id, mineId: mine.id }));
+      s = endTurn(s);
+      if (away === "moved") s.ships[ship.id]!.pos = { x: 10, y: 10 };
+      else delete s.ships[ship.id];
+      s = endTurn(s);
+      expect(s.mines[mine.id]!.owner, away).not.toBe(p);
+      expect(s.mines[mine.id]!.capture, away).toBeNull();
+    }
+  });
+
+  it("断る: 隣接していない・自分の鉱山・占領中・行動済み・他人の艦", () => {
+    const s = createGame(cfg(2)).state;
+    const { p, mine, ship } = besideMine(s, (m) => m.owner !== cur(s));
+    const err = (st: GameState, a: Partial<{ shipId: string; mineId: string }> = {}) => {
+      const r = applyAction(st, { type: "CaptureMine", player: p, shipId: ship.id, mineId: mine.id, ...a });
+      return r.ok ? null : r.error.message;
+    };
+    expect(err(s)).toBeNull();
+    const far = structuredClone(s);
+    far.ships[ship.id]!.pos = { x: 10, y: 10 };
+    expect(err(far)).toMatch("隣接");
+    const own = structuredClone(s);
+    own.mines[mine.id]!.owner = p;
+    expect(err(own)).toMatch("自分の鉱山");
+    const busy = structuredClone(s);
+    busy.mines[mine.id]!.capture = { by: 1 - p, shipId: "x" };
+    expect(err(busy)).toMatch("占領中");
+    const acted = structuredClone(s);
+    acted.ships[ship.id]!.acted = true;
+    expect(err(acted)).toMatch("行動");
+    const enemyShip = Object.values(s.ships).find((x) => x.owner !== p)!;
+    expect(err(s, { shipId: enemyShip.id })).toMatch("自分の艦");
+  });
+
+  it("鉱山のマスには入れない: 到達範囲に出ず、通る経路も断る。出撃もしない", () => {
+    for (const n of [2, 3, 4]) {
+      const s = createGame(cfg(n)).state;
+      const mines = new Set(Object.values(s.mines).map((m) => `${m.pos.x},${m.pos.y}`));
+      for (const m of Object.values(s.mines)) expect(queries.isNavigable(s, m.pos)).toBe(false);
+      for (const ship of Object.values(s.ships)) {
+        expect(mines.has(`${ship.pos.x},${ship.pos.y}`)).toBe(false);
+        for (const r of reachableTiles(s, ship.id)) for (const c of r.path) expect(mines.has(`${c.x},${c.y}`)).toBe(false);
+      }
+      // 鉱山を通る経路は断る
+      const p = cur(s);
+      const { mine, ship } = besideMine(s, () => true);
+      const r = applyAction(s, { type: "MoveShip", player: p, shipId: ship.id, path: [{ ...mine.pos }] });
+      expect(r.ok, `n=${n}`).toBe(false);
+    }
+  });
+
+  it("六角(3 人戦): 6 方向の隣から占領できる", () => {
+    let s = createGame(cfg(3)).state;
+    expect(s.map.grid).toBe("hex");
     const p = cur(s);
     const mine = Object.values(s.mines).find((m) => m.owner !== p)!;
+    // 斜め(六角の隣で、四角では隣でない)のマスを選ぶ
+    const diag = [{ x: 1, y: -1 }, { x: -1, y: 1 }].map((d) => ({ x: mine.pos.x + d.x, y: mine.pos.y + d.y })).find((c) => queries.isFreeTile(s, c));
+    if (!diag) return; // この盤では両方ふさがっている(別の試験で 4 方向を見ている)
     const ship = queries.shipsOf(s, p)[0]!;
-    ship.pos = { ...mine.pos };
+    ship.pos = diag;
+    s = ok(applyAction(s, { type: "CaptureMine", player: p, shipId: ship.id, mineId: mine.id }));
+    expect(s.mines[mine.id]!.capture?.by).toBe(p);
+  });
+
+  it("合法手に占領が出て、そのどれも受理される", () => {
+    const s = createGame(cfg(2)).state;
+    const { p, mine, ship } = besideMine(s, (m) => m.owner !== cur(s));
+    const caps = getLegalActions(s, p).filter((a) => a.type === "CaptureMine");
+    expect(caps).toContainEqual({ type: "CaptureMine", player: p, shipId: ship.id, mineId: mine.id });
+    for (const a of caps) expect(applyAction(s, a).ok).toBe(true);
+  });
+
+  it("手番を終えても、鉱山のそばにいるだけでは占領にならない(行動が要る)", () => {
+    let s = createGame(cfg(2)).state;
+    const { mine } = besideMine(s, (m) => m.owner !== cur(s));
     s = endTurn(s);
-    s.ships[ship.id]!.pos = { x: 10, y: 10 };
-    s = endTurn(s);
-    expect(s.mines[mine.id]!.owner).not.toBe(p);
+    expect(s.mines[mine.id]!.capture).toBeNull();
   });
 });
 

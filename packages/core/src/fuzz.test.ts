@@ -47,6 +47,9 @@ function playTurn(rec: Recorder, events: GameEvent[]): void {
       // 1. 隣の宝箱を開ける
       const chest = Object.values(rec.state.chests).find((c) => !c.opened && manhattan(c.pos, ship.pos) === 1);
       if (chest && apply({ type: "Explore", player: me, shipId, chestId: chest.id })) continue;
+      // 1b. 隣の鉱山を占領する(鉱山のマスには入れない。docs/m7b-mine-capture.md)
+      const mine = queries.capturableMines(rec.state, ship)[0];
+      if (mine && apply({ type: "CaptureMine", player: me, shipId, mineId: mine.id })) continue;
       // 2. 撃てる相手がいれば撃つ(撃沈できる相手を優先)
       const targets = attackableTargets(rec.state, shipUnit(ship));
       if (targets.length > 0) {

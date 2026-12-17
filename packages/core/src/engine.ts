@@ -13,6 +13,7 @@ import { handleAttack, handleHQFire } from "./handlers/attack";
 import { handlePlayCard, handleSellCard } from "./handlers/cards";
 import { handleAssignCommander, handleChooseCommander, handleCommanderSkill } from "./handlers/commander";
 import { handleExplore } from "./handlers/explore";
+import { handleCaptureMine } from "./handlers/capture";
 import { handleMove } from "./handlers/move";
 import { currentPlayerId } from "./queries";
 import { endTurn } from "./turn";
@@ -41,6 +42,7 @@ const HANDLERS: { [T in ActionType]: Handler<T> } = {
   MoveShip: handleMove,
   Attack: handleAttack,
   Explore: handleExplore,
+  CaptureMine: handleCaptureMine,
   HQFire: handleHQFire,
   Buy: handleBuy,
   Sell: handleSell,

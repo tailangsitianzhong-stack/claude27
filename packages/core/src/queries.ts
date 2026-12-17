@@ -34,11 +34,36 @@ export function terrainAt(state: GameState, c: Coord) {
   return state.map.terrain[idx(state.map, c)];
 }
 
-/** 艦が入れる地形か(艦の有無は見ない) */
+/** 鉱山のあるマスの添字(state.mines ごとに 1 回だけ作る。鉱山は試合中に増減・移動しない) */
+const mineTileCache = new WeakMap<object, Set<number>>();
+export function mineTiles(state: GameState): Set<number> {
+  let set = mineTileCache.get(state.mines);
+  if (!set) {
+    set = new Set(Object.values(state.mines).map((m) => idx(state.map, m.pos)));
+    mineTileCache.set(state.mines, set);
+  }
+  return set;
+}
+
+/**
+ * 艦が入れるマスか(艦の有無は見ない)。海・浅瀬のうち、鉱山のマスは入れない
+ * (鉱山は隣のマスから占領する。docs/m7b-mine-capture.md)。
+ */
 export function isNavigable(state: GameState, c: Coord): boolean {
   if (!inBounds(state.map, c)) return false;
   const t = terrainAt(state, c);
-  return t === "sea" || t === "shoal";
+  return (t === "sea" || t === "shoal") && !mineTiles(state).has(idx(state.map, c));
+}
+
+/**
+ * その艦がいま占領を始められる鉱山(docs/m7b-mine-capture.md §2)。
+ * 隣接している・自分のものでない・誰も占領中でない・艦がまだ行動していない。
+ */
+export function capturableMines(state: GameState, ship: Ship): Mine[] {
+  if (ship.acted) return [];
+  return Object.values(state.mines).filter(
+    (m) => m.owner !== ship.owner && m.capture === null && distance(state.map, ship.pos, m.pos) === 1,
+  );
 }
 
 /** 艦が止まれるマスか(地形 + 他艦なし) */

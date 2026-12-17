@@ -10,6 +10,8 @@ export type Action =
   | { type: "MoveShip"; player: PlayerId; shipId: ShipId; path: Coord[] }
   | { type: "Attack"; player: PlayerId; shipId: ShipId; targetId: ShipId | { hq: PlayerId } }
   | { type: "Explore"; player: PlayerId; shipId: ShipId; chestId: ChestId }
+  /** 鉱山の占領を始める(隣接する自艦の行動。次の自分の開始フェーズに、艦がまだ隣にいれば確定) */
+  | { type: "CaptureMine"; player: PlayerId; shipId: ShipId; mineId: MineId }
   | { type: "HQFire"; player: PlayerId; targetId: ShipId }
   | { type: "Buy"; player: PlayerId; item: "iron" | "powder"; qty: number }
   | { type: "Sell"; player: PlayerId; qty: number }

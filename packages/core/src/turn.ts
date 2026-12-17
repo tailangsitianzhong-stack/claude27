@@ -7,7 +7,7 @@ import { RULES } from "./data/rules";
 import { EXPLORED_FLAG } from "./handlers/explore";
 import { getShipClass } from "./data/ships";
 import { TS } from "./data/traits";
-import { sameCoord } from "./geometry";
+import { distance } from "./geometry";
 import { consumeUses, expireByDuration } from "./effects/lifecycle";
 import { tickCommander } from "./commander";
 import { clearReveals } from "./fog";
@@ -92,13 +92,13 @@ export function startTurn(state: GameState, ctx: Ctx): void {
   player.hq.firedThisTurn = false;
 }
 
-/** §7.4: 前の手番の終了時に始めた占領を確定する */
+/** §7.4: 前の手番に始めた占領(CaptureMine)を確定する。艦が生きていて、まだ鉱山の隣にいれば所有権が移る */
 function resolveCaptures(state: GameState, ctx: Ctx, pid: PlayerId): void {
   for (const mine of Object.values(state.mines)) {
     if (!mine.capture || mine.capture.by !== pid) continue;
     const ship = state.ships[mine.capture.shipId];
     mine.capture = null;
-    if (!ship || ship.owner !== pid || !sameCoord(ship.pos, mine.pos)) continue;
+    if (!ship || ship.owner !== pid || distance(state.map, ship.pos, mine.pos) !== 1 || mine.owner === pid) continue;
     const previousOwner = mine.owner;
     mine.owner = pid;
     ctx.emit({ type: "MineCaptured", mineId: mine.id, player: pid, previousOwner });
@@ -205,13 +205,6 @@ export function endTurn(state: GameState, ctx: Ctx, reason: "manual" | "timeout"
   const player = getPlayer(state, pid);
   player.consecutiveTimeouts = reason === "timeout" ? player.consecutiveTimeouts + 1 : 0;
 
-  // §7.4: 鉱山上の自艦は占領中になる
-  for (const ship of shipsOf(state, pid)) {
-    const mine = mineAt(state, ship.pos);
-    if (!mine || mine.owner === pid) continue;
-    mine.capture = { by: pid, shipId: ship.id };
-    ctx.emit({ type: "CaptureStarted", mineId: mine.id, player: pid, shipId: ship.id });
-  }
   expireByDuration(state, ctx, pid, "thisTurn");
   ctx.emit({ type: "TurnEnded", player: pid, reason });
 

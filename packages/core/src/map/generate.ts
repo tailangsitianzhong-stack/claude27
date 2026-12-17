@@ -259,10 +259,21 @@ function attempt(rng: RngHolder, L: Layout, activeQuadrants: Quadrant[]): MapGen
     for (const k of shoals) terrain[idx(map, rot(at(k), q))] = "shoal";
     if (activeQuadrants.includes(q)) terrain[idx(map, rot(HQ, q))] = "hq";
   }
-  const isNav = (c: Coord) => inBounds(map, c) && (terrain[idx(map, c)] === "sea" || terrain[idx(map, c)] === "shoal");
+  const mines: MapGenMine[] = [];
+  for (const q of L.seats) {
+    for (const m of q0Mines) {
+      mines.push({ kind: m.kind, level: 1, pos: rot(m.pos, q), homeOf: m.initial ? q : null });
+    }
+  }
+  // 鉱山のマスには入れない(隣のマスから占領する。docs/m7b-mine-capture.md)
+  const mineKeys = new Set(mines.map((m) => idx(map, m.pos)));
+  const isNav = (c: Coord) =>
+    inBounds(map, c) && (terrain[idx(map, c)] === "sea" || terrain[idx(map, c)] === "shoal") && !mineKeys.has(idx(map, c));
 
   // 検証 1: 航行できるマスがすべてつながっている(囲まれた海域がない)
   if (!isConnected(map, isNav)) return null;
+  // 検証 2: どの鉱山にも、航行できる隣のマスがある(そこから占領する)
+  if (mines.some((m) => !nbs(m.pos).some(isNav))) return null;
 
   // 宝箱: ティアごとに 1 つ。隣に航行できるマスがある島マスだけを候補にする
   const chests: MapGenOutput["chests"] = [];
@@ -276,12 +287,6 @@ function attempt(rng: RngHolder, L: Layout, activeQuadrants: Quadrant[]): MapGen
     }
   }
 
-  const mines: MapGenMine[] = [];
-  for (const q of L.seats) {
-    for (const m of q0Mines) {
-      mines.push({ kind: m.kind, level: 1, pos: rot(m.pos, q), homeOf: m.initial ? q : null });
-    }
-  }
   const hqs: MapGenOutput["hqs"] = {};
   for (const q of L.seats) hqs[q] = rot(HQ, q);
   return { map, hqs, mines, chests };

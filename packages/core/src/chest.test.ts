@@ -167,7 +167,8 @@ function placeShipByChest(state: GameState, chestId: string, classId?: string) {
   const player = queries.currentPlayerId(state);
   const chest = state.chests[chestId]!;
   const ship = queries.shipsOf(state, player).find((s) => !classId || s.classId === classId)!;
-  const spot = neighbors4(chest.pos).find((c) => queries.isFreeTile(state, c));
+  // その艦がもう隣にいれば、そのマスでよい(鉱山のマスは入れないので、空きマスが 1 つしかない宝箱もある)
+  const spot = neighbors4(chest.pos).find((c) => queries.isFreeTile(state, c) || (c.x === ship.pos.x && c.y === ship.pos.y));
   if (!spot) throw new Error("隣に空きマスがありません");
   ship.pos = spot;
   return { player, ship, chest };

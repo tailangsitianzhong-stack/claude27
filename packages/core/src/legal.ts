@@ -6,7 +6,7 @@ import { attackableTargets } from "./combat/compute";
 import { hqUnit, shipUnit } from "./combat/units";
 import { RULES } from "./data/rules";
 import { distance } from "./geometry";
-import { currentPlayerId, getPlayer, shipsOf } from "./queries";
+import { capturableMines, currentPlayerId, getPlayer, shipsOf } from "./queries";
 import { reachableTiles } from "./movement";
 import { listBuildOptions, marketLimits } from "./shop";
 import type { GameState, PlayerId } from "./types";
@@ -61,6 +61,7 @@ export function getLegalActions(state: GameState, pid: PlayerId): Action[] {
         if (!c.opened && distance(state.map, ship.pos, c.pos) === 1) out.push({ type: "Explore", player: pid, shipId: ship.id, chestId: c.id });
       }
     }
+    for (const m of capturableMines(state, ship)) out.push({ type: "CaptureMine", player: pid, shipId: ship.id, mineId: m.id });
   }
   // 母港の砲撃
   for (const t of attackableTargets(state, hqUnit(pid))) {
