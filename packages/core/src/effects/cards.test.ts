@@ -189,7 +189,7 @@ describe("PlayCard の検証", () => {
     const { state: s, events } = play(s0, 0, "supply_convoy");
     expect(s.players[0]!.hand).toHaveLength(0);
     expect(s.discard.map((id) => s.cards[id]!.defId)).toContain("supply_convoy");
-    expect(s.players[0]!.resources).toMatchObject({ gold: 480, powder: 515 });
+    expect(s.players[0]!.resources).toMatchObject({ gold: 480, powder: 520 });
     expect(events.map((e) => e.type)).toEqual(["ResourcesChanged", "CardPlayed", "ResourcesChanged"]);
   });
 });
@@ -260,21 +260,22 @@ describe("戦術カード", () => {
     expect(s.effects).toEqual([]);
   });
 
-  it("補給船団: 火薬 +15", () => {
+  it("補給船団: 火薬 +20", () => {
     const s = play(openSea(), 0, "supply_convoy").state;
-    expect(s.players[0]!.resources.powder).toBe(515);
+    expect(s.players[0]!.resources.powder).toBe(520);
   });
 
-  it("臨時徴税: 金 +25、次の収入だけ半分", () => {
+  it("臨時徴税: 金 +35、次の収入だけ 2/3", () => {
     let s = openSea();
     const full = incomeOf(s, 0);
     s = play(s, 0, "special_tax").state;
-    expect(s.players[0]!.resources.gold).toBe(525);
-    expect(incomeOf(s, 0).gold).toBe(Math.floor(full.gold / 2));
+    expect(s.players[0]!.resources.gold).toBe(535);
+    const cut = Math.floor((full.gold * 2) / 3);
+    expect(incomeOf(s, 0).gold).toBe(cut);
     s = end(s);
     const before = s.players[0]!.resources.gold;
     s = end(s);
-    expect(s.players[0]!.resources.gold).toBe(before + Math.floor(full.gold / 2));
+    expect(s.players[0]!.resources.gold).toBe(before + cut);
     expect(s.effects).toEqual([]);
     expect(incomeOf(s, 0)).toEqual(full);
   });
@@ -366,15 +367,15 @@ describe("機雷", () => {
 // ------------------------------------------------------------------ フィールド
 
 describe("フィールドカード", () => {
-  it("霧: RNG−1(最低 1)。全天候艦は天候の影響を受けない", () => {
+  it("霧: 相手の艦だけ RNG−1(最低 1)。全天候艦は天候の影響を受けない", () => {
     let s = openSea();
-    const c = put(s, 0, "cruiser", { x: 5, y: 5 });
-    const p = put(s, 0, "patrol", { x: 6, y: 5 });
-    const v = put(s, 0, "vanguard", { x: 7, y: 5 });
-    s.ships[p.id]!.classId = "patrol";
+    const c = put(s, 1, "cruiser", { x: 5, y: 5 });
+    const v = put(s, 1, "vanguard", { x: 7, y: 5 });
+    const own = put(s, 0, "cruiser", { x: 9, y: 5 });
     s = play(s, 0, "fog").state;
     expect(s.field).toEqual({ defId: "fog", owner: 0, remainingOwnerTurns: 3 });
     expect(effectiveStats(s, s.ships[c.id]!).rng).toBe(2);
+    expect(effectiveStats(s, s.ships[own.id]!).rng).toBe(3);
     expect(effectiveStats(s, s.ships[v.id]!).rng).toBe(5);
     s.ships[c.id]!.classId = "destroyer"; // RNG 2 → 1
     expect(effectiveStats(s, s.ships[c.id]!).rng).toBe(1);
@@ -384,84 +385,101 @@ describe("フィールドカード", () => {
     expect(st.rng).toBe(-3); // 下限は effectiveStats がかける
   });
 
-  it("嵐: MOV−1・浅瀬 3。凪: 浅瀬 1。上書きすると前のフィールドは消える", () => {
+  it("嵐: 相手の艦だけ MOV−1・浅瀬 3。凪: 自艦だけ MOV+1・浅瀬 1。上書きすると前のフィールドは消える", () => {
     let s = openSea();
     s.map.terrain[idx(s.map, { x: 6, y: 5 })] = "shoal";
-    const b = put(s, 0, "bismarck", { x: 5, y: 5 });
-    const v = put(s, 0, "vanguard", { x: 5, y: 6 });
+    const b = put(s, 1, "bismarck", { x: 5, y: 5 });
+    const v = put(s, 1, "vanguard", { x: 5, y: 6 });
+    const own = put(s, 0, "bismarck", { x: 6, y: 6 });
     const costTo = (st: GameState, id: string) => reachableTiles(st, id).find((r) => r.pos.x === 6 && r.pos.y === 5)?.cost;
     s = play(s, 0, "storm").state;
     expect(effectiveStats(s, s.ships[b.id]!).mov).toBe(5);
+    expect(effectiveStats(s, s.ships[own.id]!).mov).toBe(6);
     expect(costTo(s, b.id)).toBe(3);
+    expect(costTo(s, own.id)).toBe(2);
     expect(costTo(s, v.id)).toBe(2); // 海 1 + 浅瀬 1(全天候)
     s = play(s, 0, "calm").state;
     expect(s.field?.defId).toBe("calm");
     expect(effectiveStats(s, s.ships[b.id]!).mov).toBe(6);
-    expect(costTo(s, b.id)).toBe(1);
+    expect(effectiveStats(s, s.ships[own.id]!).mov).toBe(7);
+    expect(costTo(s, b.id)).toBe(2);
+    expect(costTo(s, own.id)).toBe(1);
   });
 
-  it("鉄不足・火薬景気: 市場価格が変わり、Buy もその値段で払う", () => {
+  it("鉄不足: 相手だけ鉄 6。火薬景気: 火薬 +5、自分だけ火薬 1。Buy もその値段で払う", () => {
     let s = openSea();
     s = play(s, 0, "iron_shortage").state;
-    expect(marketPrice(s, "iron")).toBe(5);
-    expect(marketPrice(s, "iron", 1)).toBe(5);
-    s = act(s, { type: "Buy", player: 0, item: "iron", qty: 10 }).state;
-    expect(s.players[0]!.resources.gold).toBe(500 - 15 - 50);
-    s = play(s, 0, "powder_boom").state;
+    expect(marketPrice(s, "iron", 0)).toBe(3);
+    expect(marketPrice(s, "iron", 1)).toBe(6);
     expect(marketPrice(s, "iron")).toBe(3);
-    expect(marketPrice(s, "powder")).toBe(1);
+    s = act(s, { type: "Buy", player: 0, item: "iron", qty: 10 }).state;
+    expect(s.players[0]!.resources.gold).toBe(500 - 15 - 30);
+    s = play(s, 0, "powder_boom").state;
+    expect(s.players[0]!.resources.powder).toBe(505);
+    expect(marketPrice(s, "iron", 1)).toBe(3);
+    expect(marketPrice(s, "powder", 0)).toBe(1);
+    expect(marketPrice(s, "powder", 1)).toBe(2);
   });
 
-  it("黄金の潮: 金鉱山 1 つにつき収入 +8(全員)", () => {
+  it("黄金の潮: 自分の金鉱山 1 つにつき収入 +8(相手は増えない)", () => {
     let s = openSea();
-    const gold = Object.values(s.mines).filter((m) => m.kind === "gold").slice(0, 2);
-    gold.forEach((m) => (s.mines[m.id]!.owner = 1));
-    const before = incomeOf(s, 1).gold;
+    const gold = Object.values(s.mines).filter((m) => m.kind === "gold").slice(0, 4);
+    gold.slice(0, 2).forEach((m) => (s.mines[m.id]!.owner = 0));
+    gold.slice(2).forEach((m) => (s.mines[m.id]!.owner = 1));
+    const b0 = incomeOf(s, 0).gold, b1 = incomeOf(s, 1).gold;
     s = play(s, 0, "golden_tide").state;
-    expect(incomeOf(s, 1).gold).toBe(before + 16);
+    expect(incomeOf(s, 0).gold).toBe(b0 + 16);
+    expect(incomeOf(s, 1).gold).toBe(b1);
   });
 
-  it("潮流: 全艦 MOV+1(回転対称を崩さない)", () => {
+  it("潮流: 自艦だけ MOV+2", () => {
     let s = openSea();
-    const d = put(s, 1, "destroyer", { x: 5, y: 5 });
+    const d = put(s, 0, "destroyer", { x: 5, y: 5 });
+    const e = put(s, 1, "destroyer", { x: 9, y: 9 });
     s = play(s, 0, "tidal_current").state;
-    expect(effectiveStats(s, s.ships[d.id]!).mov).toBe(SHIP_CLASSES.destroyer!.mov + 1);
+    expect(effectiveStats(s, s.ships[d.id]!).mov).toBe(SHIP_CLASSES.destroyer!.mov + 2);
+    expect(effectiveStats(s, s.ships[e.id]!).mov).toBe(SHIP_CLASSES.destroyer!.mov);
   });
 
-  it("停戦交渉: 母港を攻撃できない(艦どうし・母港砲は撃てる)", () => {
+  it("停戦交渉: 出した人の母港だけ攻撃できない(出した人は相手の母港を撃てる)", () => {
     let s = openSea();
-    const hq1 = s.players[1]!.hq.pos;
+    const hq1 = s.players[1]!.hq.pos, hq0 = s.players[0]!.hq.pos;
     const a = put(s, 0, "cruiser", { x: hq1.x - 1, y: hq1.y });
     const t = put(s, 1, "destroyer", { x: hq1.x - 2, y: hq1.y });
+    const e = put(s, 1, "cruiser", { x: hq0.x + 1, y: hq0.y });
     s = play(s, 0, "ceasefire").state;
-    const pv = computeAttack(s, shipUnit(s.ships[a.id]!), hqUnit(1));
-    expect(pv.legal).toBe(false);
-    expect(pv.illegal?.message).toMatch(/停戦/);
+    expect(computeAttack(s, shipUnit(s.ships[a.id]!), hqUnit(1)).legal).toBe(true);
     expect(computeAttack(s, shipUnit(s.ships[a.id]!), shipUnit(s.ships[t.id]!)).legal).toBe(true);
     s = end(s);
+    const pv = computeAttack(s, shipUnit(s.ships[e.id]!), hqUnit(0));
+    expect(pv.legal).toBe(false);
+    expect(pv.illegal?.message).toMatch(/停戦/);
     expect(computeAttack(s, hqUnit(1), shipUnit(s.ships[a.id]!)).legal).toBe(true);
   });
 
-  it("大艦巨砲: 素の ATK 20 以上の艦だけ +5", () => {
+  it("大艦巨砲: 素の ATK 14 以上の自艦だけ +4", () => {
     let s = openSea();
-    const y = put(s, 0, "musashi", { x: 5, y: 5 });
-    const n = put(s, 0, "nagato", { x: 5, y: 7 });
+    const y = put(s, 0, "old_battleship", { x: 5, y: 5 });
+    const n = put(s, 0, "cruiser", { x: 5, y: 7 });
     const t = put(s, 1, "old_battleship", { x: 8, y: 5 }, { hp: 500 });
-    const by = dmg(s, y, t), bn = dmg(s, n, t);
+    const by = dmg(s, y, t), bn = dmg(s, n, t), be = dmg(s, t, y);
     s = play(s, 0, "big_guns").state;
-    expect(dmg(s, s.ships[y.id]!, s.ships[t.id]!)).toBe(by + 5);
+    expect(dmg(s, s.ships[y.id]!, s.ships[t.id]!)).toBe(by + 4);
     expect(dmg(s, s.ships[n.id]!, s.ships[t.id]!)).toBe(bn);
+    expect(dmg(s, s.ships[t.id]!, s.ships[y.id]!)).toBe(be);
   });
 
-  it("水雷戦: 雷撃(距離 1 の駆逐艦)だけ +6。距離 2 には効かない", () => {
+  it("水雷戦: 自艦の雷撃 +6、雷撃でない攻撃 +2。相手の艦には効かない", () => {
     let s = openSea();
     const d = put(s, 0, "destroyer", { x: 5, y: 5 });
     const t1 = put(s, 1, "old_battleship", { x: 6, y: 5 }, { hp: 500 });
     const t2 = put(s, 1, "old_battleship", { x: 5, y: 7 }, { hp: 500 });
-    const b1 = dmg(s, d, t1), b2 = dmg(s, d, t2);
+    const ed = put(s, 1, "destroyer", { x: 4, y: 5 }, { hp: 500 });
+    const b1 = dmg(s, d, t1), b2 = dmg(s, d, t2), be = dmg(s, ed, d);
     s = play(s, 0, "torpedo_warfare").state;
     expect(dmg(s, s.ships[d.id]!, s.ships[t1.id]!)).toBe(b1 + 6);
-    expect(dmg(s, s.ships[d.id]!, s.ships[t2.id]!)).toBe(b2);
+    expect(dmg(s, s.ships[d.id]!, s.ships[t2.id]!)).toBe(b2 + 2);
+    expect(dmg(s, s.ships[ed.id]!, s.ships[d.id]!)).toBe(be);
   });
 
   it("フィールドは出した人の手番 3 回分続き、4 回目の始めに消える", () => {

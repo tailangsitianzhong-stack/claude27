@@ -110,11 +110,27 @@ describe("AI のカード使用", () => {
     }
   });
 
-  it("使わない札(霧など)は手番の終わりに売る。手札が上限 − 1 を超えたら、残す価値の低い札から売る", () => {
+  it("フィールド(M12): 嵐は敵の艦が迫るときに出し、黄金の潮は自分の金鉱山があるときに出す", () => {
     const s = openSea();
-    const fog = give(s, 0, "fog");
+    put(s, 0, "cruiser", 10, 10, { acted: true, moveUsed: 6 });
+    give(s, 0, "storm");
+    expect(defOf(s, decide(s, 0, NOCMD))).not.toBe("storm");
+    for (let i = 0; i < 3; i++) put(s, 1, "destroyer", 14, 9 + i);
+    expect(defOf(s, decide(s, 0, NOCMD))).toBe("storm");
+    s.field = { defId: "storm", owner: 0, remainingOwnerTurns: 3 };
+    expect(defOf(s, decide(s, 0, NOCMD))).not.toBe("storm"); // 同じ札は重ねない
+    const t = openSea();
+    give(t, 0, "golden_tide");
+    expect(defOf(t, decide(t, 0, NOCMD))).not.toBe("golden_tide");
+    Object.values(t.mines).filter((m) => m.kind === "gold").slice(0, 2).forEach((m) => (m.owner = 0));
+    expect(defOf(t, decide(t, 0, NOCMD))).toBe("golden_tide");
+  });
+
+  it("手札が上限 − 1 を超えたら、残す価値の低い札から売る(M12 からフィールドも残す)", () => {
+    const s = openSea();
+    give(s, 0, "fog");
     give(s, 0, "smoke");
-    expect(decide(s, 0, NOCMD)).toEqual({ type: "SellCard", player: 0, cardId: fog });
+    expect(decide(s, 0, NOCMD).type).toBe("EndTurn");
     s.players[0]!.hand = [];
     const keep = ["smoke", "emergency_repair", "salvo", "boost"].map((d) => give(s, 0, d));
     expect(decide(s, 0, NOCMD).type).toBe("EndTurn"); // 4 枚なら売らない

@@ -15,7 +15,7 @@ import type { Coord, GameState, PlayerId, Ship } from "./types";
 export const SHIP_VISION: Readonly<Record<HullType, number>> = { patrol: 6, destroyer: 5, cruiser: 5, battleship: 4 };
 export const HQ_VISION = 5;
 export const MINE_VISION = 2;
-/** 天候「霧」の間は視界 −1(全天候艦は影響を受けない) */
+/** 天候「霧」の間は、出した人以外の艦の視界 −1(全天候艦は影響を受けない) */
 export const FOG_CARD_PENALTY = 1;
 
 /** この艦は、この人にだけ「発見された」(持ち主の次の手番の始めに消える)。traitState の鍵 */
@@ -24,8 +24,9 @@ const REVEAL_PREFIX = "revealedTo";
 
 export const fogOn = (state: GameState): boolean => state.config.fog === true;
 
-function weatherPenalty(state: GameState): number {
-  return state.field?.defId === "fog" ? FOG_CARD_PENALTY : 0;
+/** 霧(M12 から出した人以外の艦だけ)の視界への罰 */
+function weatherPenalty(state: GameState, owner: PlayerId): number {
+  return state.field?.defId === "fog" && state.field.owner !== owner ? FOG_CARD_PENALTY : 0;
 }
 
 /** 艦の視界(マス数) */
@@ -33,7 +34,7 @@ export function shipVision(state: GameState, ship: Ship): number {
   const def = getShipClass(ship.classId);
   const base = def ? SHIP_VISION[def.model.hull] : SHIP_VISION.cruiser;
   const allWeather = def?.traits.includes("all_weather") ?? false;
-  return Math.max(1, base - (allWeather ? 0 : weatherPenalty(state)));
+  return Math.max(1, base - (allWeather ? 0 : weatherPenalty(state, ship.owner)));
 }
 
 /** 霧の影響を受けず全部見える人か(霧なし・観戦・脱落・試合後) */
@@ -46,7 +47,7 @@ export function seesAll(state: GameState, viewer: PlayerId | null): boolean {
 /** 視界の発生源(中心と半径) */
 export function visionSources(state: GameState, pid: PlayerId): { pos: Coord; r: number }[] {
   const out: { pos: Coord; r: number }[] = [];
-  const pen = weatherPenalty(state);
+  const pen = weatherPenalty(state, pid);
   const p = state.players[pid];
   if (p && p.alive) out.push({ pos: p.hq.pos, r: Math.max(1, HQ_VISION - pen) });
   for (const s of Object.values(state.ships)) if (s.owner === pid) out.push({ pos: s.pos, r: shipVision(state, s) });

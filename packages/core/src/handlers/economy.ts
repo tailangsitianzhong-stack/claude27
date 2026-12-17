@@ -36,7 +36,7 @@ export function gain(state: GameState, pid: PlayerId, amount: Partial<Resources>
  */
 export function marketPrice(state: GameState, item: "iron" | "powder", pid?: PlayerId): number {
   const base: number = item === "iron" ? RULES.market.ironPrice : RULES.market.powderPrice;
-  const field = fieldSource(state);
+  const field = fieldSource(state, null);
   const sources = pid !== undefined ? playerSources(state, pid) : field ? [field.source] : [];
   return sources.reduce((p, s) => s.marketPrice?.(item, p) ?? p, base);
 }

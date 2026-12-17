@@ -10,8 +10,9 @@
  *   - 攻撃を強める札(一斉射撃・徹甲弾・増速): 札を出す前後で、自艦が今撃てる攻撃の評価の合計がどれだけ増えるか。
  *   - 回復・煙幕: 艦の価値 × 守れる割合。
  *   - 資源の札: 市場で買う場合との差。
- *   - フィールド: 自分が有利になる数え方(黄金の潮 = 自分の金鉱山数 − 敵の平均)。全員に効くので、差で測る。
- * フィールドの霧・嵐・凪・鉄不足は、全員に効いて自分だけ得になる場面を AI は測れないので出さず、売る(sellCard)。
+ *   - フィールド(M12 から出した人だけ得 / 相手だけ損): 効く数 × 1 つあたりの価値(黄金の潮 = 自分の金鉱山数 × 24 など)。
+ *     霧・嵐は自分の艦に届きうる敵艦の数、凪・潮流・大艦巨砲・水雷戦は敵に近い自艦の数で測る。
+ *     相手のフィールドを上書きして消せるなら、その分も足す。
  */
 import {
   type Action,
@@ -235,16 +236,17 @@ function smoke(c: CardCtx, def: CardDef, cardId: string): Option[] {
 function convoy(c: CardCtx, _def: CardDef, cardId: string): Option[] {
   const want = Math.min(c.p.powderMax, c.ships.reduce((s, x) => s + effectiveStats(c.state, x).powder, 0) * c.p.powderPerShot + c.p.powderBase);
   const room = Math.max(0, want + 10 - c.me.resources.powder);
-  const gain = Math.min(15, room);
+  const amount = getCardDef("supply_convoy")?.onPlay?.find((i): i is { gain: { powder?: number } } => "gain" in i)?.gain.powder ?? 0;
+  const gain = Math.min(amount, room);
   return gain > 0 ? [{ action: play(c, cardId), value: gain * marketPrice(c.state, "powder", c.pid), key: 0 }] : [];
 }
 
 function tax(c: CardCtx, cardId: string): Option[] {
   if (hasEffect(c, "special_tax")) return [];
   const income = incomeGoldEq(c);
-  // +25 金 と、次の収入が半分になる損失。金が足りず建造できないときは、早く手に入る金の価値が高い
+  // +35 金 と、次の収入が 2/3 になる損失。金が足りず建造できないときは、早く手に入る金の価値が高い
   const needy = c.me.resources.gold < 60 ? 15 : 0;
-  return [{ action: play(c, cardId), value: 25 - income / 2 + needy, key: 0 }];
+  return [{ action: play(c, cardId), value: 35 - income / 3 + needy, key: 0 }];
 }
 
 function incomeGoldEq(c: CardCtx): number {
@@ -301,47 +303,79 @@ function field(c: CardCtx, def: CardDef, cardId: string): Option[] {
   return value > 0 ? [{ action: play(c, cardId), value, key: 0 }] : [];
 }
 
-const countShips = (state: GameState, owner: PlayerId, pred: (s: Ship) => boolean) =>
-  Object.values(state.ships).filter((s) => s.owner === owner && pred(s)).length;
+/** 敵の艦のうち、次の手番に自分の艦か母港に届きうるもの */
+function threats(c: CardCtx): Ship[] {
+  const hq = c.me.hq.pos;
+  return Object.values(c.state.ships).filter((e) => {
+    if (e.owner === c.pid) return false;
+    const st = effectiveStats(c.state, e);
+    const reach = st.mov + st.rng + 1;
+    return distance(c.state.map, e.pos, hq) <= reach || c.ships.some((s) => distance(c.state.map, e.pos, s.pos) <= reach);
+  });
+}
 
-/** 全員に効く札の価値: 自分の数 − 敵の平均の数 に、1 つあたりの価値を掛ける */
-function edge(c: CardCtx, count: (pid: PlayerId) => number, per: number): number {
-  const mine = count(c.pid);
-  const others = c.enemies.map(count);
-  const avg = others.length ? others.reduce((a, b) => a + b, 0) / others.length : 0;
-  return (mine - avg) * per;
+/** 自艦のうち、敵の艦か母港に近い(数手番のうちに撃ち合う)もの */
+function engaged(c: CardCtx): Ship[] {
+  const enemyShips = Object.values(c.state.ships).filter((e) => e.owner !== c.pid);
+  const enemyHqs = c.enemies.map((p) => c.state.players[p]!.hq.pos);
+  return c.ships.filter((s) => {
+    const st = effectiveStats(c.state, s);
+    const reach = 2 * st.mov + st.rng;
+    return enemyShips.some((e) => distance(c.state.map, e.pos, s.pos) <= reach) || enemyHqs.some((h) => distance(c.state.map, h, s.pos) <= reach);
+  });
 }
 
 function fieldValue(c: CardCtx, def: CardDef): number {
   const { state } = c;
+  const f = state.field;
+  // 相手のフィールドを上書きして消す分
+  const clear = f && f.owner !== c.pid ? 8 : 0;
+  const v = fieldOwnValue(c, def);
+  return v > 0 ? v + clear : 0;
+}
+
+function fieldOwnValue(c: CardCtx, def: CardDef): number {
+  const { state } = c;
+  const atk = (s: Ship) => getShipClass(s.classId)!.atk;
   switch (def.id) {
     case "golden_tide":
-      // 3 手番ぶん、金鉱山 1 つにつき +8
-      return edge(c, (p) => Object.values(state.mines).filter((m) => m.owner === p && m.kind === "gold").length, 24);
+      // 3 手番ぶん、自分の金鉱山 1 つにつき +8
+      return Object.values(state.mines).filter((m) => m.owner === c.pid && m.kind === "gold").length * 24;
     case "big_guns":
-      return edge(c, (p) => countShips(state, p, (s) => getShipClass(s.classId)!.atk >= 20), 15);
+      return engaged(c).filter((s) => atk(s) >= 14).length * 14;
     case "torpedo_warfare":
-      return edge(c, (p) => countShips(state, p, (s) => s.classId === "destroyer"), 12);
-    case "tidal_current":
+      return engaged(c).reduce((v, s) => v + (s.classId === "destroyer" || getShipClass(s.classId)!.traits.includes("torpedo") ? 14 : 5), 0);
+    case "tidal_current": {
       // 攻勢に出るとき(接触を早める側)が得をする
-      return state.round >= c.p.campaignRound ? edge(c, (p) => countShips(state, p, () => true), 6) : 0;
+      const n = state.round >= c.p.campaignRound ? c.ships.length : engaged(c).length;
+      return n >= 2 ? n * 7 : 0;
+    }
+    case "calm": {
+      const n = state.round >= c.p.campaignRound ? c.ships.length : engaged(c).length;
+      return n >= 2 ? n * 4 : 0;
+    }
+    case "fog":
+      // 敵の射程を縮める(届きうる敵艦 1 隻あたり)
+      return threats(c).length * 6;
+    case "storm":
+      return threats(c).length * 7;
+    case "iron_shortage":
+      // 相手の建造を遅らせる。相手の鉄の買い方は測れないので、序盤を過ぎた頃に相手の数で見積もる
+      return state.round >= 3 ? c.enemies.length * 18 : 0;
     case "powder_boom": {
       const want = Math.min(c.p.powderMax, c.ships.reduce((s, x) => s + effectiveStats(state, x).powder, 0) * c.p.powderPerShot + c.p.powderBase);
-      return Math.max(0, want - c.me.resources.powder) * (marketPrice(state, "powder", c.pid) - 1);
+      const gainNow = 5 * marketPrice(state, "powder", c.pid);
+      return gainNow + Math.max(0, want - c.me.resources.powder - 5) * (marketPrice(state, "powder", c.pid) - 1);
     }
     case "ceasefire": {
-      // 母港が攻められそうで、自分は敵の母港を攻めていないとき
+      // 母港が攻められそうなとき(自分は相手の母港を撃てる)
       const hq = c.me.hq;
       const threat = Object.values(state.ships).filter((s) => s.owner !== c.pid && distance(c.state.map, s.pos, hq.pos) <= 8).length;
       if (threat === 0 || hq.hp > 70) return 0;
-      if (c.campaign !== null) {
-        const target = state.players[c.campaign]!.hq.pos;
-        if (c.ships.some((s) => distance(c.state.map, s.pos, target) <= 8)) return 0;
-      }
       return 40 + 2 * (100 - hq.hp);
     }
     default:
-      return 0; // 霧・嵐・凪・鉄不足
+      return 0;
   }
 }
 
@@ -359,12 +393,12 @@ function keepValue(c: CardCtx, def: CardDef): number {
     case "supply_convoy": return 12;
     case "ceasefire": return 10;
     case "golden_tide": return 8;
-    case "special_tax": return c.state.round <= 6 ? 8 : 0; // 収入が増えると損になる
-    case "big_guns": return c.ships.some((s) => getShipClass(s.classId)!.atk >= 20) ? 6 : 1;
-    case "torpedo_warfare": return c.ships.some((s) => s.classId === "destroyer") ? 4 : 1;
-    case "tidal_current": return 4;
-    case "powder_boom": return 1;
-    default: return 0; // 霧・嵐・凪・鉄不足
+    case "special_tax": return c.state.round <= 8 ? 8 : 2;
+    case "big_guns": return c.ships.some((s) => getShipClass(s.classId)!.atk >= 14) ? 8 : 2;
+    case "torpedo_warfare": case "tidal_current": case "storm": return 6;
+    case "fog": case "calm": case "powder_boom": return 5;
+    case "iron_shortage": return 4;
+    default: return 0;
   }
 }
 

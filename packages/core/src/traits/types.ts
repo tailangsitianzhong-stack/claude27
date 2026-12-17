@@ -95,6 +95,8 @@ export interface ModifierSource {
   incomeRate?: number;
   /** 母港への攻撃を禁じる(停戦交渉) */
   forbidsHqAttack?: boolean;
+  /** この人の母港を攻撃できない(M12 停戦交渉: 出した人の母港だけ守る) */
+  protectsHq?: boolean;
 
   // M4-1(指揮官)で追加
   /** 宝箱で設計図が出る確率に足す %(智将) */

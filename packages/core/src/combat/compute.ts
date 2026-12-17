@@ -83,7 +83,10 @@ export function checkAttackLegal(
   if (target.kind === "ship" && sourcesFor(state, target.ship).some((s) => s.untargetable)) {
     return { code: "INVALID_ACTION", message: "その艦は煙幕に隠れていて狙えません" };
   }
-  if (target.kind === "hq" && playerSources(state, ao).some((s) => s.forbidsHqAttack)) {
+  if (
+    target.kind === "hq" &&
+    (playerSources(state, ao).some((s) => s.forbidsHqAttack) || playerSources(state, target.owner).some((s) => s.protectsHq))
+  ) {
     return { code: "INVALID_ACTION", message: "停戦交渉中は母港を攻撃できません" };
   }
 

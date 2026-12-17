@@ -33,7 +33,7 @@ export type Mod =
   | { on: "income"; mineKind?: MineKind; gold?: number; iron?: number; rate?: number }
   | { on: "buildCost"; rate: number; generalOnly?: true }
   | { on: "lootRate"; rate: number }
-  | { on: "rule"; noHqAttack?: true }
+  | { on: "rule"; noHqAttack?: true; protectHq?: true }
   /** 宝箱で設計図が出る確率に足す(%。智将) */
   | { on: "chest"; blueprint: number }
   /** 敵艦を沈めるたびに得る金(海賊上がり) */
@@ -62,8 +62,11 @@ export interface CardDef {
   onPlay?: Instant[];
   /** 残る効果。scope: target = 対象の艦、ownShips = 出した人の全艦、self = 出した人(経済) */
   effect?: { scope: "target" | "ownShips" | "self"; duration: Duration; mods: Mod[] };
-  /** フィールドカードの効果(全艦・全員に効く) */
-  field?: { mods: Mod[]; tags?: FieldTag[] };
+  /**
+   * フィールドカードの効果。mods = 全艦・全員、owner = 出した人(とその艦)だけ、
+   * others = 出した人以外(とその艦)だけ(M12 K1)
+   */
+  field?: { mods?: Mod[]; owner?: Mod[]; others?: Mod[]; tags?: FieldTag[] };
   /** 山札に入る枚数 */
   copies: number;
   /** UI の説明文 */

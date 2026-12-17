@@ -26,12 +26,29 @@ function compileCached(label: string, mods: readonly Mod[]): ModifierSource {
   return src;
 }
 
-/** 場のフィールドの発生源(無ければ null) */
-export function fieldSource(state: GameState): { source: ModifierSource; tags: readonly FieldTag[] } | null {
+/**
+ * 場のフィールドの、pid(その人・その人の艦)に効く発生源(無ければ null)。pid = null は全員に効く分だけ。
+ * 全員に効く mods と、出した人だけの owner / 出した人以外の others を、その人に合わせて選ぶ。
+ */
+export function fieldSource(state: GameState, pid: PlayerId | null): { source: ModifierSource; tags: readonly FieldTag[] } | null {
   if (!state.field) return null;
   const def = getCardDef(state.field.defId);
   if (!def?.field) return null;
-  return { source: compileCached(def.name, def.field.mods), tags: def.field.tags ?? [] };
+  const f = def.field;
+  const scoped = pid === null ? undefined : pid === state.field.owner ? f.owner : f.others;
+  const mods = !scoped?.length ? f.mods : !f.mods?.length ? scoped : mergedCached(f.mods, scoped);
+  if (!mods?.length) return null;
+  return { source: compileCached(def.name, mods), tags: f.tags ?? [] };
+}
+
+/** mods + scoped の連結(同じ組なら同じ配列。compileCached の鍵にするため) */
+const merged = new WeakMap<readonly Mod[], WeakMap<readonly Mod[], Mod[]>>();
+function mergedCached(a: readonly Mod[], b: readonly Mod[]): Mod[] {
+  let inner = merged.get(a);
+  if (!inner) merged.set(a, (inner = new WeakMap()));
+  let m = inner.get(b);
+  if (!m) inner.set(b, (m = [...a, ...b]));
+  return m;
 }
 
 function effectSource(e: ActiveEffect): ModifierSource {
@@ -47,7 +64,7 @@ function traitSources(ship: Ship): ModifierSource[] {
 /** その艦に効く補正の発生源を、決まった順で返す */
 export function sourcesFor(state: GameState, ship: Ship): ModifierSource[] {
   const out = traitSources(ship);
-  const f = fieldSource(state);
+  const f = fieldSource(state, ship.owner);
   if (f) {
     const ignored = new Set(out.flatMap((s) => s.ignoreFieldTags ?? []));
     if (!f.tags.some((t) => ignored.has(t))) out.push(f.source);
@@ -67,7 +84,7 @@ export function sourcesFor(state: GameState, ship: Ship): ModifierSource[] {
  */
 export function playerSources(state: GameState, pid: PlayerId): ModifierSource[] {
   const out = shipsOf(state, pid).flatMap(traitSources);
-  const f = fieldSource(state);
+  const f = fieldSource(state, pid);
   if (f) out.push(f.source);
   for (const e of state.effects ?? []) if ("player" in e.scope && e.scope.player === pid) out.push(effectSource(e));
   const a = state.players[pid]?.commander ? activeCommander(state, pid) : null;

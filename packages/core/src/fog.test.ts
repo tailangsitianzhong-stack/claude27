@@ -77,7 +77,7 @@ describe("戦場の霧: 視界", () => {
     expect(t2.has(idx(s.map, at(0, 3)))).toBe(false);
   });
 
-  it("天候「霧」の間は視界 −1。全天候艦(ヴァンガード)は減らない", () => {
+  it("天候「霧」の間は、出した人以外の視界 −1。全天候艦(ヴァンガード)は減らない", () => {
     const s = foggySea();
     put(s, 0, "patrol", C);
     const e = put(s, 1, "patrol", at(0, 6));
@@ -88,6 +88,11 @@ describe("戦場の霧: 視界", () => {
     const e2 = put(s2, 1, "patrol", at(0, 4));
     s2.field = { defId: "fog", owner: 1, remainingOwnerTurns: 3 };
     expect(shipVisibleTo(s2, e2, 0)).toBe(true);
+    const s3 = foggySea();
+    put(s3, 0, "patrol", C);
+    const e3 = put(s3, 1, "patrol", at(0, 6));
+    s3.field = { defId: "fog", owner: 0, remainingOwnerTurns: 3 };
+    expect(shipVisibleTo(s3, e3, 0)).toBe(true); // 出した人の視界は減らない
   });
 
   it("脱落した人・試合後は全部見える", () => {
