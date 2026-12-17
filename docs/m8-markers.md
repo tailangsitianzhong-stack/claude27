@@ -72,3 +72,9 @@
 - **母港が撃たれたとき**: `DamageDealt` の対象が母港なら、その港の柱を約 5 秒点滅(`GameView.alertHq`、ホットシートとオンラインの両方の経路)。
 - 占領中の艦の旗の印(提案 6)は、選ばれなかったので入れていない。
 - 試験(`placeOnEdge`・`idleShips`)と、新しい `scripts/check-markers.cjs`(PC・スマホ: 港が見えれば矢印なし / 遠くで出る / 画面内 / タップで寄る / あと N 隻 / 数え方 / エラーなし)。`check-view / fog / ui / mobile / anim / capture / hex / game / cards / commander` は異常なし。単体試験 349 件すべて通る。
+
+## 10. K3 の結果(確認)
+
+- ローカルの中継サーバー + 画面で `check-online`(2 人 + CPU・霧・再接続)と `apps/server/scripts/check-online.mjs` がすべて OK。`check-icons / ai / markers` も異常なし(K0〜K2 で通した他のブラウザ確認と合わせて全部)。
+- スマホ想定の描画(GPU なし)は約 7.6〜8 fps、`ShipLayer.update` は 0.027 ms/フレームで、▼・柱の追加前と同程度。
+- ルールの変更はないので `RULES_VERSION` は 12 のまま。
