@@ -26,7 +26,7 @@ const expect = (name, actual, expected = true, note = "") => {
   expect("国: 1 人目へ画面を渡す(国はまだ出ない)", [await p.$$eval("#overlay .ncard", (e) => e.length), (await p.textContent("#overlay .sub")).includes("国")], [0, true]);
   await p.click("#overlay #ready");
   await p.waitForSelector("#overlay .ncard .pick");
-  expect("国は 4 か国、4 艦の表つき", [await p.$$eval("#overlay .ncard", (e) => e.length), await p.$$eval("#overlay .ncard .ntab tr", (e) => e.length)], [4, 20]);
+  expect("国は 10 か国、4 艦の表つき", [await p.$$eval("#overlay .ncard", (e) => e.length), await p.$$eval("#overlay .ncard .ntab tr", (e) => e.length)], [10, 50]);
   await p.screenshot({ path: `${out}/nation_desktop.png` });
   await p.click('#overlay .pick[data-nation="DE"]');
   await p.waitForSelector("#overlay #ready");
@@ -57,7 +57,7 @@ const expect = (name, actual, expected = true, note = "") => {
   expect("CPU は自動で指揮官を持っている", cm[2] !== null, true, String(cm[2]));
   expect("人ごとに候補が違いうる(席ごとの抽選)", names1.length === 3 && names2.length === 3, true, `${names1} / ${names2}`);
   const nat = await p.evaluate(() => window.__kantai.truth.players.map((q) => q.nation));
-  expect("国: P1 はドイツ、P2(おまかせ)・CPU も国がある", nat[0] === "DE" && nat.every((x) => ["JP", "US", "UK", "DE"].includes(x)), true, JSON.stringify(nat));
+  expect("国: P1 はドイツ、P2(おまかせ)・CPU も国がある", nat[0] === "DE" && nat.every((x) => ["JP", "US", "UK", "DE", "FR", "IT", "RU", "CN", "KR", "IN"].includes(x)), true, JSON.stringify(nat));
   const ships0 = await p.evaluate(() => Object.values(window.__kantai.truth.ships).filter((x) => x.owner === 0).map((x) => x.classId).sort());
   expect("初期艦は自国の駆逐艦と哨戒艇", ships0, ["de_destroyer", "de_patrol"]);
   expect("試合が始まっている(指揮官は最初から決まっている)", await p.evaluate(() => window.__kantai.truth.players.every((q) => q.commanderOffers.length === 0)), true);

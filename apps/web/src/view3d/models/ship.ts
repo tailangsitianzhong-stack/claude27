@@ -54,6 +54,32 @@ const STYLE: Record<string, Style> = {
   de_destroyer: { tower: "block", funnels: 1, barrels: 1 },
   de_cruiser: { tower: "block", funnels: 1, barrels: 2 },
   de_battleship: { tower: "block", funnels: 1, barrels: 3, turret: 1.1 },
+  // 残り 6 か国(N7): フランス = 太い煙突の駆逐艦と 3 連装の砲 / イタリア = 細身の艦橋と長い船体 / ソ連 = 3 連装の砲と三脚檣
+  // 中国 = 箱型で幅広の旧式艦 / 韓国 = 平らな箱型の艦橋と 1 本煙突(亀甲船は幅広で低い) / インド = 三脚檣の巡洋艦と幅広の艦(空母)
+  fr_patrol: { tower: "slim", funnels: 1, barrels: 1 },
+  fr_destroyer: { tower: "block", funnels: 3, barrels: 2 },
+  fr_cruiser: { tower: "block", funnels: 2, barrels: 3 },
+  fr_battleship: { tower: "block", funnels: 2, barrels: 2, turret: 1.05 },
+  it_patrol: { tower: "slim", funnels: 1, barrels: 1 },
+  it_destroyer: { tower: "slim", funnels: 2, barrels: 2 },
+  it_cruiser: { tower: "slim", funnels: 2, barrels: 2 },
+  it_battleship: { tower: "tripod", funnels: 2, barrels: 3 },
+  ru_patrol: { tower: "slim", funnels: 1, barrels: 1 },
+  ru_destroyer: { tower: "block", funnels: 2, barrels: 1 },
+  ru_cruiser: { tower: "block", funnels: 2, barrels: 3 },
+  ru_battleship: { tower: "tripod", funnels: 2, barrels: 3, turret: 1.05 },
+  cn_patrol: { tower: "slim", funnels: 1, barrels: 1 },
+  cn_destroyer: { tower: "block", funnels: 2, barrels: 2 },
+  cn_cruiser: { tower: "block", funnels: 2, barrels: 2 },
+  cn_battleship: { tower: "block", funnels: 2, barrels: 2, turret: 1.2, width: 0.3 },
+  kr_patrol: { tower: "block", funnels: 1, barrels: 1 },
+  kr_destroyer: { tower: "block", funnels: 1, barrels: 1 },
+  kr_cruiser: { tower: "block", funnels: 1, barrels: 1, turret: 0.9 },
+  kr_battleship: { tower: "block", funnels: 1, barrels: 2, turret: 0.9, width: 0.3 },
+  in_patrol: { tower: "slim", funnels: 1, barrels: 1 },
+  in_destroyer: { tower: "block", funnels: 1, barrels: 1 },
+  in_cruiser: { tower: "tripod", funnels: 2, barrels: 2 },
+  in_battleship: { tower: "block", funnels: 1, barrels: 1, turret: 0.9, width: 0.32 },
 };
 const DEFAULT_STYLE: Style = { tower: "block", funnels: 1, barrels: 2 };
 

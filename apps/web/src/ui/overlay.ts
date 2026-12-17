@@ -263,7 +263,7 @@ export class Overlay {
           <div class="phead">${icon(`nation:${n.id}`, { size: 34, tip: false })}<b>${esc(n.name)}</b></div>
           <div class="ptext">${esc(n.theme)}</div>
           <div class="ptext"><b>${esc(n.passive.name)}</b> ${esc(n.passive.text)}</div>
-          <table class="ntab"><tr><th></th><th>艦</th><th>HP</th><th>ATK</th><th>ARM</th><th>RNG</th><th>MOV</th></tr>${rows}</table>
+          <details class="ndet"><summary>4 艦の数値を見る</summary><table class="ntab"><tr><th></th><th>艦</th><th>HP</th><th>ATK</th><th>ARM</th><th>RNG</th><th>MOV</th></tr>${rows}</table></details>
           ${v.mine === null ? `<button data-nation="${n.id}" class="pick">この国にする</button>` : v.mine === id ? `<div class="pdone">選びました</div>` : ""}</div></div>`;
       })
       .join("");
@@ -273,8 +273,8 @@ export class Overlay {
     this.el.innerHTML = `<div class="card wide">
       <h1>国を選ぶ</h1>
       <p class="sub"><span class="chip s" style="background:${hex(PLAYER_COLORS[v.who.seat]!)}">${PLAYER_SHAPES[v.who.seat]}</span> ${esc(v.who.name)}${v.mine === null ? "(選ぶと変えられません。同じ国を選ぶ人がいてもかまいません)" : " — 他の人が選ぶのを待っています"}${v.leftMs !== undefined ? ` <span class="ptime"></span>` : ""}</p>
-      <div class="pcards ncards">${cards}</div>
       ${v.mine === null ? `<p><button id="nrandom" class="big">おまかせ(ランダム)</button></p>` : ""}${roster}
+      <div class="pcards ncards">${cards}</div>
       <p class="hint">国によって、造れる 4 種類の艦(哨戒艇・駆逐艦・巡洋艦・旧式戦艦)と、初めの艦が変わります。宝箱の名艦はどの国でも同じです。全員が選び終えると、みんなの国が見えるようになります。</p></div>`;
     this.el.querySelectorAll<HTMLButtonElement>("button.pick").forEach((b) => b.addEventListener("click", () => onPick(b.dataset.nation!)));
     this.el.querySelector("#nrandom")?.addEventListener("click", () => onPick(null));

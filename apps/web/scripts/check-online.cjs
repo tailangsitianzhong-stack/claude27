@@ -64,7 +64,7 @@ const S = (p) => p.evaluate(() => {
   await A.click("#lstart");
   // 国の段階(M13): 選べる国すべて。A は英国、B はおまかせ
   for (const P of [A, B]) await P.waitForSelector("#overlay .ncard .pick", { timeout: 15000 });
-  expect("準備: まず国を選ぶ(4 か国)", [await A.$$eval("#overlay .ncard", (e) => e.length), await B.$$eval("#overlay .ncard", (e) => e.length)], [4, 4]);
+  expect("準備: まず国を選ぶ(10 か国)", [await A.$$eval("#overlay .ncard", (e) => e.length), await B.$$eval("#overlay .ncard", (e) => e.length)], [10, 10]);
   await A.screenshot({ path: `${out}/o1-nation.png` });
   await A.click('#overlay .pick[data-nation="UK"]');
   await A.waitForSelector("#overlay .ncard.chosen");

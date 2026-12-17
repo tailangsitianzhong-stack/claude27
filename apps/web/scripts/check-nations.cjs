@@ -22,7 +22,12 @@ const expect = (name, actual, expected = true, note = "") => {
   await p.click("#start");
   await p.waitForSelector("#overlay .ncard .pick");
   const emb = await p.$$eval("#overlay .ncard .phead svg use", (e) => e.map((x) => x.getAttribute("href")));
-  expect("国の画面に紋が 4 つ", emb, ["#i-nation-JP", "#i-nation-US", "#i-nation-UK", "#i-nation-DE"]);
+  expect("国の画面に紋が 10 個", emb, ["JP", "US", "UK", "DE", "FR", "IT", "RU", "CN", "KR", "IN"].map((n) => `#i-nation-${n}`));
+  expect("おまかせボタンが国の一覧より上", await p.evaluate(() => document.querySelector("#nrandom").getBoundingClientRect().top < document.querySelector(".ncard").getBoundingClientRect().top));
+  expect("数値の表は初めは閉じている", await p.$$eval("#overlay .ndet[open]", (e) => e.length), 0);
+  await p.click('#overlay .ncard[data-nation="IN"] summary');
+  expect("開くと 4 艦の表が見える", await p.evaluate(() => document.querySelector('.ncard[data-nation="IN"] .ntab').getBoundingClientRect().height > 40));
+  await p.screenshot({ path: `${out}/nations_pick10.png` });
   await p.click('#overlay .pick[data-nation="JP"]');
   await p.waitForSelector("#overlay .pcard:not(.ncard) .pick");
   await p.click("#overlay .pick");
@@ -39,6 +44,27 @@ const expect = (name, actual, expected = true, note = "") => {
   const ids = await p.$$eval("#shop button[data-cls]", (e) => e.map((x) => x.dataset.cls));
   expect("造船メニューは日本の 4 艦", ids.slice(0, 4), ["jp_patrol", "jp_destroyer", "jp_cruiser", "jp_battleship"]);
   await p.screenshot({ path: `${out}/nations_build.png` });
+  // スマホ幅: 10 か国の画面で横にはみ出さず、ボタンが指で押せる大きさ
+  const m = await b.newContext({ ...devices["iPhone 12"] });
+  const q = await m.newPage();
+  q.on("pageerror", (e) => errs.push(String(e)));
+  await q.goto("http://localhost:5199/?debug&setup&seed=5&aistep=600000");
+  await q.waitForSelector("#start");
+  await q.tap('[data-n="2"]');
+  await q.tap('[data-ai="1"]');
+  await q.tap("#start");
+  await q.waitForSelector("#overlay .ncard .pick");
+  const w = await q.evaluate(() => ({ sw: document.querySelector("#overlay").scrollWidth, cw: document.querySelector("#overlay").clientWidth, h: document.querySelector("#overlay .ncard .pick").getBoundingClientRect().height }));
+  expect("スマホ: 横にはみ出さない", w.sw <= w.cw + 1);
+  expect("スマホ: 国のボタンが 40px 以上", w.h >= 40, true, `${Math.round(w.h)}px`);
+  await q.screenshot({ path: `${out}/nations_pick10_phone.png` });
+  // 新しい国の艦が 3D で作れる(英語の画面に出す造船メニュー)
+  await q.tap('#overlay .pick[data-nation="KR"]');
+  await q.waitForSelector("#overlay .pcard:not(.ncard) .pick");
+  await q.tap("#overlay .pick");
+  await q.waitForFunction(() => window.__kantai.truth.players[0].nation === "KR");
+  const kr = await q.evaluate(() => window.__kantai.truth.players[0].nation + ":" + Object.values(window.__kantai.truth.ships).filter((x) => x.owner === 0).map((x) => x.classId).join());
+  expect("韓国の初期艦", kr.startsWith("KR:kr_"), true, kr);
   expect("ページのエラーなし", errs, []);
   await b.close();
   process.exit(failed ? 1 : 0);
