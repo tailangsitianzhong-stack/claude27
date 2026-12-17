@@ -134,3 +134,8 @@ M7 の §16(経路の途中の鉱山を迂回する見た目の修正)は、**�
 - 試験: `interaction.test.ts` に 5 件(計画・ポップアップの中身・艦の並び順・HTML・位置)。ブラウザの確認は新しい `scripts/check-capture.cjs`(PC とスマホ: 開く・艦の切り替え・閉じる・回転で付いてくる・占領の実行・占領中の表示・見切れ・タッチバー・指で押せる大きさ・絵文字なし)。`check-game / hex / mobile / ui / icons / anim / ai / fog` も異常なし。単体試験 341 件すべて通る。
 
 **まだ**: オンラインでの通し確認と、デプロイ(R3)。
+
+## 11. R3 の結果(確認)
+
+- ローカルの中継サーバー(wrangler dev)+ 画面で `check-online.cjs`(2 人 + CPU・霧あり・再接続)と `apps/server/scripts/check-online.mjs` がすべて OK。ほかのブラウザ確認(game / hex / mobile / ui / icons / anim / ai / fog / cards / commander / view / capture)も異常なし。
+- デプロイ後に `check-online.mjs` で本番を確認する(`RULES_VERSION` 12 をサーバーと画面で揃える)。
