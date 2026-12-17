@@ -53,7 +53,7 @@ const expect = (name, actual, expected) => {
   // 2. 対象のいらない札はすぐ出る
   const before = await powder();
   await p.click('#shop .card:has-text("補給船団") button[data-act=card]');
-  expect("補給船団で火薬 +15", (await powder()) - before, 15);
+  expect("補給船団で火薬 +20", (await powder()) - before, 20);
   expect("使った札は手札から消える", await p.locator("#shop .hand .card").count(), 3);
   expect("ログにカード使用が出る", (await p.textContent("#log")).includes("補給船団"), true);
 

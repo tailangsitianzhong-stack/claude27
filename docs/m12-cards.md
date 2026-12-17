@@ -159,3 +159,9 @@ core の仕組みの追加が要る(`CardDef.field` の補正は今は全艦・�
 ### 6-5. 画面
 
 カードの説明文は `CardDef.text` から出るので、定義の変更だけで新しい説明になる(手札・カード一覧・場の表示)。
+
+## 7. K2(全体チェック)
+
+- vitest 396 件・`tsc -b` 通過。
+- ブラウザ: cards・game・ui・ai・fog・capture・markers・mobile・hex・commander・effects・detour・icons・chest・chest2・chest3・view・anim・prep、wrangler 起動での online・privacy・chest-online、ローカルのプロトコル確認(`check-online.mjs`)がすべて NG なし。
+- `check-cards.cjs` の補給船団の期待値を +20 に直した。`check-capture` は他の確認と同時に動かすと一度 NG になったが、単独では通る(以前と同じ負荷による取りこぼし)。
