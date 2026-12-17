@@ -150,6 +150,11 @@ export class GameView {
     return Promise.all(done).then(() => undefined);
   }
 
+  /** 画面を見ている人(その人の艦の ▼ を大きく・動ける艦だけ揺らす) */
+  setViewer(pid: number | null): void {
+    this.ships.setViewer(pid);
+  }
+
   /** 動いている艦を、すべて終点へ飛ばして終える(霧の視点の切り替えの前など) */
   finishMoves(): void {
     this.ships.finishAll();

@@ -8,13 +8,14 @@
  * 動いている艦が盤面から消えても(霧に入った・機雷で沈んだ)、動き終わるまでは残して、終わってから消す。
  */
 import * as THREE from "three";
-import { type Coord, type GameState, type Ship, getShipClass } from "@kantai/core";
+import { type Coord, type GameState, type Ship, effectiveStats, getShipClass } from "@kantai/core";
 import { type BoardGeo, tileToWorld, hash01, worldToTile } from "../coords";
 import { type Trajectory, sampleAt } from "../motion/trajectory";
 import { WakeRibbon } from "./wake";
 import { disposeGroup } from "../dispose";
 import { headingFor } from "./heading";
 import { buildHpBar } from "./hpBar";
+import { applyMarker, bobMarker, buildShipMarker } from "./marker";
 import { type ShipModel, buildShip } from "./ship";
 
 /** 1 隻分 */
@@ -28,6 +29,8 @@ export interface ShipEntry {
   hp: number;
   bar: THREE.Group | null;
   ring: THREE.Mesh | null;
+  /** 頭上の ▼(持ち主の色) */
+  marker: THREE.Sprite;
 }
 
 /** 動いている艦 */
@@ -62,6 +65,9 @@ export class ShipLayer {
   private motions = new Map<string, Motion>();
   /** 航跡のリボン(艦の ID ごと。艦が止まっても消えるまで残る) */
   private wakes = new Map<string, WakeRibbon>();
+  /** 画面を見ている人(その人の艦の ▼ を大きく出す)。null = 決まっていない */
+  private viewer: number | null = null;
+  private lastState: GameState | null = null;
   private geo: BoardGeo = { size: 0 };
   private tops: Float32Array = new Float32Array(0);
 
@@ -71,6 +77,7 @@ export class ShipLayer {
    * 戻り値: 新しく作った艦の ID
    */
   sync(state: GameState, tops: Float32Array, keep: ReadonlySet<string> = new Set()): Set<string> {
+    this.lastState = state;
     this.geo = { size: state.map.size, ...(state.map.grid ? { grid: state.map.grid } : {}) };
     this.tops = tops;
     const added = new Set<string>();
@@ -100,8 +107,27 @@ export class ShipLayer {
       this.place(state, tops, e, s);
       this.setHp(e, s.hp, getShipClass(s.classId)?.hp ?? s.hp);
       this.setFlag(e, flags.has(s.id));
+      this.markerFor(state, e, s);
     }
     return added;
+  }
+
+  /** 画面を見ている人を決める(▼ の大きさと、行動済みの暗転が変わる) */
+  setViewer(pid: number | null): void {
+    if (pid === this.viewer) return;
+    this.viewer = pid;
+    const st = this.lastState;
+    if (!st) return;
+    for (const e of this.entries.values()) {
+      const s = st.ships[e.id];
+      if (s) this.markerFor(st, e, s);
+    }
+  }
+
+  private markerFor(state: GameState, e: ShipEntry, s: Ship): void {
+    const own = s.owner === this.viewer;
+    const left = own ? (effectiveStats(state, s).mov - s.moveUsed) : 0;
+    applyMarker(e.marker, { own, spent: own && s.acted && left <= 0 });
   }
 
   /**
@@ -200,6 +226,7 @@ export class ShipLayer {
     }
     for (const e of this.entries.values()) {
       e.model.update(t);
+      bobMarker(e.marker, t);
       if (e.ring) e.ring.scale.setScalar(1 + Math.sin(t * 3) * 0.04);
     }
   }
@@ -274,7 +301,8 @@ export class ShipLayer {
     const phase = hash01(s.pos.x, s.pos.y, 43) * 6;
     const model = buildShip(s.classId, s.owner, headingFor(state, s.owner, s.pos), phase);
     model.object.userData.shipId = s.id;
-    const e: ShipEntry = { id: s.id, classId: s.classId, owner: s.owner, model, pos: { ...s.pos }, hp: -1, bar: null, ring: null };
+    const e: ShipEntry = { id: s.id, classId: s.classId, owner: s.owner, model, pos: { ...s.pos }, hp: -1, bar: null, ring: null, marker: buildShipMarker(s.owner, phase) };
+    model.object.add(e.marker);
     this.entries.set(s.id, e);
     this.group.add(model.object);
     return e;

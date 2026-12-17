@@ -48,3 +48,13 @@
 | **K3** | 全ブラウザ確認、性能、docs、デプロイ | 全 `check-*`、`p5perf`、本番の `check-online` | Sonnet 中 |
 
 ルールの変更はないので `RULES_VERSION` は変えない(オンラインの互換は保たれる)。
+
+## 6. 決まった内容(ユーザーの回答)
+
+敵艦にも小さく ▼ / 行動済みは暗く / 中立の鉱山には**弱い白い柱** / 柱は全員の港と鉱山 / 追加で提案 1(画面外の矢印)・2(行動済み)・3(「あと N 隻」)・5(母港が撃たれたら点滅)。
+
+## 7. K0 の結果(艦の ▼)
+
+- `view3d/models/marker.ts`: 持ち主色の ▼(絵は持ち主ごとに 1 枚を共有)。中に ○△□◇ の形。スプライトで `sizeAttenuation: false`(遠くても一定の画面の大きさ)・`depthTest: false`(地形の陰でも見える)。自分の艦は大(画面の高さの 3.4%)、敵艦は小(2.1%)。動ける艦はゆっくり揺れ、もう動けも撃てもしない自艦は暗く(不透明度 0.4)して揺れを止める。
+- `ShipLayer.setViewer` / `GameView.setViewer`: 見ている人(`main.ts` の `renderAll` で `me()`)。ホットシートでは手番の人、オンラインでは自分の席。
+- 試験 `marker.test.ts`。`check-view / fog / ui / mobile / anim / capture / game` は異常なし。

@@ -335,6 +335,7 @@ function finish(events: GameEvent[]): null {
 // ------------------------------------------------------------ 表示の更新
 
 function renderAll(): void {
+  view.setViewer(me());
   renderFog();
   hud.setLocked(net ? lockReason() : null);
   el("tb-end").toggleAttribute("disabled", lockReason() !== null);
