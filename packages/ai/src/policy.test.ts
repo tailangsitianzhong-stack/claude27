@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type GameState, applyAction, createGame, getLegalActions, queries } from "@kantai/core";
+import { type GameState, type Mine, applyAction, createGame, distance, getLegalActions, neighborsOf, queries } from "@kantai/core";
 import { decide, playAiTurn } from "./policy";
 
 const game = (seed: number, n: number): GameState =>
@@ -50,4 +50,28 @@ describe("rule AI", () => {
       expect(s.status).toBe("finished");
     }
   }, 120_000);
+
+  it("鉱山の隣に着いた艦は占領し、確定するまで隣から動かない(docs/m7b-mine-capture.md)", () => {
+    for (const n of [2, 3, 4]) {
+      let s = structuredClone(game(5, n));
+      const p = queries.currentPlayerId(s);
+      // 自分の母港にいちばん近い中立の鉱山の、空いた隣のマスへ艦を置く
+      const hq = s.players[p]!.hq.pos;
+      const near = (m: Mine) => distance(s.map, m.pos, hq);
+      const mine = Object.values(s.mines)
+        .filter((m) => m.owner === null && neighborsOf(s.map, m.pos, 0).some((c) => queries.isFreeTile(s, c)))
+        .sort((a, b) => near(a) - near(b))[0]!;
+      const ship = queries.shipsOf(s, p)[0]!;
+      const spot = neighborsOf(s.map, mine.pos, 0).find((c) => queries.isFreeTile(s, c))!;
+      ship.pos = spot;
+      const r = playAiTurn(s, p);
+      expect(r.errors, `${n}`).toBe(0);
+      expect(r.actions, `${n}`).toContainEqual({ type: "CaptureMine", player: p, shipId: ship.id, mineId: mine.id });
+      expect(r.state.ships[ship.id]!.pos, `${n}`).toEqual(spot);
+      s = r.state;
+      // 次の自分の手番の始めに自分のものになる
+      while (s.status === "playing" && queries.currentPlayerId(s) !== p) s = playAiTurn(s, queries.currentPlayerId(s)).state;
+      expect(s.mines[mine.id]!.owner, `${n}`).toBe(p);
+    }
+  }, 60_000);
 });

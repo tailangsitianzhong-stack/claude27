@@ -17,6 +17,7 @@ import {
   type Coord,
   type GameEvent,
   type GameState,
+  type Mine,
   type PlayerId,
   type Ship,
   type Unit,
@@ -284,6 +285,10 @@ function bestBattleOption(c: Ctx): Option | null {
         });
       }
     }
+    // 隣の鉱山を占領する(次の自分の手番の始めに、この艦が隣に残っていれば自分のものになる)
+    for (const m of queries.capturableMines(state, ship)) {
+      options.push({ score: mineGoalValue(c, m), shipId: ship.id, key: c.canon(m.pos), action: { type: "CaptureMine", player: pid, shipId: ship.id, mineId: m.id } });
+    }
     if (!ship.traitState.explored) {
       for (const ch of Object.values(state.chests)) {
         if (!ch.opened && distance(state.map, ch.pos, ship.pos) === 1) {
@@ -368,10 +373,14 @@ function movement(c: Ctx): Action | null {
   return null;
 }
 
-/** 敵の鉱山(自分のものでない鉱山)の上で占領中の艦は、動かずに耐える */
+/** 鉱山を占領中の艦は、次の手番の始めに確定するまで隣から動かない */
 function isHolding(c: Ctx, ship: Ship): boolean {
-  const mine = queries.mineAt(c.state, ship.pos);
-  return !!mine && mine.owner !== c.pid;
+  return Object.values(c.state.mines).some((m) => m.capture?.shipId === ship.id && m.capture.by === c.pid);
+}
+
+/** 鉱山の価値(金換算)。種類の基本値にレベルを上乗せし、敵の鉱山は奪う分を上乗せ */
+function mineGoalValue(c: Ctx, m: Mine): number {
+  return c.p.mineValue[m.kind] * (1 + 0.2 * (m.level - 1)) * (m.owner !== null ? c.p.enemyMineBonus : 1);
 }
 
 /**
@@ -501,15 +510,11 @@ function collectGoals(c: Ctx): Goal[] {
   const { state, pid } = c;
   const goals: Goal[] = [];
   for (const m of Object.values(state.mines)) {
-    if (m.owner === pid) continue;
-    const enemy = m.owner !== null;
-    goals.push({
-      id: `m:${m.id}`,
-      seeds: [m.pos],
-      value: c.p.mineValue[m.kind] * (1 + 0.2 * (m.level - 1)) * (enemy ? c.p.enemyMineBonus : 1),
-      hostile: false,
-      kind: "mine",
-    });
+    // 自分の鉱山と、誰かが占領中の鉱山は目指さない(占領中の敵艦は、艦の目標として狙う)
+    if (m.owner === pid || m.capture !== null) continue;
+    // 鉱山のマスには入れないので、隣のマスへ着けば到着(そこから占領する)
+    const seeds = navigableNeighbors(state, m.pos);
+    if (seeds.length > 0) goals.push({ id: `m:${m.id}`, seeds, value: mineGoalValue(c, m), hostile: false, kind: "mine" });
   }
   for (const ch of Object.values(state.chests)) {
     if (ch.opened) continue;
@@ -518,7 +523,10 @@ function collectGoals(c: Ctx): Goal[] {
   }
   for (const s of Object.values(state.ships)) {
     if (s.owner === pid || !c.enemies.includes(s.owner)) continue;
-    goals.push({ id: `s:${s.id}`, seeds: [s.pos], value: shipValue(s) * c.p.chaseShip, hostile: true, kind: "ship" });
+    // 自分の鉱山を占領しようとしている艦は、沈めるか追い払えば占領を止められる
+    const raiding = Object.values(state.mines).find((m) => m.owner === pid && m.capture?.shipId === s.id);
+    const value = shipValue(s) * c.p.chaseShip + (raiding ? mineGoalValue(c, raiding) : 0);
+    goals.push({ id: `s:${s.id}`, seeds: [s.pos], value, hostile: true, kind: "ship" });
   }
   for (const e of c.enemies) {
     const hq = state.players[e]!.hq.pos;
