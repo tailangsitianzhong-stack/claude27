@@ -3,7 +3,7 @@
  * 既定はオフ(スマホの周りへの配慮)。設定は端末ごとに localStorage に覚える。
  * ブラウザは「ユーザーの操作のあと」でないと音を出せないので、オンにしたボタン操作の中で AudioContext を作る。
  */
-export type SfxName = "fire" | "torpedo" | "hit" | "splash" | "mine" | "sink" | "blast" | "fall";
+export type SfxName = "fire" | "torpedo" | "hit" | "splash" | "mine" | "sink" | "blast" | "fall" | "tick" | "win" | "rare";
 
 export const SOUND_KEY = "kantai.sound";
 
@@ -24,7 +24,7 @@ export function saveSound(storage: Pick<Storage, "setItem"> | null, on: boolean)
 }
 
 /** 同じ音を鳴らす最短の間隔(秒)。連続爆発・何隻も沈むときに音が重なって割れないように */
-const MIN_GAP: Record<SfxName, number> = { fire: 0.08, torpedo: 0.2, hit: 0.07, splash: 0.12, mine: 0.2, sink: 0.4, blast: 0.12, fall: 1 };
+const MIN_GAP: Record<SfxName, number> = { fire: 0.08, torpedo: 0.2, hit: 0.07, splash: 0.12, mine: 0.2, sink: 0.4, blast: 0.12, fall: 1, tick: 0.035, win: 0.3, rare: 0.5 };
 
 export class Sfx {
   enabled = false;
@@ -78,6 +78,9 @@ export class Sfx {
       case "mine": return this.mine(now, p);
       case "sink": return this.sink(now);
       case "fall": return this.fall(now);
+      case "tick": return this.tick(now);
+      case "win": return this.chime(now, [660, 880], 0.14);
+      case "rare": return this.chime(now, [523, 659, 784, 1047], 0.11);
     }
   }
 
@@ -164,6 +167,30 @@ export class Sfx {
       o.start(bt);
       o.stop(bt + 0.12);
     }
+  }
+
+  /** ルーレットの「カチ」: ごく短い高い音 */
+  private tick(t: number): void {
+    this.burst(t, 0.03, 0.25, "bandpass", 3200, 2400, 2);
+    this.thump(t, 0.025, 0.12, 1500, 900);
+  }
+
+  /** 結果の音: 音階を順に鳴らす */
+  private chime(t: number, notes: number[], step: number): void {
+    const ctx = this.ctx!;
+    notes.forEach((f, i) => {
+      const nt = t + i * step;
+      const o = ctx.createOscillator();
+      o.type = "triangle";
+      o.frequency.value = f;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, nt);
+      g.gain.exponentialRampToValueAtTime(0.35, nt + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, nt + 0.5);
+      o.connect(g).connect(this.out!);
+      o.start(nt);
+      o.stop(nt + 0.55);
+    });
   }
 
   /** 母港の陥落: 大きな連続爆発と、長く続く低い崩れる音 */

@@ -76,6 +76,25 @@
       .toast.ok { background: #14532d; border-color: #4ade80; } .toast.show { opacity: 1; }
       .soundbtn { position: fixed; right: 12px; bottom: 12px; z-index: 14; width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 1px solid rgba(160,200,235,.4); background: rgba(8,24,40,.88); display: flex; align-items: center; justify-content: center; cursor: pointer; touch-action: manipulation; }
       .soundbtn.on { border-color: #4ade80; }
+      #roulette { position: fixed; left: 50%; top: 96px; transform: translate(-50%, -10px); z-index: 19; width: min(92vw, 560px); opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; --tc: #cd7f32; }
+      #roulette.tier2 { --tc: #c0c8d4; } #roulette.tier3 { --tc: #ffd166; }
+      #roulette.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; cursor: pointer; }
+      #roulette .rp { background: rgba(8,24,40,.96); border: 2px solid var(--tc); border-radius: 12px; padding: 10px 12px 8px; box-shadow: 0 6px 24px rgba(0,0,0,.5), 0 0 18px color-mix(in srgb, var(--tc) 35%, transparent); }
+      #roulette .rt { font-size: 14px; color: #cfe0ef; margin-bottom: 6px; } #roulette .rt b { color: var(--tc); }
+      #roulette .rw { position: relative; overflow: hidden; height: 98px; border-radius: 8px; background: rgba(255,255,255,.05); -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); }
+      #roulette .rtrack { display: flex; gap: 8px; padding-top: 7px; will-change: transform; }
+      #roulette .rc { flex: 0 0 84px; height: 84px; box-sizing: border-box; border-radius: 8px; background: #16314d; border: 2px solid #3b5a78; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11px; color: #dbe8f4; text-align: center; padding: 2px; overflow: hidden; }
+      #roulette .rc span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      #roulette .rc.k-blueprint { border-color: #7d93a8; } #roulette .rc.r-R { border-color: #4aa3ff; } #roulette .rc.r-SR { border-color: #b57bff; } #roulette .rc.r-LR { border-color: #ffd166; background: #3a2f12; }
+      #roulette .rc.k-card { border-color: #9cc9a0; }
+      #roulette .rmark { position: absolute; left: 50%; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; background: var(--tc); box-shadow: 0 0 8px var(--tc); }
+      #roulette .rmark::before { content: ""; position: absolute; left: -7px; top: 0; border-left: 8px solid transparent; border-right: 8px solid transparent; border-top: 10px solid var(--tc); }
+      #roulette .rres { min-height: 52px; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 18px; margin-top: 4px; opacity: 0; transition: opacity .2s; }
+      #roulette.landed .rres { opacity: 1; animation: rpop .35s ease-out; } #roulette.landed .rc.win { transform: scale(1.08); box-shadow: 0 0 14px var(--tc); }
+      #roulette .rar { font-style: normal; font-size: 12px; font-weight: 700; padding: 1px 7px; border-radius: 6px; background: #3b5a78; } #roulette .rar.r-SR { background: #7a4cc4; } #roulette .rar.r-LR { background: #c79a1b; color: #1a1200; } #roulette .rar.r-R { background: #2a6fb5; }
+      #roulette.landed.r-SR .rp { box-shadow: 0 0 26px #b57bff; } #roulette.landed.r-LR .rp { box-shadow: 0 0 30px #ffd166; }
+      #roulette .rhint { text-align: center; font-size: 11px; color: #8fb0cc; }
+      @keyframes rpop { from { transform: scale(.85); } to { transform: scale(1); } }
       .fall { position: fixed; left: 50%; top: 30%; transform: translate(-50%, -8px); z-index: 18; display: flex; align-items: center; gap: 10px; padding: 10px 22px; border-radius: 10px; background: rgba(40,8,8,.9); border: 1px solid #ef4444; border-left: 8px solid var(--c, #ef4444); font-size: 20px; font-weight: 700; letter-spacing: .04em; opacity: 0; pointer-events: none; transition: opacity .35s, transform .35s; white-space: nowrap; }
       .fall.show { opacity: 1; transform: translate(-50%, 0); }
       #bar .timer { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 17px; padding: 1px 9px; border-radius: 6px; background: rgba(255,255,255,.1); }
@@ -162,6 +181,8 @@
         #bar .end { display: none; }
         #bar .wait { flex-basis: 100%; text-align: center; font-size: 12px; }
         .soundbtn { right: 8px; bottom: auto; top: calc(env(safe-area-inset-top) + 80px); z-index: 17; width: 40px; height: 40px; }
+        #roulette { top: calc(env(safe-area-inset-top) + 84px); }
+        #roulette .rc { flex-basis: 72px; height: 72px; font-size: 10px; } #roulette .rw { height: 86px; }
         .fall { font-size: 16px; padding: 8px 14px; max-width: 92vw; top: 28%; }
         .toast { top: calc(env(safe-area-inset-top) + 92px); max-width: 86vw; text-align: center; font-size: 13px; z-index: 20; }
         #hover { display: none; }
@@ -201,6 +222,7 @@
     <div id="shop"></div>
     <button id="sound-btn" class="soundbtn" aria-label="効果音のオンとオフを切り替える"></button>
     <div id="toast" class="toast"></div>
+    <div id="roulette"></div>
     <div id="fall" class="fall" role="status" aria-live="polite"></div>
     <div id="unit" style="display:none"></div>
     <div id="capture" style="display:none"></div>

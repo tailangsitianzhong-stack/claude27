@@ -13,6 +13,8 @@ import { captureHtml, placePopup } from "./ui/capturePopup";
 import { type EdgeTarget, edgeTargets, idleShips, placeOnEdge } from "./ui/edgeMarkers";
 import { PLAYER_COLORS } from "./view3d/palette";
 import { Log } from "./ui/log";
+import { ChestRoulette } from "./ui/chestRoulette";
+import { chestRevealFor } from "./ui/chestReveal";
 import { Sfx, loadSound, saveSound } from "./view3d/effects/sfx";
 import { type MotionMode, MOTION_LABEL, MOTION_SCALE, loadMotion, nextMotion, saveMotion } from "./ui/motionSetting";
 import { FogMemory } from "./ui/fogMemory";
@@ -142,6 +144,18 @@ function toggleSound(): void {
 }
 renderSound();
 soundBtn.addEventListener("click", toggleSound);
+// 宝箱のルーレット(開けた本人にだけ出す。docs/m10-chest-roulette.md)
+const roulette = new ChestRoulette(el("roulette"));
+function maybeRoulette(events: readonly GameEvent[], before: GameState, after: GameState, viewer: PlayerId | null): void {
+  const rv = chestRevealFor(events, before, after, viewer);
+  if (!rv) return;
+  void roulette.show(rv, {
+    speed: Math.max(0.3, view.motionScale / 0.6),
+    instant: view.motionScale <= 0,
+    tick: () => sfx.play("tick"),
+    landed: (rarity) => sfx.play(rarity === "SR" || rarity === "LR" ? "rare" : "win"),
+  });
+}
 const overlay = new Overlay(el("overlay"));
 const log = new Log(el("log"));
 const hud = new Hud(el("bar"), el("shop"), el("toast"), (a) => userDispatch(a));
@@ -309,6 +323,7 @@ function dispatch(action: Action): string | null {
   const shown = fogViewer === null ? r.events : eventsFor(beforeTruth, truth, r.events, fogViewer);
   log.addEvents(shown, before, state);
   noteHqHits(shown);
+  if (action.type === "Explore") maybeRoulette(shown, before, state, queries.getPlayer(beforeTruth, action.player).kind === "human" ? action.player : null);
   observeFog(beforeTruth, truth, r.events);
   if (CHANGES_BOARD.has(action.type)) {
     const moves = movesIn(shown);
@@ -978,6 +993,7 @@ function applyStep(step: Step, speed = 1): Promise<void> {
   truth = state;
   log.addEvents(step.events, before, state);
   noteHqHits(step.events);
+  maybeRoulette(step.events, before, state, net?.client.seat ?? null);
   if (net?.client.seat != null) memories.get(net.client.seat)?.observe(state, step.events);
   const mine = (id: string) => (state.ships[id] ?? before.ships[id])?.owner === me();
   const moves = movesIn(step.events);

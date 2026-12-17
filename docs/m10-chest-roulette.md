@@ -56,3 +56,13 @@
 - `eventsFor`(core `view.ts`)が、**開けた本人以外**に配るイベントから、`ChestOpened.result`・宝箱由来の `ResourcesChanged`・開けた人の `CardDrawn` を落とす。`BlueprintAcquired` は全員に残す。`ChestOpened.result` は省略可能に(伏せたときは無い)。オンラインはサーバが席ごとにこの関数を通すので、ほかの席には届かない。ログは種類なしの「宝箱(T2)を開けた」になる。
 - `ui/chestReveal.ts` の `chestRevealFor(events, before, after, viewer)`: 開けた本人にだけ、本当の結果(資源は増えた量、設計図は入手した艦、カードは手札の増えた 1 枚)と、ルーレットの駒の並び(44 個、36 番目が本当の結果、確率は救済込みの実際の確率に沿う、同じ入力なら同じ並び)を返す。
 - 単体試験 4 件追加(全体通過)。コアのルール・`RULES_VERSION` は変更なし。
+
+## 9. C1 の結果
+
+- `apps/web/src/ui/chestRoulette.ts`: 横に流れるルーレット本体(`ChestRoulette.show`)。44 駒、約 3 秒で減速して停止、結果 1.5 秒後に自動で閉じる。「速い」設定で 60% の長さ。`anim=0` では即結果。タップで結果へ飛ばす/閉じる。
+- 純粋関数(`itemView`/`landingOffset`/`easeOutCubic`)は `chestRoulette.test.ts` で検証。
+- `index.html`: `#roulette` と CSS(ティア色 `--tc`、レア度の光、スマホでは 72px の駒・上バーの下に配置)。
+- `sfx.ts`: `tick`/`win`/`rare` を追加。
+- `main.ts`: `dispatch()`(ホットシート)と `applyStep()`(オンライン)から `maybeRoulette` を呼ぶ。開けた本人にだけ出す下地まで。
+- `scripts/check-chest.cjs`: 停止位置(中央ずれ 0px)、44 駒、結果が回転中に出ないこと、自動で閉じる、タップでとばす、anim=0、iPhone 13 での収まりを確認。
+- 未対応(C2): HUD の資源・手札が止まる前に更新される(ネタバレ)、CPU が開けた時の扱い。
