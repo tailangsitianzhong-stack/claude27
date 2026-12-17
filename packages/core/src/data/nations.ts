@@ -39,7 +39,7 @@ export const NATION_DEFS: readonly NationDef[] = [
     name: "米国",
     theme: "量産と補給(安く造れ、火薬が少なくて済む。1 隻の攻撃力は低め)",
     ships: ships("us"),
-    passive: { name: "量産", player: [{ on: "buildCost", rate: 0.9, generalOnly: true }], text: "自国の 4 艦の建造費 −10%。" },
+    passive: { name: "量産", player: [{ on: "buildCost", rate: 0.85, generalOnly: true }], text: "自国の 4 艦の建造費 −15%。" },
     colors: ["#1f3a68", "#f4f1ea"],
   },
   {

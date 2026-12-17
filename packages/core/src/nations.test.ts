@@ -125,10 +125,10 @@ describe("国のパッシブと特性", () => {
     expect(atk).toContainEqual({ source: "雷撃", value: 6 });
   });
 
-  it("米国「量産」: 自国の 4 艦の建造費 −10%。名艦には効かない", () => {
+  it("米国「量産」: 自国の 4 艦の建造費 −15%。名艦には効かない", () => {
     const s = openSea(["US", "UK"]);
     const c = SHIP_CLASSES.us_battleship!;
-    expect(buildCost(s, 0, c)).toEqual({ iron: Math.floor(c.cost.iron * 0.9), gold: Math.floor(c.cost.gold * 0.9) });
+    expect(buildCost(s, 0, c)).toEqual({ iron: Math.floor(c.cost.iron * 0.85), gold: Math.floor(c.cost.gold * 0.85) });
     expect(buildCost(s, 0, SHIP_CLASSES.yamato!)).toEqual(SHIP_CLASSES.yamato!.cost);
     expect(buildCost(s, 1, SHIP_CLASSES.uk_battleship!)).toEqual(SHIP_CLASSES.uk_battleship!.cost);
   });
