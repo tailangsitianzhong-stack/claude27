@@ -49,7 +49,7 @@ export { replay, Recorder, ReplayError } from "./replay";
 export type { GameRecord } from "./replay";
 export { rollChest, chestProbabilities } from "./chest";
 export type { ChestOutcome, ChestTier } from "./chest";
-export { CHEST_DROP, PITY } from "./data/chests";
+export { CHEST_DROP, CHEST_RESOURCE, CHEST_TIER_MULTIPLIER, PITY } from "./data/chests";
 export { CARD_DEFS, TACTICAL_CARDS, getCardDef, FIELD_OWNER_TURNS, TRAP_PLACE_RANGE } from "./data/cards";
 export { cardTargets, cardPlayability, checkCardTarget } from "./cards";
 export { COMMANDER_DEFS, getCommanderDef } from "./data/commanders";

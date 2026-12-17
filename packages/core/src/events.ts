@@ -58,7 +58,8 @@ export type GameEvent =
   | { type: "ShipSunk"; shipId: ShipId; by: PlayerId | null }
   | { type: "CaptureStarted"; mineId: MineId; player: PlayerId; shipId: ShipId }
   | { type: "MineCaptured"; mineId: MineId; player: PlayerId; previousOwner: PlayerId | null }
-  | { type: "ChestOpened"; chestId: ChestId; player: PlayerId; tier: 1 | 2 | 3; result: "resources" | "card" | "blueprint" }
+  /** result は開けた本人にだけ入る(ほかの人へ配るイベントでは伏せて無い。eventsFor) */
+  | { type: "ChestOpened"; chestId: ChestId; player: PlayerId; tier: 1 | 2 | 3; result?: "resources" | "card" | "blueprint" }
   | { type: "BlueprintAcquired"; player: PlayerId; classId: ShipClassId }
   | { type: "CardDrawn"; player: PlayerId }
   /** 山札が尽きて、捨て札を混ぜ直した */

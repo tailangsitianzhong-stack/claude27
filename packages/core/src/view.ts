@@ -73,12 +73,31 @@ function shipRefs(e: GameEvent): ShipId[] {
 }
 
 /**
+ * 宝箱の中身を、開けた本人以外には伏せる(docs/m10-chest-roulette.md §5-1)。
+ * 種類(result)・資源の増減・カードを引いたことを落とす。設計図は試合に 1 枚ずつしかないので、入手(BlueprintAcquired)は全員に見せる。
+ */
+function redactChest(events: GameEvent[], viewer: PlayerId | null): GameEvent[] {
+  const openers = new Set(events.flatMap((e) => (e.type === "ChestOpened" && e.player !== viewer ? [e.player] : [])));
+  if (openers.size === 0) return events;
+  const out: GameEvent[] = [];
+  for (const e of events) {
+    if (e.type === "ChestOpened" && e.player !== viewer) {
+      const { result: _result, ...rest } = e;
+      out.push(rest);
+    } else if (e.type === "ResourcesChanged" && e.reason === "chest" && openers.has(e.player)) continue;
+    else if (e.type === "CardDrawn" && openers.has(e.player)) continue;
+    else out.push(e);
+  }
+  return out;
+}
+
+/**
  * 1 手で起きたイベントのうち viewer に見せるもの(オンラインで配る分)。
  * before / after はその 1 手の前後の(伏せる前の)state。
  * 霧があるとき、見えない敵艦に触れるイベントは落とし、移動は見えていたマスの区間だけに縮める(docs/m6-fog.md §5)。
  */
 export function eventsFor(before: GameState, after: GameState, events: GameEvent[], viewer: PlayerId | null): GameEvent[] {
-  const base = events.filter((e) => eventVisibleTo(e, viewer));
+  const base = redactChest(events.filter((e) => eventVisibleTo(e, viewer)), viewer);
   if (seesAll(after, viewer) || viewer === null) return base;
   const tb = visibleTiles(before, viewer);
   const ta = visibleTiles(after, viewer);

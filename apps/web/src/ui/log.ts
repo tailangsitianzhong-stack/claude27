@@ -41,8 +41,8 @@ export function describeEvent(e: GameEvent, before: GameState, after: GameState)
     case "CaptureStarted": return `${who(e.player)}が鉱山の占領を開始`;
     case "MineCaptured": return `${who(e.player)}が鉱山を占領`;
     case "ChestOpened": {
-      const r = { resources: "資源", card: "カード", blueprint: "設計図" }[e.result];
-      return `${who(e.player)}が宝箱(T${e.tier})を開けた → ${r}`;
+      const r = e.result ? { resources: "資源", card: "カード", blueprint: "設計図" }[e.result] : null;
+      return `${who(e.player)}が宝箱(T${e.tier})を開けた${r ? ` → ${r}` : ""}`;
     }
     case "BlueprintAcquired": return `★ ${who(e.player)}が設計図「${SHIP_MARK}${e.classId}${SHIP_END}${getShipClass(e.classId)?.name}」を入手!`;
     case "ShipLaunched": return `${who(e.player)}の${SHIP_MARK}${e.classId}${SHIP_END}${getShipClass(e.classId)?.name}が就役`;
