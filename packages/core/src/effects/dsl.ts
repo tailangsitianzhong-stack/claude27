@@ -3,6 +3,7 @@
  * すべて JSON にできる値だけで書く(関数を含めない)。state に保存でき、リプレイ・通信にそのまま乗る。
  * DSL は effects/compile.ts で ModifierSource(traits/types.ts)に変換してから使う。
  */
+import type { HullType } from "../data/ships";
 import type { CommanderDefId, Coord, MineKind, PlayerId, Resources, ShipId, Terrain } from "../types";
 
 /** 攻撃に付く印(雷撃が付け、護衛・水雷戦が見る) */
@@ -31,7 +32,8 @@ export type Mod =
   | { on: "ignoreFieldTags"; tags: FieldTag[] }
   | { on: "market"; item: "iron" | "powder"; price: number }
   | { on: "income"; mineKind?: MineKind; gold?: number; iron?: number; rate?: number }
-  | { on: "buildCost"; rate: number; generalOnly?: true }
+  /** 建造費の倍率。generalOnly = 名艦には効かない / hulls = その種類の艦だけ(中国「人海」) */
+  | { on: "buildCost"; rate: number; generalOnly?: true; hulls?: HullType[] }
   | { on: "lootRate"; rate: number }
   | { on: "rule"; noHqAttack?: true; protectHq?: true }
   /** 宝箱で設計図が出る確率に足す(%。智将) */

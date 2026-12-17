@@ -150,9 +150,9 @@ describe("準備(試合前に国 → 指揮官を選ぶ)", () => {
   it("開始でまず国の段階: 選べる国すべてが届き、CPU は先に決まっている。何を選んだかは伏せる", () => {
     const { io, room, send } = inNationPrep();
     const a = io.last("a", "prep")!;
-    expect(a).toMatchObject({ stage: "nation", you: 0, mine: null, done: [false, false, true], offers: ["JP", "US", "UK", "DE"] });
+    expect(a).toMatchObject({ stage: "nation", you: 0, mine: null, done: [false, false, true], offers: ["JP", "US", "UK", "DE", "FR", "IT", "RU", "CN", "KR", "IN"] });
     expect(a.nations).toBeUndefined();
-    send("a", { t: "pick", nation: "FR" });
+    send("a", { t: "pick", nation: "XX" as never });
     expect(io.last("a", "error")!.message).toContain("選べません");
     send("a", { t: "pick", commander: "x" });
     expect(io.last("a", "error")!.message).toContain("選べません");

@@ -13,7 +13,7 @@ export function buildGalleryState(): GameState {
     state.map.terrain[y * n + x] = t;
   };
 
-  // 艦 32 種(8 列 × 4 行。名艦・汎用艦 16 + 国の汎用艦 16)。持ち主は列ごとに 0〜3
+  // 艦 56 種(8 列 × 7 行。名艦・汎用艦 16 + 国の汎用艦 10 か国 × 4。1 行に 2 か国)。持ち主は列ごとに 0〜3
   state.ships = {};
   Object.keys(SHIP_CLASSES).forEach((classId, i) => {
     const x = 2 + (i % 8) * 3, y = 2 + Math.floor(i / 8) * 3;
@@ -29,7 +29,7 @@ export function buildGalleryState(): GameState {
     ["rich", 3, null, { by: 1, shipId: "gs0" }],
   ];
   mineDefs.forEach(([kind, level, owner, capture], i) => {
-    const pos = { x: 1 + i * 2, y: 14 };
+    const pos = { x: 1 + i * 2, y: 24 };
     set(pos.x, pos.y, "island");
     state.mines[`gm${i}`] = { id: `gm${i}`, kind, pos, level, owner, capture };
   });
@@ -38,7 +38,7 @@ export function buildGalleryState(): GameState {
   state.chests = {};
   ([1, 2, 3] as const).forEach((tier, i) => {
     for (const opened of [false, true]) {
-      const pos = { x: 2 + i * 3 + (opened ? 1 : 0) * 8 - (opened ? 0 : 0), y: 17 };
+      const pos = { x: 2 + i * 3 + (opened ? 1 : 0) * 8 - (opened ? 0 : 0), y: 27 };
       set(pos.x, pos.y, "island");
       const c: Chest = { id: `gc${tier}${opened ? "o" : "c"}`, tier, pos, opened };
       state.chests[c.id] = c;
@@ -47,12 +47,12 @@ export function buildGalleryState(): GameState {
 
   // 母港 4 つ
   state.players.forEach((p, i) => {
-    p.hq.pos = { x: 17, y: 2 + i * 3 };
+    p.hq.pos = { x: 28, y: 2 + i * 3 };
     set(p.hq.pos.x, p.hq.pos.y, "hq");
   });
 
   // 島のかたまり
-  for (let y = 9; y <= 12; y++) for (let x = 15; x <= 18; x++) if ((x + y) % 5 !== 0) set(x, y, "island");
-  set(14, 10, "shoal");
+  for (let y = 15; y <= 18; y++) for (let x = 28; x <= 31; x++) if ((x + y) % 5 !== 0) set(x, y, "island");
+  set(27, 16, "shoal");
   return state;
 }

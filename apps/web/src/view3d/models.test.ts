@@ -24,8 +24,8 @@ function noNaN(o: THREE.Object3D): boolean {
 describe("艦のモデル", () => {
   const ids = Object.keys(SHIP_CLASSES);
 
-  it("全 32 艦種が作れ、1 マスに収まり、数値が壊れていない", () => {
-    expect(ids).toHaveLength(32);
+  it("全 56 艦種が作れ、1 マスに収まり、数値が壊れていない", () => {
+    expect(ids).toHaveLength(56);
     for (const id of ids) {
       for (const owner of [0, 1, 2, 3]) {
         const m = buildShip(id, owner);
@@ -168,14 +168,14 @@ describe("盤面全体", () => {
     }
   });
 
-  it("ギャラリーの偽の盤面から全部作れる(艦 32 + 鉱山 7 + 宝箱 6 + 母港 4 + 島)", () => {
+  it("ギャラリーの偽の盤面から全部作れる(艦 56 + 鉱山 7 + 宝箱 6 + 母港 4 + 島)", () => {
     const state = buildGalleryState();
-    expect(Object.keys(state.ships)).toHaveLength(32);
+    expect(Object.keys(state.ships)).toHaveLength(56);
     const e = buildEntities(state, new Float32Array(state.map.size * state.map.size));
-    // 艦以外 + 艦の層(1 つのグループに 32 隻)
+    // 艦以外 + 艦の層(1 つのグループに 56 隻)
     expect(e.group.children.length).toBe(7 + 6 + 4 + 1 + 1 + 4 + 7); // + 母港と鉱山の光の柱
     const ships = e.group.children.find((c) => c.children.some((x) => x.userData.shipId))!;
-    expect(ships.children).toHaveLength(32);
+    expect(ships.children).toHaveLength(56);
     expect(noNaN(e.group)).toBe(true);
   });
 

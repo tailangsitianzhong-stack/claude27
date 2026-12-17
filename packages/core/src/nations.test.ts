@@ -14,6 +14,8 @@ import {
   computeAttack,
   createGame,
   incomeOf,
+  playerSources,
+  tileCost,
   listBuildOptions,
   nationShips,
   randomNation,
@@ -50,8 +52,8 @@ function put(s: GameState, owner: number, classId: string, pos: Coord, patch: Pa
 const atkOf = (s: GameState, a: Ship, t: Ship) => computeAttack(s, shipUnit(s.ships[a.id]!), shipUnit(s.ships[t.id]!));
 
 describe("国のデータ", () => {
-  it("いま選べるのは日・米・英・独。各国の 4 枠は、その国の rarity G の艦で、枠の種類(hull)が合う", () => {
-    expect(NATION_IDS).toEqual(["JP", "US", "UK", "DE"]);
+  it("選べるのは 10 か国。各国の 4 枠は、その国の rarity G の艦で、枠の種類(hull)が合う", () => {
+    expect(NATION_IDS).toEqual(["JP", "US", "UK", "DE", "FR", "IT", "RU", "CN", "KR", "IN"]);
     for (const n of NATION_DEFS) {
       for (const slot of SHIP_SLOTS) {
         const def = SHIP_CLASSES[n.ships[slot]]!;
@@ -67,7 +69,7 @@ describe("国のデータ", () => {
 
   it("randomNation は選べる国のどれかを返す", () => {
     expect(randomNation(() => 0)).toBe("JP");
-    expect(randomNation(() => 0.999)).toBe("DE");
+    expect(randomNation(() => 0.999)).toBe("IN");
   });
 });
 
@@ -89,8 +91,7 @@ describe("国を選んだ試合", () => {
   });
 
   it("選べない国は ConfigError", () => {
-    expect(() => game(["FR" as NationId, "JP"])).toThrow(ConfigError);
-    expect(() => game(["XX" as NationId, "JP"])).toThrow(ConfigError);
+        expect(() => game(["XX" as NationId, "JP"])).toThrow(ConfigError);
   });
 
   it("造船メニューは自国の 4 枠 + 設計図の名艦。他国の汎用艦は造れない", () => {
@@ -154,5 +155,58 @@ describe("国のパッシブと特性", () => {
     if (!r.ok) return;
     expect(r.state.ships[t.id]).toBeUndefined();
     expect(r.state.players[0]!.resources.gold).toBe(gold + 5);
+  });
+  it("フランス「沿岸機動」: 自艦の浅瀬の移動コストが 1(相手は 2 のまま)", () => {
+    const s = openSea(["FR", "JP"]);
+    s.map.terrain[5 * s.map.size + 6] = "shoal";
+    const a = put(s, 0, "fr_cruiser", { x: 5, y: 5 });
+    const b = put(s, 1, "jp_cruiser", { x: 7, y: 5 });
+    expect(tileCost(s, a, { x: 6, y: 5 })).toBe(1);
+    expect(tileCost(s, b, { x: 6, y: 5 })).toBe(2);
+  });
+
+  it("イタリア「遠距離砲戦」: ちょうど最大射程の攻撃だけ ATK+1", () => {
+    const s = openSea(["IT", "JP"]);
+    const a = put(s, 0, "it_cruiser", { x: 5, y: 5 }); // RNG 3
+    const at3 = put(s, 1, "jp_battleship", { x: 8, y: 5 }, { hp: 500 });
+    const at2 = put(s, 1, "jp_battleship", { x: 5, y: 7 }, { hp: 500 });
+    expect(atkOf(s, a, at3).breakdown.atk).toContainEqual({ source: "遠距離砲戦", value: 1 });
+    expect(atkOf(s, a, at2).breakdown.atk.some((m) => m.source === "遠距離砲戦")).toBe(false);
+  });
+
+  it("ソ連「粘り強さ」: 距離 2 以内から受ける攻撃に ARM+1。距離 3 には効かない", () => {
+    const s = openSea(["RU", "JP"]);
+    const d = put(s, 0, "ru_battleship", { x: 5, y: 5 });
+    const near = put(s, 1, "jp_cruiser", { x: 7, y: 5 });
+    const far = put(s, 1, "jp_cruiser", { x: 5, y: 8 });
+    expect(atkOf(s, near, d).breakdown.arm).toContainEqual({ source: "粘り強さ", value: 1 });
+    expect(atkOf(s, far, d).breakdown.arm.some((m) => m.source === "粘り強さ")).toBe(false);
+  });
+
+  it("中国「人海」: 自国の哨戒艇・駆逐艦だけ建造費 −15%", () => {
+    const s = openSea(["CN", "JP"]);
+    const off = (id: string) => ({ iron: Math.floor(SHIP_CLASSES[id]!.cost.iron * 0.85), gold: Math.floor(SHIP_CLASSES[id]!.cost.gold * 0.85) });
+    expect(buildCost(s, 0, SHIP_CLASSES.cn_patrol!)).toEqual(off("cn_patrol"));
+    expect(buildCost(s, 0, SHIP_CLASSES.cn_destroyer!)).toEqual(off("cn_destroyer"));
+    expect(buildCost(s, 0, SHIP_CLASSES.cn_cruiser!)).toEqual(SHIP_CLASSES.cn_cruiser!.cost);
+    expect(buildCost(s, 0, SHIP_CLASSES.cn_battleship!)).toEqual(SHIP_CLASSES.cn_battleship!.cost);
+  });
+
+  it("韓国「探索の国」: 宝箱の設計図の確率 +5%(本人だけ)", () => {
+    const s = openSea(["KR", "JP"]);
+    const bonus = (pid: number) => playerSources(s, pid).reduce((n, src) => n + (src.chestBlueprintBonus ?? 0), 0);
+    expect(bonus(0)).toBe(5);
+    expect(bonus(1)).toBe(0);
+  });
+
+  it("インド「交易の国」: 自分の金鉱山 1 つにつき金 +1。巡洋艦は建造 1 ターン", () => {
+    const s = openSea(["IN", "UK"]);
+    const gold = Object.values(s.mines).filter((m) => m.kind === "gold").slice(0, 2);
+    const base0 = incomeOf(s, 0).gold, base1 = incomeOf(s, 1).gold;
+    gold.forEach((m) => (m.owner = 1));
+    const plain = incomeOf(s, 1).gold - base1; // 英国が持ったときの増え方(ボーナスなし)
+    gold.forEach((m) => (m.owner = 0));
+    expect(incomeOf(s, 0).gold - base0).toBe(plain + 2);
+    expect(SHIP_CLASSES.in_cruiser!.buildTurns).toBe(1);
   });
 });

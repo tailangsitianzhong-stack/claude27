@@ -63,10 +63,11 @@ describe("自己対戦シミュレータ", () => {
 
 describe("CPU の国選び(M13)", () => {
   it("重みなしは選べる国を均等に、重みがあれば重みどおり", () => {
+    const zero = { JP: 0, US: 0, UK: 0, DE: 0, FR: 0, IT: 0, RU: 0, CN: 0, KR: 0, IN: 0 };
     expect(pickPrematchNation(() => 0)).toBe("JP");
-    expect(pickPrematchNation(() => 0.3)).toBe("US");
-    expect(pickPrematchNation(() => 0.99)).toBe("DE");
-    expect(pickPrematchNation(() => 0.5, { JP: 0, US: 0, UK: 1, DE: 0 })).toBe("UK");
-    expect(pickPrematchNation(() => 0.5, { JP: 0, US: 0, UK: 0, DE: 0 })).toBe("UK"); // 全部 0 なら均等
+    expect(pickPrematchNation(() => 0.15)).toBe("US");
+    expect(pickPrematchNation(() => 0.99)).toBe("IN");
+    expect(pickPrematchNation(() => 0.5, { ...zero, UK: 1 })).toBe("UK");
+    expect(pickPrematchNation(() => 0.5, zero)).toBe("IT"); // 全部 0 なら均等
   });
 });

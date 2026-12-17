@@ -91,8 +91,8 @@ export function compileMods(label: string, mods: readonly Mod[]): ModifierSource
       case "moveAfterAction": src.canMoveAfterAction = true; break;
       case "ignoreFieldTags": src.ignoreFieldTags = [...(src.ignoreFieldTags ?? []), ...m.tags]; break;
       case "buildCost": {
-        const { rate, generalOnly } = m;
-        src.buildCostRate = (_s, _o, def) => (generalOnly && isNamedShip(def) ? 1 : rate);
+        const { rate, generalOnly, hulls } = m;
+        src.buildCostRate = (_s, _o, def) => ((generalOnly && isNamedShip(def)) || (hulls && !hulls.includes(def.model.hull)) ? 1 : rate);
         break;
       }
       case "lootRate": src.eliminationLootRate = Math.max(src.eliminationLootRate ?? 0, m.rate); break;
