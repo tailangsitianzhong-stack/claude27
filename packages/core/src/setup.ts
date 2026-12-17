@@ -4,6 +4,7 @@ import { CARD_DEFS } from "./data/cards";
 import { COMMANDER_DEFS } from "./data/commanders";
 import { RULES } from "./data/rules";
 import { NAMED_SHIP_IDS } from "./data/ships";
+import { NATION_IDS, nationShips } from "./data/nations";
 import type { GameEvent } from "./events";
 import { HEX_SEATS, HEX_SIDE, MAP_SIZE, SEAT_QUADRANTS } from "./geometry";
 import { generateMap } from "./map/generate";
@@ -34,6 +35,7 @@ export function createGame(config: GameConfig): { state: GameState; events: Game
   const offered = prematchOffers(config.seed, n);
   config.players.forEach((pc, i) => {
     if (pc.commander !== undefined && !offered[i]!.includes(pc.commander)) throw new ConfigError(`${i + 1} 番目の席の指揮官が候補にありません`);
+    if (pc.nation !== undefined && !NATION_IDS.includes(pc.nation)) throw new ConfigError(`${i + 1} 番目の席の国が選べる国ではありません`);
   });
   const quadrants: Quadrant[] = grid === "hex" ? HEX_SEATS : SEAT_QUADRANTS[n]!;
 
@@ -57,6 +59,7 @@ export function createGame(config: GameConfig): { state: GameState; events: Game
       hand: [],
       blueprints: [],
       commander: null,
+      nation: pc.nation ?? null,
       commanderOffers: [],
       pityBonus: 0,
       consecutiveTimeouts: 0,
@@ -136,8 +139,9 @@ export function createGame(config: GameConfig): { state: GameState; events: Game
   });
 
   for (const p of players) {
-    for (const classId of RULES.startShips) {
-      if (!spawnShip(state, ctx, p.id, classId)) throw new Error("初期艦を配置できません");
+    // 初期艦は枠の名前(駆逐艦・哨戒艇)で決まっていて、国の艦に読み替える(国なしなら汎用艦)
+    for (const slot of RULES.startShips) {
+      if (!spawnShip(state, ctx, p.id, nationShips(p.nation)[slot])) throw new Error("初期艦を配置できません");
     }
     for (let i = 0; i < RULES.startHandSize; i++) drawCard(state, ctx, p.id);
   }

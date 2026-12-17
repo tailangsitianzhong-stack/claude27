@@ -13,10 +13,10 @@ export function buildGalleryState(): GameState {
     state.map.terrain[y * n + x] = t;
   };
 
-  // 艦 16 種(4×4)。持ち主は列ごとに 0〜3
+  // 艦 32 種(8 列 × 4 行。名艦・汎用艦 16 + 国の汎用艦 16)。持ち主は列ごとに 0〜3
   state.ships = {};
   Object.keys(SHIP_CLASSES).forEach((classId, i) => {
-    const x = 2 + (i % 4) * 3, y = 2 + Math.floor(i / 4) * 3;
+    const x = 2 + (i % 8) * 3, y = 2 + Math.floor(i / 8) * 3;
     const id = `gs${i}`;
     state.ships[id] = { id, owner: i % 4, classId, pos: { x, y }, hp: 10, moveUsed: 0, acted: false, traitState: {} };
   });

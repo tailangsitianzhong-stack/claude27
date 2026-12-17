@@ -8,7 +8,8 @@ export const RULES = {
   startResources: { gold: 100, iron: 30, powder: 20 } satisfies Resources,
   /** 手番順の 1〜4 番手に加える金(§3.2) */
   turnOrderGoldBonus: [0, 10, 20, 30],
-  startShips: ["destroyer", "patrol"],
+  /** 初期艦の枠(M13 から、国の艦に読み替える) */
+  startShips: ["destroyer", "patrol"] as const,
   startHandSize: 3,
   handLimit: 5,
   /** 手札を 1 枚売ったときに得る金 */

@@ -5,7 +5,7 @@ import { expectedDamage, powerTable, shipPower } from "./power";
 describe("艦のコスト効率(M1-7 の調整結果を守る)", () => {
   const table = powerTable();
 
-  it("全 16 艦のコスト効率が 36〜44 の帯に収まる(中央値 ±10% 程度)", () => {
+  it("全艦(国の汎用艦を含む)のコスト効率が 36〜44 の帯に収まる(中央値 ±10% 程度)", () => {
     for (const r of table) {
       expect(r.efficiency, r.id).toBeGreaterThanOrEqual(36);
       expect(r.efficiency, r.id).toBeLessThanOrEqual(44);

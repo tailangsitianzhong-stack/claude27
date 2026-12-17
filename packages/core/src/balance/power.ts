@@ -63,7 +63,10 @@ export function expectedDamage(a: ShipClassDef, d: ShipClassDef): number {
     (cases = cases.flatMap((c) => [{ ...f(c), p: c.p * p }, { ...c, p: c.p * (1 - p) }]));
   const has = (s: ShipClassDef, t: string) => (s.traits as string[]).includes(t);
 
-  if (has(a, "torpedo")) split(TRAIT_ODDS.torpedo, (c) => ({ ...c, atk: c.atk + P.torpedo.atkBonus, ignoreArmor: true }));
+  if (has(a, "torpedo")) {
+    const extra = has(a, "oxygen_torpedo") ? P.oxygen_torpedo.atkBonus : 0;
+    split(TRAIT_ODDS.torpedo, (c) => ({ ...c, atk: c.atk + P.torpedo.atkBonus + extra, ignoreArmor: true }));
+  }
   if (has(a, "t_crossing")) split(TRAIT_ODDS.t_crossing, (c) => ({ ...c, atk: c.atk + P.t_crossing.atkBonus }));
   if (has(a, "long_range_hit")) split(TRAIT_ODDS.long_range_hit, (c) => ({ ...c, atk: c.atk + P.long_range_hit.atkBonus }));
   if (has(a, "battlecruiser")) split(TRAIT_ODDS.battlecruiser, (c) => ({ ...c, atk: c.atk + P.battlecruiser.atkBonus }));
@@ -83,7 +86,13 @@ export function expectedDamage(a: ShipClassDef, d: ShipClassDef): number {
   return dmg;
 }
 
-export function shipPower(def: ShipClassDef, reference: readonly ShipClassDef[] = Object.values(SHIP_CLASSES)): ShipPower {
+/**
+ * 戦う相手の母集団: 国なしの汎用 4 種 + 名艦(M12 までの 16 艦)。
+ * 国の汎用艦(M13)を入れると、同じ枠が 4 か国ぶん重なって母集団が小型艦に偏るので入れない。
+ */
+export const POWER_REFERENCE: readonly ShipClassDef[] = Object.values(SHIP_CLASSES).filter((d) => d.rarity !== "G" || !d.nation);
+
+export function shipPower(def: ShipClassDef, reference: readonly ShipClassDef[] = POWER_REFERENCE): ShipPower {
   const avg = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
   let dmgPerShot = avg(reference.map((d) => expectedDamage(def, d)));
   if ((def.traits as string[]).includes("combined_fleet_flagship")) {

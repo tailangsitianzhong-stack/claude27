@@ -178,6 +178,14 @@
       #overlay .pcard .ptext { font-size: 12px; color: #c9d9e8; margin: 4px 0; } #overlay .pcard .ptext .ic { vertical-align: -5px; margin-right: 3px; }
       #overlay .pcard button.pick { margin-top: 6px; padding: 6px 14px; background: #2f7fc0; border: 1px solid #9fd0f5; color: #fff; border-radius: 6px; cursor: pointer; font-weight: 600; }
       #overlay .pcard .pdone { margin-top: 6px; color: #ffd166; font-weight: 700; }
+      #overlay .ncards { grid-template-columns: repeat(2, 1fr); }
+      #overlay .ncard { border-left-width: 4px; }
+      #overlay .nchip { display: inline-block; width: 16px; height: 16px; border-radius: 4px; border: 2px solid; vertical-align: -3px; }
+      #overlay .ntab { width: 100%; border-collapse: collapse; font-size: 11px; color: #dbe7f2; margin-top: 4px; }
+      #overlay .ntab th, #overlay .ntab td { padding: 2px 4px; border-bottom: 1px solid rgba(160,200,235,.15); text-align: right; white-space: nowrap; }
+      #overlay .ntab td:nth-child(2), #overlay .ntab th:nth-child(2), #overlay .ntab td:first-child { text-align: left; }
+      #overlay .ntab td:nth-child(2) { white-space: normal; }
+      #overlay .ntab small { color: #9fc3e0; }
       #overlay .roster { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 12px 0 0; }
       #overlay .rchip { display: inline-flex; gap: 5px; align-items: center; padding: 3px 9px; border-radius: 12px; background: rgba(255,255,255,.07); color: #9bb8d0; font-size: 13px; } #overlay .rchip.done { color: #8fd6b4; }
       #overlay .ptime { margin-left: 8px; color: #ffd166; }

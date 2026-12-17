@@ -32,6 +32,8 @@ export type ClientMsg =
   | { t: "start"; seed?: number; fog?: boolean }
   /** (準備中)指揮官を選ぶ。配られた候補のどれか。選んだら変えられない */
   | { t: "pick"; commander: string }
+  /** (準備中・国の段階、M13)国を選ぶ。選べる国のどれか(おまかせはブラウザ側で決めて送る)。選んだら変えられない */
+  | { t: "pick"; nation: string }
   /** 行動。id は返事(エラー・反映)と対応させる番号 */
   | { t: "act"; id: number; action: Action }
   /** (部屋主・試合後)同じ顔ぶれで待合室に戻る */
@@ -63,9 +65,21 @@ export type ServerMsg =
   | { t: "lobby"; seats: SeatInfo[]; host: number; you: number }
   /**
    * 試合前の準備(M11)。自分の候補と、自分が選んだもの、各席が選び終えたか(何を選んだかは全員が選ぶまで伏せる)。
-   * stage は選んでいる物(M13 で "nation" が増える)。leftMs = 制限時間の残り
+   * stage は選んでいる物: nation = 国(M13。offers は選べる国すべて)→ commander = 指揮官。leftMs = 制限時間の残り。
+   * nations = 全員が選んだ国(指揮官の段階で公開。国の段階・国なしでは無い)
    */
-  | { t: "prep"; stage: "commander"; seats: SeatInfo[]; host: number; you: number; offers: string[]; mine: string | null; done: boolean[]; leftMs: number }
+  | {
+      t: "prep";
+      stage: "nation" | "commander";
+      seats: SeatInfo[];
+      host: number;
+      you: number;
+      offers: string[];
+      mine: string | null;
+      done: boolean[];
+      leftMs: number;
+      nations?: string[];
+    }
   /** 試合の全体(開始・再接続のとき) */
   | { t: "sync"; state: GameState; you: PlayerId; seats: SeatInfo[]; host: number; turnLeftMs: number | null }
   /**

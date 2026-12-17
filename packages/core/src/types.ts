@@ -14,6 +14,7 @@ export type ShipId = string;
 export type MineId = string;
 export type ChestId = string;
 import type { ActiveEffect } from "./effects/dsl";
+import type { NationId } from "./data/ships";
 
 export type CardInstanceId = string;
 export type TrapId = string;
@@ -124,6 +125,8 @@ export interface PlayerState {
   /** 入手済みの名艦設計図 */
   blueprints: ShipClassId[];
   commander: CommanderState | null;
+  /** 国(M13)。null = 国なし(汎用 4 種) */
+  nation: NationId | null;
   /** 開始時に配られた指揮官の候補(選ぶと空になる)。他人には伏せる */
   commanderOffers: CommanderDefId[];
   /** 宝箱の救済ボーナス(%) */
@@ -162,6 +165,10 @@ export interface PlayerConfig {
    * 省略すると従来どおり、試合中に配られた候補から ChooseCommander で選ぶ。
    */
   commander?: CommanderDefId;
+  /**
+   * 国(M13)。NATION_IDS のどれか。省略すると国なし(M12 までの汎用 4 種)。
+   */
+  nation?: NationId;
 }
 
 export interface GameConfig {

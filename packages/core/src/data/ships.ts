@@ -21,7 +21,11 @@ export type TraitId =
   | "unsinkable" // 武蔵
   | "surrender_signing" // ミズーリ
   | "main_gun_46cm" // 大和
-  | "fast_battleship"; // アイオワ
+  | "fast_battleship" // アイオワ
+  | "oxygen_torpedo"; // 日本の駆逐艦(M13)
+
+/** 国(M13、docs/m13-nations.md)。いま選べるのは NATION_IDS(data/nations.ts) */
+export type NationId = "JP" | "US" | "UK" | "DE" | "FR" | "IT" | "RU" | "CN" | "KR" | "IN";
 
 export type HullType = "patrol" | "destroyer" | "cruiser" | "battleship";
 
@@ -44,7 +48,7 @@ export interface ShipClassDef {
   id: string;
   name: string;
   rarity: Rarity;
-  nation?: "JP" | "UK" | "US" | "DE";
+  nation?: NationId;
   /** UI 用の史実フレーバー */
   flavor?: string;
   /** 史実の諸元(名艦のみ) */
@@ -90,6 +94,28 @@ const ROWS: Row[] = [
   ["missouri",    "ミズーリ",       "SR", "US", 66, 85,  4, 72, 22, 5, 6, 7, 5, ["surrender_signing"],        "battleship", 1.0, 3, "1944、40.6cm 砲 9 門。アイオワ級、降伏文書調印の舞台"],
   ["yamato",      "大和",           "LR", "JP", 85, 105, 4, 80, 28, 7, 6, 4, 6, ["main_gun_46cm"],            "battleship", 1.0, 3, "1941、史上最大の 46cm 砲 9 門"],
   ["iowa",        "アイオワ",       "LR", "US", 75, 105, 4, 74, 24, 6, 6, 8, 5, ["fast_battleship"],          "battleship", 1.0, 3, "1943、40.6cm 砲 9 門。33 ノット最速の戦艦"],
+
+  // 国の汎用艦(M13、docs/m13-nations.md §3)。rarity G・国つき。自国の 4 枠だけ造れる
+  // 日本: 雷撃と夜戦
+  ["jp_patrol",     "千鳥型水雷艇",   "G", "JP", 5,  10, 1, 13, 6,  0, 2, 8, 1, ["nimble"],                    "patrol",     0.5,  1, "1933、小さな船体に魚雷と砲を積んだ水雷艇"],
+  ["jp_destroyer",  "吹雪型駆逐艦",   "G", "JP", 12, 18, 1, 20, 7,  0, 2, 7, 1, ["torpedo", "oxygen_torpedo"], "destroyer",  0.6,  2, "1928、「特型」。航跡の少ない酸素魚雷を積んだ"],
+  ["jp_cruiser",    "妙高型重巡洋艦", "G", "JP", 19, 27, 2, 34, 12, 1, 3, 6, 2, ["escort"],                    "cruiser",    0.75, 3, "1929、20cm 砲 10 門の重巡洋艦"],
+  ["jp_battleship", "扶桑型戦艦",     "G", "JP", 28, 38, 2, 42, 15, 2, 4, 5, 3, [],                            "battleship", 0.85, 3, "1915、35.6cm 砲 12 門。重武装だが防御は薄め"],
+  // 米国: 量産と補給
+  ["us_patrol",     "PT ボート",          "G", "US", 6,  13, 1, 12, 4,  0, 2, 8, 1, ["nimble", "torpedo"], "patrol",     0.5,  1, "1941、エルコ型の高速魚雷艇"],
+  ["us_destroyer",  "フレッチャー級駆逐艦", "G", "US", 12, 18, 1, 24, 6,  0, 2, 7, 1, ["torpedo"],           "destroyer",  0.6,  2, "1942、175 隻が造られた量産駆逐艦"],
+  ["us_cruiser",    "ボルチモア級重巡洋艦", "G", "US", 18, 25, 2, 38, 10, 1, 3, 6, 2, ["escort"],            "cruiser",    0.75, 3, "1943、大きな船体で防空と護衛を担った"],
+  ["us_battleship", "ニューメキシコ級戦艦", "G", "US", 28, 38, 2, 44, 13, 3, 4, 5, 2, [],                    "battleship", 0.85, 3, "1918、35.6cm 砲 12 門。ターボ電気推進"],
+  // 英国: 護衛と航洋性
+  ["uk_patrol",     "フラワー級コルベット", "G", "UK", 5,  10, 1, 18, 5,  0, 2, 7, 1, ["nimble"],                "patrol",     0.5,  1, "1940、捕鯨船の設計を元にした船団護衛艦"],
+  ["uk_destroyer",  "トライバル級駆逐艦",   "G", "UK", 13, 19, 1, 24, 8,  0, 2, 7, 1, ["torpedo"],               "destroyer",  0.6,  2, "1938、砲を重視した大型駆逐艦"],
+  ["uk_cruiser",    "タウン級軽巡洋艦",     "G", "UK", 19, 26, 2, 38, 11, 2, 3, 6, 2, ["escort", "all_weather"], "cruiser",    0.75, 3, "1937、北の荒れた海で船団を守った"],
+  ["uk_battleship", "リヴェンジ級戦艦",     "G", "UK", 28, 38, 2, 48, 14, 3, 4, 4, 3, [],                        "battleship", 0.85, 3, "1916、38.1cm 砲 8 門。低速だが頑丈"],
+  // ドイツ: 装甲と通商破壊
+  ["de_patrol",     "S ボート",                 "G", "DE", 5,  11, 1, 13, 5,  0, 2, 9, 1, ["nimble"],  "patrol",     0.5,  1, "1930 年代、ディーゼルで走る高速魚雷艇"],
+  ["de_destroyer",  "1934 型駆逐艦",            "G", "DE", 14, 20, 1, 24, 8,  1, 2, 6, 1, ["torpedo"], "destroyer",  0.6,  2, "1937、高圧の機関を積んだ大型駆逐艦"],
+  ["de_cruiser",    "アドミラル・ヒッパー級",   "G", "DE", 20, 28, 2, 38, 12, 2, 3, 6, 2, ["escort"],  "cruiser",    0.75, 3, "1939、装甲の厚い重巡洋艦"],
+  ["de_battleship", "ドイッチュラント級装甲艦", "G", "DE", 28, 38, 2, 40, 13, 3, 5, 6, 3, [],          "battleship", 0.8,  2, "1933、「ポケット戦艦」。28cm 砲で遠くから撃つ通商破壊艦"],
 ];
 
 
@@ -133,6 +159,13 @@ export function getShipClass(id: string): ShipClassDef | undefined {
 export function isNamedShip(def: ShipClassDef): boolean {
   return def.rarity !== "G";
 }
+
+/** 国の汎用艦の枠 */
+export type ShipSlot = HullType;
+export const SHIP_SLOTS: readonly ShipSlot[] = ["patrol", "destroyer", "cruiser", "battleship"];
+
+/** 国なしの汎用艦(M12 までの 4 種。国を選ばない試合・古い記録で使う) */
+export const GENERIC_SHIPS: Readonly<Record<ShipSlot, string>> = { patrol: "patrol", destroyer: "destroyer", cruiser: "cruiser", battleship: "old_battleship" };
 
 /** 試合開始時の設計図プール(名艦すべて) */
 export const NAMED_SHIP_IDS: readonly string[] = Object.values(SHIP_CLASSES)

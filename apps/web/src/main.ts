@@ -1,5 +1,5 @@
-import { type Action, type CardInstanceId, type Coord, type GameEvent, type GameState, type PlayerId, type Resources, applyAction, cardPlayability, createGame, eventsFor, getShipClass, prematchOffers, queries, redactChest, seesAll, visibleTiles, withoutHiddenShips } from "@kantai/core";
-import { POLICY, decide, pickPrematchCommander } from "@kantai/ai";
+import { type Action, type CardInstanceId, type Coord, type GameEvent, type GameState, type NationId, type PlayerId, type Resources, NATION_IDS, applyAction, cardPlayability, createGame, eventsFor, getShipClass, prematchOffers, queries, randomNation, redactChest, seesAll, visibleTiles, withoutHiddenShips } from "@kantai/core";
+import { POLICY, decide, pickPrematchCommander, pickPrematchNation } from "@kantai/ai";
 import { AI_STEP_MS as NET_STEP_MS, type SeatInfo, type ServerMsg, type Step, isRoomCode } from "@kantai/net";
 import { NAME_KEY, OnlineClient, newRoomCode } from "./net/online";
 import "./icons/icons.css";
@@ -224,13 +224,28 @@ const me = () => (net && net.client.seat !== null ? net.client.seat : (fogViewer
 /** 進行中の CPU 手番を識別する番号。ゲームを開始し直すと進み、古い CPU の続きは捨てられる */
 let aiRun = 0;
 
-function startGame(players: SetupPlayer[], newSeed: number, opts: SetupOptions = { fog: QUICK_FOG }, commanders: (string | undefined)[] = []): void {
+function startGame(
+  players: SetupPlayer[],
+  newSeed: number,
+  opts: SetupOptions = { fog: QUICK_FOG },
+  commanders: (string | undefined)[] = [],
+  nations: (NationId | undefined)[] = [],
+): void {
   seed = newSeed;
   aiRun++;
   dropRoulette();
   truth = GALLERY
     ? buildGalleryState()
-    : createGame({ seed, players: players.map((p, i) => ({ name: p.name, kind: p.ai ? ("ai" as const) : ("human" as const), ...(commanders[i] ? { commander: commanders[i] } : {}) })), ...(opts.fog ? { fog: true } : {}) }).state;
+    : createGame({
+        seed,
+        players: players.map((p, i) => ({
+          name: p.name,
+          kind: p.ai ? ("ai" as const) : ("human" as const),
+          ...(commanders[i] ? { commander: commanders[i] } : {}),
+          ...(nations[i] ? { nation: nations[i] } : {}),
+        })),
+        ...(opts.fog ? { fog: true } : {}),
+      }).state;
   memories.clear();
   const humans = truth.players.filter((p) => p.kind === "human").map((p) => p.id);
   for (const pid of humans) memories.set(pid, new FogMemory(pid));
@@ -837,32 +852,50 @@ window.addEventListener("keydown", (e) => {
 });
 
 /**
- * 試合前の準備(M11): 人ごとに、ランダムな 3 人の指揮官から 1 人を選ぶ。CPU は自動。
- * 人が 2 人以上いるときは、候補を他の人に見せないよう、1 人ずつ画面を渡す。選び終えたら試合を始める。
+ * 試合前の準備(M11・M13): 全員が国を選び、次に人ごとにランダムな 3 人の指揮官から 1 人を選ぶ。CPU は自動。
+ * 人が 2 人以上いるときは、選ぶものを他の人に見せないよう、1 人ずつ画面を渡す。選び終えたら試合を始める。
  */
 function startPrematch(players: SetupPlayer[], newSeed: number, opts: SetupOptions): void {
   const offers = prematchOffers(newSeed, players.length);
   const picks: (string | undefined)[] = [];
+  const nations: (NationId | undefined)[] = [];
   const humans = players.filter((p) => !p.ai).length;
-  const next = (i: number): void => {
+  const cover = (i: number, step: string, show: () => void) => {
+    if (humans > 1) overlay.showPrepCover({ name: players[i]!.name, seat: i, step }, show);
+    else show();
+  };
+  const nextCommander = (i: number): void => {
     if (i >= players.length) {
       overlay.hide();
-      return startGame(players, newSeed, opts, picks);
+      return startGame(players, newSeed, opts, picks, nations);
     }
     const p = players[i]!;
     if (p.ai) {
       picks[i] = pickPrematchCommander(offers[i]!, POLICY);
-      return next(i + 1);
+      return nextCommander(i + 1);
     }
-    const show = () =>
+    cover(i, "指揮官", () =>
       overlay.showPrepPick({ who: { name: p.name, seat: i }, offers: offers[i]!, mine: null }, (defId) => {
         picks[i] = defId;
-        next(i + 1);
-      });
-    if (humans > 1) overlay.showPrepCover({ name: p.name, seat: i, step: "指揮官" }, show);
-    else show();
+        nextCommander(i + 1);
+      }),
+    );
   };
-  next(0);
+  const nextNation = (i: number): void => {
+    if (i >= players.length) return nextCommander(0);
+    const p = players[i]!;
+    if (p.ai) {
+      nations[i] = pickPrematchNation(Math.random);
+      return nextNation(i + 1);
+    }
+    cover(i, "国", () =>
+      overlay.showNationPick({ who: { name: p.name, seat: i }, offers: [...NATION_IDS], mine: null }, (n) => {
+        nations[i] = (n as NationId | null) ?? randomNation(Math.random);
+        nextNation(i + 1);
+      }),
+    );
+  };
+  nextNation(0);
 }
 
 function startSetup(): void {
@@ -987,16 +1020,17 @@ function onNet(m: ServerMsg): void {
       s.queue = [];
       deadline = null;
       hud.setTimer(null);
-      overlay.showPrepPick(
-        {
+      {
+        const v = {
           who: { name: m.seats[m.you]?.name ?? "", seat: m.you },
           offers: m.offers,
           mine: m.mine,
           roster: m.seats.map((p, i) => ({ name: p.name, seat: i, cpu: p.kind === "cpu", done: m.done[i] === true })),
           leftMs: m.leftMs,
-        },
-        (defId) => s.client.send({ t: "pick", commander: defId }),
-      );
+        };
+        if (m.stage === "nation") overlay.showNationPick(v, (n) => s.client.send({ t: "pick", nation: n ?? randomNation(Math.random, m.offers as NationId[]) }));
+        else overlay.showPrepPick(v, (defId) => s.client.send({ t: "pick", commander: defId }));
+      }
       return;
     case "sync":
       return enterOnlineGame(m);

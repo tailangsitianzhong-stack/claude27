@@ -83,8 +83,8 @@ describe("geometry", () => {
 });
 
 describe("data", () => {
-  it("艦船データは design.md の 16 艦(名艦 12)", () => {
-    expect(Object.keys(SHIP_CLASSES)).toHaveLength(16);
+  it("艦船データは design.md の 16 艦(名艦 12)+ 国の汎用艦 4 か国 × 4 枠", () => {
+    expect(Object.keys(SHIP_CLASSES)).toHaveLength(32);
     expect(NAMED_SHIP_IDS).toHaveLength(12);
     expect(SHIP_CLASSES.yamato).toMatchObject({ hp: 80, atk: 28, arm: 7, rng: 6, mov: 4, powder: 6 });
   });

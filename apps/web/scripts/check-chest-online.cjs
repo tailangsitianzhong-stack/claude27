@@ -37,7 +37,9 @@ const expect = (name, actual, expected = true, note = "") => {
   await A.waitForFunction(() => document.querySelectorAll("#overlay .seat").length === 2);
   await A.fill("#lseed", "11");
   await A.click("#lstart");
-  for (const P of [A, B]) { await P.waitForSelector("#overlay .pick", { timeout: 15000 }); await P.click("#overlay .pick"); }
+  // 国 → 指揮官(どちらも先頭を選ぶ)
+  for (const stage of [".ncard", ".pcard:not(.ncard)"])
+    for (const P of [A, B]) { await P.waitForSelector(`#overlay ${stage} .pick`, { timeout: 15000 }); await P.click(`#overlay ${stage} .pick`); }
   await A.waitForFunction(() => window.__kantai.net?.inGame);
   await B.waitForFunction(() => window.__kantai.net?.inGame);
   await A.waitForTimeout(1500);

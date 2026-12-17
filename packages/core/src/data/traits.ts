@@ -34,6 +34,8 @@ export const TRAIT_PARAMS = {
   surrender_signing: { hqAtkBonus: 3, lootRate: 1 },
   /** 大和: 目標に隣接する敵艦への副次被害(主攻撃の ATK' の割合) */
   main_gun_46cm: { splashFactor: 0.5 },
+  /** 日本の駆逐艦(M13): 雷撃の ATK にさらに加える */
+  oxygen_torpedo: { atkBonus: 2 },
 } as const;
 
 /** traitState のキー */

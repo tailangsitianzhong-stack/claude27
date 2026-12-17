@@ -45,6 +45,8 @@ export const TRAIT_MODS: Partial<Record<TraitId, { label: string; mods: Mod[] }>
   },
   main_gun_46cm: { label: "46cm主砲", mods: [{ on: "splash", factor: P.main_gun_46cm.splashFactor }] },
   fast_battleship: { label: "高速戦艦", mods: [{ on: "moveAfterAction" }] },
+  // 雷撃の印は同じ艦の torpedo が先に付ける(特性は並び順に評価される)
+  oxygen_torpedo: { label: "酸素魚雷", mods: [{ on: "attack", when: [{ tag: "torpedo" }], atk: P.oxygen_torpedo.atkBonus }] },
 };
 
 /** DSL で書けない特性(状態を持つもの・他のハンドラの規則) */

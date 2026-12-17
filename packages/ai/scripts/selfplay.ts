@@ -4,11 +4,12 @@
  *   npm run selfplay -- --games 100 --players 2,3,4            # 実行して集計を表示
  *   npm run selfplay -- --games 100 --shard 0/4 --out a.jsonl  # 4 並列のうち 0 番(結果を JSON Lines に保存)
  *   npm run selfplay -- --report a.jsonl b.jsonl ...           # 保存した結果を集計だけ
+ *   npm run selfplay -- --games 160 --players 2 --nations pairs # 国 × 国(M13。JP,US / random も可)
  *
  * seed は 1 から順に使う(players ごとに同じ seed 列)。結果は決定的。
  */
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
-import { type Grid, RULES, SEAT_QUADRANTS, SHIP_CLASSES, getCommanderDef, getShipClass } from "@kantai/core";
+import { type Grid, type NationId, NATION_IDS, RULES, SEAT_QUADRANTS, SHIP_CLASSES, getCommanderDef, getNationDef, getShipClass } from "@kantai/core";
 import { POLICY, type Policy } from "../src/policy";
 import { type ClassStat, type GameResult, simulate } from "../src/sim";
 
@@ -100,6 +101,29 @@ for (const v of (arg("variant", "") ?? "").split("+").filter(Boolean)) {
   VARIANTS[v]!();
 }
 
+/**
+ * --nations: 席ごとの国(M13)。JP,US = 席 0 は日本・席 1 は米国 / random = 試合ごとに seed から重みなしで選ぶ /
+ * pairs = 2 人戦で全ての組み合わせ(同じ国どうしを含む)を試合ごとに順に回す。省略は国なし
+ */
+function nationsFor(seed: number, n: number): (NationId | undefined)[] | undefined {
+  const spec = arg("nations");
+  if (!spec) return undefined;
+  if (spec === "random") {
+    // seed から決まる簡単な乱数(試合の乱数とは別)
+    let x = (Math.imul(seed, 2654435761) ^ 0x9e3779b9) >>> 0;
+    const next = () => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0), x / 2 ** 32);
+    return Array.from({ length: n }, () => NATION_IDS[Math.floor(next() * NATION_IDS.length)]!);
+  }
+  if (spec === "pairs") {
+    const k = NATION_IDS.length;
+    const i = ((seed % (k * k)) + k * k) % (k * k);
+    return Array.from({ length: n }, (_, s) => NATION_IDS[s === 0 ? Math.floor(i / k) : s === 1 ? i % k : (i + s) % k]!);
+  }
+  const xs = spec.split(",") as NationId[];
+  for (const x of xs) if (!NATION_IDS.includes(x)) throw new Error(`unknown nation ${x}`);
+  return Array.from({ length: n }, (_, s) => xs[s % xs.length]);
+}
+
 if (argv.includes("--report")) {
   const files = argv.slice(argv.indexOf("--report") + 1).filter((f) => !f.startsWith("--"));
   const results = files.flatMap((f) => readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as GameResult));
@@ -119,7 +143,12 @@ if (argv.includes("--report")) {
       const wp = weakPolicy(arg("weak-kind", "weak")!);
       // --base-kind: --weak に入っていない席の方針(例: nocmd = 指揮官なし)
       const bp = arg("base-kind") ? weakPolicy(arg("base-kind")!) : undefined;
-      const r = simulate(seed0 + g, n, { policies: Array.from({ length: n }, (_, i) => (weak.includes(i) ? wp : bp)), grid: gridOverride, offerAllCommanders: offerAll });
+      const r = simulate(seed0 + g, n, {
+        policies: Array.from({ length: n }, (_, i) => (weak.includes(i) ? wp : bp)),
+        grid: gridOverride,
+        offerAllCommanders: offerAll,
+        nations: nationsFor(seed0 + g, n),
+      });
       results.push(r);
       if (out) appendFileSync(out, JSON.stringify(r) + "\n");
     }
@@ -228,6 +257,47 @@ function report(results: GameResult[]): string {
         `| ${id === null ? "(なし)" : (getCommanderDef(id)?.name ?? id)} | ${xs.length} | ${pct(xs.filter((x) => x.win).length, xs.length)}` +
           ` | ${f1(mean(xs.map((x) => x.p.skillUses)))} | ${f1(mean(xs.map((x) => x.p.commanderLevel)))} | ${f1(mean(xs.map((x) => x.p.score)))} |`,
       );
+    }
+  }
+
+  // 国ごと(M13)。2 人戦は国 × 国の勝率表(行の国の勝率)
+  const natIds = [...new Set(all.map((x) => x.p.nation).filter((x): x is string => !!x))].sort();
+  if (natIds.length > 0) {
+    lines.push("");
+    lines.push("## 国(1 人あたり)");
+    lines.push("");
+    lines.push("| 国 | 人数 | 勝率 | スコア | 撃沈額 | 損失額 | 鉱山 | 収入(金) | 建造数 |");
+    lines.push("|---|---|---|---|---|---|---|---|---|");
+    for (const id of natIds) {
+      const xs = all.filter((x) => x.p.nation === id);
+      lines.push(
+        `| ${getNationDef(id)?.name ?? id} | ${xs.length} | ${pct(xs.filter((x) => x.win).length, xs.length)} | ${f1(mean(xs.map((x) => x.p.score)))}` +
+          ` | ${f1(mean(xs.map((x) => x.p.sunkValue)))} | ${f1(mean(xs.map((x) => x.p.lostValue)))} | ${f1(mean(xs.map((x) => x.p.mines)))}` +
+          ` | ${f1(mean(xs.map((x) => x.p.goldIncome)))} | ${f1(mean(xs.map((x) => Object.values(x.p.built).reduce((a, b) => a + (b ?? 0), 0))))} |`,
+      );
+    }
+    const two = results.filter((r) => r.players === 2 && r.perPlayer.every((p) => p.nation));
+    if (two.length > 0) {
+      lines.push("");
+      lines.push("### 2 人戦の国 × 国(行の国の勝率・試合数)");
+      lines.push("");
+      lines.push(`| | ${natIds.map((id) => getNationDef(id)?.name ?? id).join(" | ")} |`);
+      lines.push(`|---|${natIds.map(() => "---").join("|")}|`);
+      for (const a of natIds) {
+        const cells = natIds.map((b) => {
+          let w = 0, g = 0;
+          for (const r of two) {
+            for (const p of r.perPlayer) {
+              const q = r.perPlayer.find((x) => x.id !== p.id)!;
+              if (p.nation !== a || q.nation !== b) continue;
+              g++;
+              if (r.winner === p.id) w++;
+            }
+          }
+          return g ? `${pct(w, g)} (${g})` : "-";
+        });
+        lines.push(`| ${getNationDef(a)?.name ?? a} | ${cells.join(" | ")} |`);
+      }
     }
   }
 

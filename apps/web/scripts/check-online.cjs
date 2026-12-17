@@ -62,7 +62,14 @@ const S = (p) => p.evaluate(() => {
 
   await A.fill("#lseed", "11");
   await A.click("#lstart");
-  for (const P of [A, B]) await P.waitForSelector("#overlay .pick", { timeout: 15000 });
+  // 国の段階(M13): 選べる国すべて。A は英国、B はおまかせ
+  for (const P of [A, B]) await P.waitForSelector("#overlay .ncard .pick", { timeout: 15000 });
+  expect("準備: まず国を選ぶ(4 か国)", [await A.$$eval("#overlay .ncard", (e) => e.length), await B.$$eval("#overlay .ncard", (e) => e.length)], [4, 4]);
+  await A.screenshot({ path: `${out}/o1-nation.png` });
+  await A.click('#overlay .pick[data-nation="UK"]');
+  await A.waitForSelector("#overlay .ncard.chosen");
+  await B.click("#overlay #nrandom");
+  for (const P of [A, B]) await P.waitForSelector("#overlay .pcard:not(.ncard) .pick", { timeout: 15000 });
   expect("準備: 自分の候補が 3 人出る", [await A.$$eval("#overlay .pcard", (e) => e.length), await B.$$eval("#overlay .pcard", (e) => e.length)], [3, 3]);
   await A.screenshot({ path: `${out}/o1-prep.png` });
   await A.click("#overlay .pick");
@@ -76,6 +83,8 @@ const S = (p) => p.evaluate(() => {
   const sa = await S(A), sb = await S(B);
   expect("席", [sa.seat, sb.seat], [0, 1]);
   expect("全員の指揮官が試合の最初から決まっている", await A.evaluate(() => window.__kantai.state.players.map((p) => !!p.commander)), [true, true, true]);
+  const nat = await A.evaluate(() => window.__kantai.state.players.map((p) => p.nation));
+  expect("全員の国が決まっている(A は英国)", nat[0] === "UK" && nat.every((x) => !!x), true, JSON.stringify(nat));
   expect("B から見て A の手札は伏せてある", sb.hands[0].every((c) => c === "?"), true);
   expect("B から見て自分の手札は見える", sb.hands[1].some((c) => c !== "?"), true);
   expect("資源バーは自分の名前", [await A.textContent("#bar .who"), await B.textContent("#bar .who")].map((t) => t.slice(1).trim()), ["Alice", "Bob"]);
@@ -100,10 +109,8 @@ const S = (p) => p.evaluate(() => {
     expect(`手番の人は押せる(${k})`, await me.$eval("#bar .end", (e) => e.disabled), false);
     if (k === 0) {
       await me.screenshot({ path: `${out}/o2-myturn.png` });
-      // 行動が相手にも反映される(指揮官を選ぶ)
-      await me.click("#shop [data-act=cmd-choose]");
-      await other.waitForFunction((pid) => !!window.__kantai.state.players[pid].commander, s.cur);
-      expect("選んだ指揮官が相手の画面にも出る", !!(await other.evaluate((pid) => window.__kantai.state.players[pid].commander, s.cur)), true);
+      // 準備で選んだ国と指揮官が、相手の画面にも出ている(M11・M13)
+      expect("手番の人の国と指揮官が相手の画面にも出る", await other.evaluate((pid) => { const p = window.__kantai.state.players[pid]; return !!p.commander && !!p.nation; }, s.cur), true);
     }
     await me.click("#bar .end");
     await other.waitForFunction((t) => window.__kantai.state.turn > t, s.turn);

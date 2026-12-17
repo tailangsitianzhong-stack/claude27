@@ -11,6 +11,9 @@
 import {
   type Action,
   type AttackPreview,
+  type NationId,
+  NATION_IDS,
+  randomNation,
   type Coord,
   type GameState,
   type PlayerId,
@@ -198,4 +201,20 @@ export function pickPrematchCommander(offers: readonly string[], policy: Readonl
     return r < 0 ? 99 : r;
   };
   return [...offers].sort((a, b) => rank(a) - rank(b))[0]!;
+}
+
+/**
+ * 試合前の準備(M13)で CPU が選ぶ国。weights(国 → 重み)があれば重みつき、無ければ選べる国から均等に選ぶ。
+ * rand は 0 以上 1 未満(オンラインは Math.random、自己対戦は seed から作った乱数)。
+ */
+export function pickPrematchNation(rand: () => number, weights: Readonly<Partial<Record<NationId, number>>> = {}): NationId {
+  const ws = NATION_IDS.map((n) => Math.max(0, weights[n] ?? 1));
+  const total = ws.reduce((a, b) => a + b, 0);
+  if (total <= 0) return randomNation(rand);
+  let x = rand() * total;
+  for (let i = 0; i < NATION_IDS.length; i++) {
+    x -= ws[i]!;
+    if (x < 0) return NATION_IDS[i]!;
+  }
+  return NATION_IDS[NATION_IDS.length - 1]!;
 }

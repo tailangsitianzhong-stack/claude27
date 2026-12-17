@@ -36,11 +36,14 @@ class FakeIo implements Transport {
   }
 }
 
-/** 準備中の人が全員、候補の先頭の指揮官を選ぶ */
+/** 準備中の人が全員、候補の先頭を選ぶ(国の段階 → 指揮官の段階の順に、両方) */
 function pickAll(io: FakeIo, send: (id: string, msg: ClientMsg) => void) {
-  for (const c of io.list) {
-    const prep = io.last(c.id, "prep");
-    if (prep && prep.mine === null && prep.offers.length > 0) send(c.id, { t: "pick", commander: prep.offers[0]! });
+  for (const stage of ["nation", "commander"] as const) {
+    for (const c of io.list) {
+      const prep = io.last(c.id, "prep");
+      if (!prep || prep.stage !== stage || prep.mine !== null || prep.offers.length === 0) continue;
+      send(c.id, stage === "nation" ? { t: "pick", nation: prep.offers[0]! } : { t: "pick", commander: prep.offers[0]! });
+    }
   }
 }
 
@@ -126,8 +129,9 @@ describe("待合室", () => {
   });
 });
 
-describe("準備(試合前に指揮官を選ぶ)", () => {
-  function inPrep() {
+describe("準備(試合前に国 → 指揮官を選ぶ)", () => {
+  /** 国の段階 */
+  function inNationPrep() {
     const t = setup();
     t.join("a", "A", true);
     t.join("b", "B");
@@ -135,6 +139,48 @@ describe("準備(試合前に指揮官を選ぶ)", () => {
     t.send("a", { t: "start", seed: 11 });
     return t;
   }
+  /** 指揮官の段階(a は英国、b はドイツを選んだ後) */
+  function inPrep() {
+    const t = inNationPrep();
+    t.send("a", { t: "pick", nation: "UK" });
+    t.send("b", { t: "pick", nation: "DE" });
+    return t;
+  }
+
+  it("開始でまず国の段階: 選べる国すべてが届き、CPU は先に決まっている。何を選んだかは伏せる", () => {
+    const { io, room, send } = inNationPrep();
+    const a = io.last("a", "prep")!;
+    expect(a).toMatchObject({ stage: "nation", you: 0, mine: null, done: [false, false, true], offers: ["JP", "US", "UK", "DE"] });
+    expect(a.nations).toBeUndefined();
+    send("a", { t: "pick", nation: "FR" });
+    expect(io.last("a", "error")!.message).toContain("選べません");
+    send("a", { t: "pick", commander: "x" });
+    expect(io.last("a", "error")!.message).toContain("選べません");
+    send("a", { t: "pick", nation: "JP" });
+    expect(io.last("a", "prep")).toMatchObject({ stage: "nation", mine: "JP", done: [true, false, true] });
+    expect(io.last("b", "prep")).toMatchObject({ stage: "nation", mine: null, done: [true, false, true] });
+    send("a", { t: "pick", nation: "US" });
+    expect(io.last("a", "error")!.message).toContain("もう選んで");
+    send("b", { t: "pick", nation: "JP" }); // 重複してよい
+    const b = io.last("b", "prep")!;
+    expect(b.stage).toBe("commander");
+    expect(b.nations).toEqual(["JP", "JP", room.data!.prep!.nations![2]]);
+    expect(room.data!.prep!.deadline).toBeGreaterThan(0);
+  });
+
+  it("国の時間切れは、まだの人をランダムにして指揮官の段階へ。試合の国になる", () => {
+    const { io, room, send, tick } = inNationPrep();
+    send("a", { t: "pick", nation: "DE" });
+    tick();
+    expect(room.data!.prep!.stage).toBe("commander");
+    expect(room.data!.prep!.nations!.every((n) => n !== null)).toBe(true);
+    pickAll(io, send);
+    expect(room.data!.phase).toBe("playing");
+    const st = room.data!.state!;
+    expect(st.players[0]!.nation).toBe("DE");
+    expect(st.players.map((p) => p.nation)).toEqual(room.data!.state!.config.players.map((p) => p.nation));
+    expect(Object.values(st.ships).filter((x) => x.owner === 0).map((x) => x.classId).sort()).toEqual(["de_destroyer", "de_patrol"]);
+  });
 
   it("開始で準備に入り、各自に自分の候補 3 人だけが届く。CPU は先に決まっている", () => {
     const { io, room } = inPrep();
@@ -164,6 +210,7 @@ describe("準備(試合前に指揮官を選ぶ)", () => {
     send("b", { t: "pick", commander: bo[2]! });
     expect(room.data!.phase).toBe("playing");
     const st = room.data!.state!;
+    expect(st.players.map((p) => p.nation).slice(0, 2)).toEqual(["UK", "DE"]);
     expect(st.players.map((p) => p.commander?.defId)).toEqual([offers[1], bo[2], room.data!.state!.config.players[2]!.commander]);
     expect(st.players.every((p) => p.commander !== null)).toBe(true);
     expect(io.last("b", "sync")!.state.players[0]!.commander!.defId).toBe(offers[1]); // 始まったら全員に見える
@@ -187,7 +234,7 @@ describe("準備(試合前に指揮官を選ぶ)", () => {
     expect(io.last("a", "presence")!.seats[1]!.online).toBe(false);
     io.open("b2");
     room.handle("b2", { t: "hello", name: "B", token }, 0);
-    expect(io.last("b2", "prep")).toMatchObject({ you: 1, mine: null });
+    expect(io.last("b2", "prep")).toMatchObject({ stage: "commander", you: 1, mine: null });
     void join;
   });
 });

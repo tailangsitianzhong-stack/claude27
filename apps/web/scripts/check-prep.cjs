@@ -21,6 +21,19 @@ const expect = (name, actual, expected = true, note = "") => {
   await p.click('[data-n="3"]');
   await p.click('[data-ai="2"]');
   await p.click("#start");
+  // 国(M13): 人ごとに画面を渡して選ぶ。P1 はドイツ、P2 はおまかせ
+  await p.waitForSelector("#overlay #ready");
+  expect("国: 1 人目へ画面を渡す(国はまだ出ない)", [await p.$$eval("#overlay .ncard", (e) => e.length), (await p.textContent("#overlay .sub")).includes("国")], [0, true]);
+  await p.click("#overlay #ready");
+  await p.waitForSelector("#overlay .ncard .pick");
+  expect("国は 4 か国、4 艦の表つき", [await p.$$eval("#overlay .ncard", (e) => e.length), await p.$$eval("#overlay .ncard .ntab tr", (e) => e.length)], [4, 20]);
+  await p.screenshot({ path: `${out}/nation_desktop.png` });
+  await p.click('#overlay .pick[data-nation="DE"]');
+  await p.waitForSelector("#overlay #ready");
+  expect("国: 2 人目へ画面を渡す", (await p.textContent("#overlay h2")).includes("P2"), true);
+  await p.click("#overlay #ready");
+  await p.waitForSelector("#overlay #nrandom");
+  await p.click("#overlay #nrandom");
   await p.waitForSelector("#overlay #ready");
   expect("1 人目: 画面を渡す表示(候補はまだ出ない)", [await p.$$eval("#overlay .pcard", (e) => e.length), (await p.textContent("#overlay h2")).includes("P1")], [0, true]);
   await p.click("#overlay #ready");
@@ -43,6 +56,10 @@ const expect = (name, actual, expected = true, note = "") => {
   expect("P1・P2 は自分で選んだ指揮官", [cm[0], cm[1]], [pick1, pick2]);
   expect("CPU は自動で指揮官を持っている", cm[2] !== null, true, String(cm[2]));
   expect("人ごとに候補が違いうる(席ごとの抽選)", names1.length === 3 && names2.length === 3, true, `${names1} / ${names2}`);
+  const nat = await p.evaluate(() => window.__kantai.truth.players.map((q) => q.nation));
+  expect("国: P1 はドイツ、P2(おまかせ)・CPU も国がある", nat[0] === "DE" && nat.every((x) => ["JP", "US", "UK", "DE"].includes(x)), true, JSON.stringify(nat));
+  const ships0 = await p.evaluate(() => Object.values(window.__kantai.truth.ships).filter((x) => x.owner === 0).map((x) => x.classId).sort());
+  expect("初期艦は自国の駆逐艦と哨戒艇", ships0, ["de_destroyer", "de_patrol"]);
   expect("試合が始まっている(指揮官は最初から決まっている)", await p.evaluate(() => window.__kantai.truth.players.every((q) => q.commanderOffers.length === 0)), true);
   await p.close();
 
@@ -54,7 +71,12 @@ const expect = (name, actual, expected = true, note = "") => {
   await q.click('[data-n="2"]');
   await q.click('[data-ai="1"]');
   await q.click("#start");
-  await q.waitForSelector("#overlay .pick");
+  await q.waitForSelector("#overlay .ncard .pick");
+  await q.screenshot({ path: `${out}/nation_phone.png` });
+  const nfit = await q.evaluate(() => { const c = document.querySelector("#overlay .card").getBoundingClientRect(); return c.left >= 0 && c.right <= innerWidth; });
+  expect("スマホ: 国の画面が幅に収まる", nfit, true);
+  await q.evaluate(() => document.querySelectorAll("#overlay .ncard .pick")[0].click());
+  await q.waitForSelector("#overlay .pcard:not(.ncard) .pick");
   expect("人 1 人なら画面渡しなしで候補が出る", await q.$$eval("#overlay .pcard", (e) => e.length), 3);
   await q.screenshot({ path: `${out}/prep_phone.png` });
   const fit = await q.evaluate(() => { const c = document.querySelector("#overlay .card").getBoundingClientRect(); return { inside: c.left >= 0 && c.right <= innerWidth, scrolls: document.querySelector("#overlay .card").scrollHeight > document.querySelector("#overlay .card").clientHeight }; });

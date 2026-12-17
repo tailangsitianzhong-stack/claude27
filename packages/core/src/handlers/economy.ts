@@ -2,6 +2,7 @@ import type { ActionOf } from "../actions";
 import { type Ctx, ensure } from "../context";
 import { RULES } from "../data/rules";
 import { type ShipClassDef, getShipClass, isNamedShip } from "../data/ships";
+import { nationShips } from "../data/nations";
 import { fleetCount, getPlayer, shipsOf } from "../queries";
 import { fieldSource, playerSources } from "../traits/sources";
 import type { GameState, PlayerId, Resources } from "../types";
@@ -70,6 +71,8 @@ export function handleBuild(state: GameState, a: ActionOf<"Build">, ctx: Ctx): v
       shipsOf(state, a.player).some((s) => s.classId === def.id) ||
       player.dock.queue.some((o) => o.classId === def.id);
     ensure(!alreadyExists, "LIMIT_REACHED", `${def.name} は同時に 1 隻までです`);
+  } else {
+    ensure(Object.values(nationShips(player.nation)).includes(def.id), "INVALID_ACTION", `${def.name} は自国の艦ではありません`);
   }
   ensure(player.dock.queue.length < player.dock.slots, "LIMIT_REACHED", "ドックに空きがありません");
   ensure(fleetCount(state, a.player) < RULES.fleetCap, "LIMIT_REACHED", `艦隊上限 ${RULES.fleetCap} 隻に達しています`);

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { HEX_SEATS, SEAT_QUADRANTS } from "@kantai/core";
+import { HEX_SEATS, SEAT_QUADRANTS, getShipClass } from "@kantai/core";
+import { pickPrematchNation } from "./commander";
 import { simulate } from "./sim";
 
 describe("自己対戦シミュレータ", () => {
@@ -45,5 +46,27 @@ describe("自己対戦シミュレータ", () => {
     const b = simulate(5, 3);
     const pick = (r: typeof a) => ({ rounds: r.rounds, winner: r.winner, players: r.perPlayer.map((p) => [p.score, p.hqHp, p.mines, p.sunkValue]) });
     expect(pick(b)).toEqual(pick(a));
+  });
+
+  it("国を選んだ AI どうしの試合が最後まで通り、AI は自国の艦だけを造る(M13)", () => {
+    const r = simulate(3, 2, { nations: ["JP", "DE"] });
+    expect(r.aiErrors).toBe(0);
+    expect(r.perPlayer.map((p) => p.nation)).toEqual(["JP", "DE"]);
+    const pre = (pid: number) => (pid === 0 ? "jp_" : "de_");
+    for (const p of r.perPlayer) {
+      for (const id of Object.keys(p.built)) {
+        if (getShipClass(id)!.rarity === "G") expect(id.startsWith(pre(p.id)), id).toBe(true);
+      }
+    }
+  });
+});
+
+describe("CPU の国選び(M13)", () => {
+  it("重みなしは選べる国を均等に、重みがあれば重みどおり", () => {
+    expect(pickPrematchNation(() => 0)).toBe("JP");
+    expect(pickPrematchNation(() => 0.3)).toBe("US");
+    expect(pickPrematchNation(() => 0.99)).toBe("DE");
+    expect(pickPrematchNation(() => 0.5, { JP: 0, US: 0, UK: 1, DE: 0 })).toBe("UK");
+    expect(pickPrematchNation(() => 0.5, { JP: 0, US: 0, UK: 0, DE: 0 })).toBe("UK"); // 全部 0 なら均等
   });
 });

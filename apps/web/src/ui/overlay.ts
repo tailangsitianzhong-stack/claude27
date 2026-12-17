@@ -1,9 +1,9 @@
-import { type GameState, getCommanderDef, queries } from "@kantai/core";
+import { type GameState, SHIP_CLASSES, SHIP_SLOTS, getCommanderDef, getNationDef, queries } from "@kantai/core";
 import type { SeatInfo } from "@kantai/net";
 import { icon, iconValue } from "../icons";
 import { THEME_KEY } from "../icons/registry";
 import { PLAYER_COLORS, PLAYER_SHAPES } from "../view3d/palette";
-import { esc } from "./text";
+import { TRAIT_TEXT, esc } from "./text";
 
 export interface SetupPlayer {
   name: string;
@@ -235,15 +235,61 @@ export class Overlay {
       <div class="pcards">${cards}</div>${roster}
       <p class="hint">選んだ指揮官は、母港に隣接した艦に乗せると効果が出ます。全員が選び終えると、みんなの指揮官が見えるようになります。</p></div>`;
     this.el.querySelectorAll<HTMLButtonElement>("button.pick").forEach((b) => b.addEventListener("click", () => onPick(b.dataset.def!)));
-    if (v.leftMs !== undefined) {
-      const end = performance.now() + v.leftMs;
-      const tick = () => {
-        const t = this.el.querySelector(".ptime");
-        if (t) t.textContent = `残り ${Math.max(0, Math.ceil((end - performance.now()) / 1000))} 秒`;
-      };
-      tick();
-      this.timer = window.setInterval(tick, 500);
-    }
+    this.startPrepTimer(v.leftMs);
+  }
+
+  /**
+   * 国を選ぶ画面(M13。ホットシート・オンライン共通)。offers = 選べる国の id。
+   * 「おまかせ」は onPick(null)(どの国にするかは呼ぶ側が決める)。紋と細かい見た目は N2。
+   */
+  showNationPick(
+    v: { who: { name: string; seat: number }; offers: string[]; mine: string | null; roster?: { name: string; seat: number; cpu: boolean; done: boolean }[]; leftMs?: number },
+    onPick: (nation: string | null) => void,
+  ): void {
+    clearInterval(this.timer);
+    this.el.className = "show dim";
+    const SLOT = { patrol: "哨戒艇", destroyer: "駆逐艦", cruiser: "巡洋艦", battleship: "旧式戦艦" } as const;
+    const cards = v.offers
+      .map((id) => {
+        const n = getNationDef(id);
+        if (!n) return "";
+        const rows = SHIP_SLOTS.map((slot) => {
+          const d = SHIP_CLASSES[n.ships[slot]]!;
+          const tr = d.traits.map((t) => TRAIT_TEXT[t].name).join("・");
+          return `<tr><td>${SLOT[slot]}</td><td><b>${esc(d.name)}</b>${tr ? ` <small>${esc(tr)}</small>` : ""}</td><td>${d.hp}</td><td>${d.atk}</td><td>${d.arm}</td><td>${d.rng}</td><td>${d.mov}</td></tr>`;
+        }).join("");
+        const state = v.mine === null ? "" : v.mine === id ? " chosen" : " off";
+        return `<div class="pcard ncard${state}" data-nation="${n.id}"><div class="pbd">
+          <div class="phead"><span class="nchip" style="background:${n.colors[0]};border-color:${n.colors[1]}"></span><b>${esc(n.name)}</b></div>
+          <div class="ptext">${esc(n.theme)}</div>
+          <div class="ptext"><b>${esc(n.passive.name)}</b> ${esc(n.passive.text)}</div>
+          <table class="ntab"><tr><th></th><th>艦</th><th>HP</th><th>ATK</th><th>ARM</th><th>RNG</th><th>MOV</th></tr>${rows}</table>
+          ${v.mine === null ? `<button data-nation="${n.id}" class="pick">この国にする</button>` : v.mine === id ? `<div class="pdone">選びました</div>` : ""}</div></div>`;
+      })
+      .join("");
+    const roster = v.roster
+      ? `<div class="roster">${v.roster.map((r) => `<span class="rchip ${r.done ? "done" : ""}"><span class="chip s" style="background:${hex(PLAYER_COLORS[r.seat]!)}">${PLAYER_SHAPES[r.seat]}</span>${esc(r.name)} ${r.done ? "✓" : "…"}</span>`).join("")}</div>`
+      : "";
+    this.el.innerHTML = `<div class="card wide">
+      <h1>国を選ぶ</h1>
+      <p class="sub"><span class="chip s" style="background:${hex(PLAYER_COLORS[v.who.seat]!)}">${PLAYER_SHAPES[v.who.seat]}</span> ${esc(v.who.name)}${v.mine === null ? "(選ぶと変えられません。同じ国を選ぶ人がいてもかまいません)" : " — 他の人が選ぶのを待っています"}${v.leftMs !== undefined ? ` <span class="ptime"></span>` : ""}</p>
+      <div class="pcards ncards">${cards}</div>
+      ${v.mine === null ? `<p><button id="nrandom" class="big">おまかせ(ランダム)</button></p>` : ""}${roster}
+      <p class="hint">国によって、造れる 4 種類の艦(哨戒艇・駆逐艦・巡洋艦・旧式戦艦)と、初めの艦が変わります。宝箱の名艦はどの国でも同じです。全員が選び終えると、みんなの国が見えるようになります。</p></div>`;
+    this.el.querySelectorAll<HTMLButtonElement>("button.pick").forEach((b) => b.addEventListener("click", () => onPick(b.dataset.nation!)));
+    this.el.querySelector("#nrandom")?.addEventListener("click", () => onPick(null));
+    this.startPrepTimer(v.leftMs);
+  }
+
+  private startPrepTimer(leftMs: number | undefined): void {
+    if (leftMs === undefined) return;
+    const end = performance.now() + leftMs;
+    const tick = () => {
+      const t = this.el.querySelector(".ptime");
+      if (t) t.textContent = `残り ${Math.max(0, Math.ceil((end - performance.now()) / 1000))} 秒`;
+    };
+    tick();
+    this.timer = window.setInterval(tick, 500);
   }
 
   /** つなぎ中・待ち(閉じるボタンなし) */

@@ -2,10 +2,12 @@ export * from "./types";
 export * from "./actions";
 export * from "./events";
 export { RULES_VERSION } from "./version";
-export { prematchOffers, randomOffer } from "./prematch";
+export { prematchOffers, randomOffer, randomNation } from "./prematch";
 export { RULES, goldEquivalent } from "./data/rules";
-export { SHIP_CLASSES, NAMED_SHIP_IDS, getShipClass, isNamedShip } from "./data/ships";
-export type { ShipClassDef, ShipHistory, Rarity, TraitId, HullType } from "./data/ships";
+export { SHIP_CLASSES, NAMED_SHIP_IDS, GENERIC_SHIPS, SHIP_SLOTS, getShipClass, isNamedShip } from "./data/ships";
+export type { ShipClassDef, ShipHistory, Rarity, TraitId, HullType, NationId, ShipSlot } from "./data/ships";
+export { NATION_DEFS, NATION_IDS, getNationDef, nationShips } from "./data/nations";
+export type { NationDef } from "./data/nations";
 export {
   MAP_SIZE,
   HEX_SIDE,

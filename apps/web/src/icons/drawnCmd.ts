@@ -67,6 +67,8 @@ export const CMD_ICONS: Record<string, string> = {
   "trait:nimble": `<path d="M19.8 3.2C12 4.2 6.4 9.6 5 17.8l1.4 1.4c8.2-1.4 13.6-7 13.4-16z" fill="#e0f7fa" ${stroke}/><path d="M3.4 20.8 15.4 8.4M9 14.6l-1.4-3.4M11.6 12l-.8-3.6M9.6 15.2l3.4.6M12.4 12.4l3.4.4" fill="none" stroke="${L}" stroke-width="1.1" stroke-linecap="round"/>`,
   // 雷撃: 魚雷
   "trait:torpedo": CARD_ICONS["card:torpedo_warfare"]!,
+  // 酸素魚雷: 雷撃の絵に、航跡の泡(酸素)を 3 つ
+  "trait:oxygen_torpedo": `${CARD_ICONS["card:torpedo_warfare"]!}<circle cx="18.6" cy="5" r="1.6" fill="#e1f5fe" ${stroke}/><circle cx="21" cy="8.4" r="1.1" fill="#e1f5fe" ${stroke}/><circle cx="16.4" cy="2.6" r=".9" fill="#e1f5fe" ${stroke}/>`,
   // 護衛: 盾の中の艦
   "trait:escort": `${sprite("stat:arm", "translate(.6 .4) scale(.95)")}${hull(6.8, 7.8, 0.74, "#eceff1")}`,
   // T字戦法: T の字に並んだ艦列

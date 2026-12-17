@@ -3,6 +3,7 @@
  * バランス調整のための道具で、ゲームのルールには影響しない。決定的(同じ seed・同じ方針なら同じ結果)。
  */
 import {
+  type NationId,
   type GameEvent,
   type GameState,
   type Grid,
@@ -50,6 +51,8 @@ export interface PlayerResult {
   endGold: number;
   /** 選んだ指揮官(選ばなかったら null) */
   commander: string | null;
+  /** 国(M13。国なしは null) */
+  nation?: string | null;
   /** スキルを使った回数 */
   skillUses: number;
   /** 指揮官の最終レベル(1〜3。いなければ 0) */
@@ -104,13 +107,18 @@ export interface SimOptions {
   grid?: Grid;
   /** 指揮官の候補を全員に 6 人全部配る(指揮官ごとの強さを測る実験用) */
   offerAllCommanders?: boolean;
+  /** 席(プレイヤー番号)ごとの国(M13。未指定は国なし) */
+  nations?: (NationId | undefined)[];
 }
 
 export function simulate(seed: number, n: number, opts: SimOptions = {}): GameResult {
   const t0 = Date.now();
   const created = createGame({
     seed,
-    players: Array.from({ length: n }, (_, i) => ({ name: `AI${i}`, kind: "ai" as const })),
+    players: Array.from({ length: n }, (_, i) => {
+      const nation = opts.nations?.[i];
+      return { name: `AI${i}`, kind: "ai" as const, ...(nation ? { nation } : {}) };
+    }),
     ...(opts.grid ? { grid: opts.grid } : {}),
   });
   let state: GameState = created.state;
@@ -139,6 +147,7 @@ export function simulate(seed: number, n: number, opts: SimOptions = {}): GameRe
     goldIncome: 0,
     endGold: 0,
     commander: null,
+    nation: p.nation,
     skillUses: 0,
     commanderLevel: 0,
   }));

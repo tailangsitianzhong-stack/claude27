@@ -1,12 +1,13 @@
-import type { Rarity, TraitId } from "@kantai/core";
+import type { NationId, Rarity, TraitId } from "@kantai/core";
 
 export const RARITY_LABEL: Record<Rarity, string> = { G: "汎用", U: "U", R: "R", SR: "SR", LR: "LR" };
-export const NATION_NAME = { JP: "日本", UK: "英国", US: "米国", DE: "独" } as const;
+export const NATION_NAME: Record<NationId, string> = { JP: "日本", UK: "英国", US: "米国", DE: "ドイツ", FR: "フランス", IT: "イタリア", RU: "ソ連", CN: "中国", KR: "韓国", IN: "インド" };
 
 /** 特性の表示名と説明(design.md §6.2・§6.3 と同じ内容) */
 export const TRAIT_TEXT: Record<TraitId, { name: string; desc: string }> = {
   nimble: { name: "身軽", desc: "探索した同じターンに攻撃もできる" },
   torpedo: { name: "雷撃", desc: "距離 1 の敵への攻撃は ATK+6、装甲無視" },
+  oxygen_torpedo: { name: "酸素魚雷", desc: "雷撃の ATK がさらに +2" },
   escort: { name: "護衛", desc: "隣接する味方艦が受ける雷撃ダメージを半減" },
   t_crossing: { name: "T字戦法", desc: "自艦と同じ行・列(六角マスでは 3 方向の列)の敵への攻撃は ATK+5" },
   dreadnought_origin: { name: "弩級の祖", desc: "就役中、汎用艦の建造コスト −20%" },

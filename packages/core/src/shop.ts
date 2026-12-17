@@ -1,5 +1,6 @@
 import { RULES } from "./data/rules";
 import { type ShipClassDef, SHIP_CLASSES, isNamedShip } from "./data/ships";
+import { nationShips } from "./data/nations";
 import { buildCost, marketPrice } from "./handlers/economy";
 import { fleetCount, getPlayer, shipsOf } from "./queries";
 import type { GameState, PlayerId, ShipClassId } from "./types";
@@ -18,12 +19,13 @@ export interface BuildOption {
 }
 
 /**
- * プレイヤーが建造できる艦種の一覧(汎用艦 + 設計図を持つ名艦)。
- * 汎用艦 → 名艦(レア度の低い順)の並び。AI や UI が「今何を作れるか」を調べるのに使う。
+ * プレイヤーが建造できる艦種の一覧(自国の 4 枠の汎用艦 + 設計図を持つ名艦)。
+ * 汎用艦(哨戒艇 → 旧式戦艦)→ 名艦(レア度の低い順)の並び。AI や UI が「今何を作れるか」を調べるのに使う。
  */
 export function listBuildOptions(state: GameState, pid: PlayerId): BuildOption[] {
   const player = getPlayer(state, pid);
-  const defs = Object.values(SHIP_CLASSES).filter((d) => !isNamedShip(d) || player.blueprints.includes(d.id));
+  const general = Object.values(nationShips(player.nation)).map((id) => SHIP_CLASSES[id]!);
+  const defs = [...general, ...Object.values(SHIP_CLASSES).filter((d) => isNamedShip(d) && player.blueprints.includes(d.id))];
   return defs.map((def) => {
     const cost = buildCost(state, pid, def);
     let reason: string | null = null;

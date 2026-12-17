@@ -1,6 +1,7 @@
 import { activeCommander, inCommanderAura } from "../commander";
 import { getCardDef } from "../data/cards";
 import { getCommanderDef } from "../data/commanders";
+import { getNationDef } from "../data/nations";
 import { getShipClass } from "../data/ships";
 import type { ActiveEffect, FieldTag, Mod } from "../effects/dsl";
 import { compileMods } from "../effects/compile";
@@ -11,8 +12,8 @@ import type { ModifierSource, MutableStats } from "./types";
 
 /**
  * 補正の発生源の集め方(docs/m3-1-effects-dsl.md §4)。
- *   艦の発生源       = 特性 → フィールド(無視するタグを除く)→ その艦に効く効果(ship / ownShips)→ 指揮官のオーラ
- *   プレイヤーの発生源 = 自艦の特性 → フィールド → その人に効く効果(player)→ 指揮官のパッシブ
+ *   艦の発生源       = 特性 → 国のパッシブ(ship)→ フィールド(無視するタグを除く)→ その艦に効く効果(ship / ownShips)→ 指揮官のオーラ
+ *   プレイヤーの発生源 = 自艦の特性 → 国のパッシブ(player)→ フィールド → その人に効く効果(player)→ 指揮官のパッシブ
  */
 
 /** DSL のコンパイル結果のキャッシュ(同じ配列なら同じ発生源) */
@@ -61,12 +62,21 @@ function traitSources(ship: Ship): ModifierSource[] {
   return def.traits.map((t) => TRAIT_REGISTRY[t]);
 }
 
+/** 国のパッシブの発生源(国なし・その種類のパッシブが無ければ null) */
+function nationSource(state: GameState, pid: PlayerId, kind: "ship" | "player"): ModifierSource | null {
+  const def = getNationDef(state.players[pid]?.nation);
+  const mods = def?.passive[kind];
+  return def && mods?.length ? compileCached(def.passive.name, mods) : null;
+}
+
 /** その艦に効く補正の発生源を、決まった順で返す */
 export function sourcesFor(state: GameState, ship: Ship): ModifierSource[] {
   const out = traitSources(ship);
+  const ignored = new Set(out.flatMap((s) => s.ignoreFieldTags ?? []));
+  const n = nationSource(state, ship.owner, "ship");
+  if (n) out.push(n);
   const f = fieldSource(state, ship.owner);
   if (f) {
-    const ignored = new Set(out.flatMap((s) => s.ignoreFieldTags ?? []));
     if (!f.tags.some((t) => ignored.has(t))) out.push(f.source);
   }
   for (const e of state.effects ?? []) {
@@ -84,6 +94,8 @@ export function sourcesFor(state: GameState, ship: Ship): ModifierSource[] {
  */
 export function playerSources(state: GameState, pid: PlayerId): ModifierSource[] {
   const out = shipsOf(state, pid).flatMap(traitSources);
+  const n = nationSource(state, pid, "player");
+  if (n) out.push(n);
   const f = fieldSource(state, pid);
   if (f) out.push(f.source);
   for (const e of state.effects ?? []) if ("player" in e.scope && e.scope.player === pid) out.push(effectSource(e));
