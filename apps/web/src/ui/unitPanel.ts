@@ -2,6 +2,7 @@ import { type AttackPreview, type GameState, type PlayerId, effectiveStats, getC
 import type { Selection } from "./interaction";
 import { icon, iconStat, iconValue } from "../icons";
 import { TRAIT_TEXT, esc } from "./text";
+import { chestOdds } from "./chestOdds";
 
 /** 選択中の艦・母港の情報と、ホバー中の目標への攻撃予告 */
 export function renderUnitPanel(
@@ -12,6 +13,19 @@ export function renderUnitPanel(
   preview: AttackPreview | null,
   hoverName: string | null,
 ): void {
+  if (sel?.kind === "tile") {
+    // 未開封の宝箱のマス: 中身の確率表(自分の救済ボーナス込み)
+    const chest = Object.values(state.chests).find((c) => !c.opened && c.pos.x === sel.tile.x && c.pos.y === sel.tile.y);
+    if (chest) {
+      const o = chestOdds(chest.tier, state.players[pid]?.pityBonus ?? 0);
+      const rar = o.rarity.map((r) => `<span class="r-${r.rarity}">${r.rarity} ${r.pct}%</span>`).join(" ");
+      el.style.display = "";
+      el.innerHTML = `<div class="uh codds t${o.tier}"><b>宝箱 T${o.tier}</b> <span class="st">開けると中身が決まる</span></div>
+        <div class="ub"><span>${icon("res:gold", { size: 16, tip: false })} 資源 <b>${o.resource}%</b></span><span>カード <b>${o.card}%</b></span><span>設計図 <b>${o.blueprint}%</b></span></div>
+        <div class="pv hint">設計図の内訳: ${rar}${o.pity > 0 ? ` / 救済ボーナス +${o.pity}%(上限 ${o.pityCap}%、設計図が出ると 0 に戻る)` : ""}</div>`;
+      return;
+    }
+  }
   if (!sel || sel.kind === "tile") {
     el.style.display = "none";
     return;

@@ -4,6 +4,7 @@ import { DamageTexts } from "./damageText";
 import type { SfxName } from "./sfx";
 import { ParticlePool, softTexture } from "./particles";
 import type { Cue, EffectPlan, UnitRef } from "./plan";
+import { CHEST_COLORS } from "../palette";
 
 /** 演出が盤面に触るための窓口(GameView が用意する) */
 export interface EffectsHost {
@@ -240,6 +241,7 @@ export class EffectsLayer {
       case "impact": return this.impact(cue);
       case "sink": return this.sink(cue);
       case "hqFall": return this.hqFall(cue);
+      case "chestOpen": return this.chestOpen(cue);
     }
   }
 
@@ -569,6 +571,45 @@ export class EffectsLayer {
    * 母港の陥落(5 秒): カメラが母港へ寄る → 連続爆発 + 建物が傾いて潰れる → 6 割で大きな崩落(粉塵)と同時に廃墟へ差し替え →
    * 煙が立ちのぼる(以後は ruinSmoke が、ゲームの終わりまで煙の柱を出し続ける)。帯・効果音もここで。
    */
+  /** 宝箱が開く: ティア色の光の柱が立って薄れ、火花が散る。高い等級ほど高く・火花が多い。中身は出さない */
+  private chestOpen(cue: Extract<Cue, { kind: "chestOpen" }>): CuePlayer {
+    const base = this.host.tileWorld(cue.tile);
+    const color = CHEST_COLORS[cue.tier];
+    const r = rand(this.seq++ * 7919);
+    const h = cue.tier === 3 ? 2.2 : cue.tier === 2 ? 1.6 : 1.0;
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.16, 1, 14, 1, true), mat);
+    beam.position.copy(base);
+    beam.raycast = () => {};
+    beam.renderOrder = 6;
+    this.group.add(beam);
+    let sparked = false;
+    const done = () => {
+      this.group.remove(beam);
+      beam.geometry.dispose();
+      mat.dispose();
+    };
+    return {
+      update: (local) => {
+        const k = Math.min(1, local / cue.dur);
+        const rise = Math.min(1, k / 0.25);
+        beam.scale.set(1 + 0.6 * k, h * rise, 1 + 0.6 * k);
+        beam.position.y = base.y + (h * rise) / 2 + 0.08;
+        mat.opacity = 0.85 * (k < 0.25 ? k / 0.25 : 1 - (k - 0.25) / 0.75);
+        if (!sparked) {
+          sparked = true;
+          this.ring(base.clone().setY(base.y + 0.04), 0.15, 0.9, cue.dur * 0.7, color);
+          const n = cue.tier * 4;
+          for (let i = 0; i < n; i++) {
+            const a = r() * Math.PI * 2;
+            this.particles.spawn({ pos: base.clone().add(new THREE.Vector3(0, 0.2, 0)), vel: new THREE.Vector3(Math.cos(a) * (0.3 + r() * 0.4), 0.8 + r() * 0.8, Math.sin(a) * (0.3 + r() * 0.4)), life: 0.9 + r() * 0.5, size0: 0.12, size1: 0.02, color: 0xfff3c0, color1: color, additive: true, gravity: 1.2, drag: 0.8 });
+          }
+        }
+      },
+      end: done,
+    };
+  }
+
   private hqFall(cue: Extract<Cue, { kind: "hqFall" }>): CuePlayer {
     const base = this.host.tileWorld(cue.tile);
     const r = rand(this.seq++ * 104729);

@@ -16,7 +16,9 @@ export type Cue =
   /** 艦の沈没(傾いて沈む)。終わったら艦を盤面の表示から外す */
   | { kind: "sink"; at: number; dur: number; shipId: string; tile: Coord }
   /** 母港の陥落(連続爆発・煙) */
-  | { kind: "hqFall"; at: number; dur: number; owner: number; tile: Coord };
+  | { kind: "hqFall"; at: number; dur: number; owner: number; tile: Coord }
+  /** 宝箱が開く(ティア色の光の柱と火花。中身は見せない。docs/m10-chest-roulette.md) */
+  | { kind: "chestOpen"; at: number; dur: number; tier: 1 | 2 | 3; tile: Coord };
 
 export interface EffectPlan {
   cues: Cue[];
@@ -52,6 +54,8 @@ export const EFFECT_TIMES = {
   sink: 3.0,
   /** 母港の陥落 */
   hqFall: 5.0,
+  /** 宝箱が開く光 */
+  chestOpen: 1.3,
 } as const;
 
 export const EMPTY_PLAN: EffectPlan = { cues: [], total: 0, afterMoves: false, held: [], hpBefore: new Map(), hqHpBefore: new Map() };
@@ -140,6 +144,13 @@ export function planEffects(events: readonly GameEvent[], before: GameState, aft
         const at = (lastImpact ?? cursor) + T(EFFECT_TIMES.sinkDelay) + T(EFFECT_TIMES.sinkStagger) * sinks++;
         cues.push({ kind: "sink", at, dur: T(EFFECT_TIMES.sink), shipId: e.shipId, tile: tileOf(e.shipId) ?? s.pos });
         held.push(e.shipId);
+        break;
+      }
+      case "ChestOpened": {
+        const c = after.chests[e.chestId] ?? before.chests[e.chestId];
+        if (!c) break;
+        cues.push({ kind: "chestOpen", at: cursor, dur: T(EFFECT_TIMES.chestOpen), tier: e.tier, tile: c.pos });
+        cursor += T(EFFECT_TIMES.gap);
         break;
       }
       case "PlayerEliminated": {

@@ -117,7 +117,8 @@ export class ChestRoulette {
         const v = itemView(reveal.item);
         root.classList.add("landed");
         if (v.rarity) root.classList.add(`r-${v.rarity}`);
-        resEl.innerHTML = `${icon(v.icon, { size: 44, tip: false })}<b>${esc(v.title)}</b>${v.rarity ? `<em class="rar r-${v.rarity}">${v.rarity}</em>` : ""}`;
+        const big = v.rarity === "SR" || v.rarity === "LR"; // 高レアは大きく、影絵から色が付く
+        resEl.innerHTML = `<span class="${big ? "rsil" : ""}">${icon(v.icon, { size: big ? 76 : 44, tip: false })}</span><b>${esc(v.title)}</b>${v.rarity ? `<em class="rar r-${v.rarity}">${v.rarity}</em>` : ""}`;
         hint.textContent = "タップで閉じる";
         opts.landed?.(v.rarity);
         this.timer = window.setTimeout(() => this.close(), (RESULT_SECONDS / speed) * 1000);

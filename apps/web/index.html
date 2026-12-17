@@ -91,6 +91,10 @@
       #roulette .rmark::before { content: ""; position: absolute; left: -7px; top: 0; border-left: 8px solid transparent; border-right: 8px solid transparent; border-top: 10px solid var(--tc); }
       #roulette .rres { min-height: 52px; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 18px; margin-top: 4px; opacity: 0; transition: opacity .2s; }
       #roulette.landed .rres { opacity: 1; animation: rpop .35s ease-out; } #roulette.landed .rc.win { transform: scale(1.08); box-shadow: 0 0 14px var(--tc); }
+      #roulette .rsil { display: inline-flex; animation: rsil 1.3s ease-out both; }
+      #roulette.r-LR .rsil { --gl: #ff9f6b; } #roulette.r-SR .rsil { --gl: #ffd166; }
+      @keyframes rsil { 0% { opacity: 0; transform: scale(.55); filter: brightness(0) drop-shadow(0 0 4px var(--gl, #ffd166)); } 55% { opacity: 1; transform: scale(1.12); filter: brightness(0) drop-shadow(0 0 14px var(--gl, #ffd166)); } 100% { opacity: 1; transform: scale(1); filter: brightness(1) drop-shadow(0 0 8px var(--gl, #ffd166)); } }
+      #roulette.r-SR .rres, #roulette.r-LR .rres { min-height: 84px; }
       #roulette .rar { font-style: normal; font-size: 12px; font-weight: 700; padding: 1px 7px; border-radius: 6px; background: #3b5a78; } #roulette .rar.r-SR { background: #7a4cc4; } #roulette .rar.r-LR { background: #c79a1b; color: #1a1200; } #roulette .rar.r-R { background: #2a6fb5; }
       #roulette.landed.r-SR .rp { box-shadow: 0 0 26px #b57bff; } #roulette.landed.r-LR .rp { box-shadow: 0 0 30px #ffd166; }
       #roulette .rhint { text-align: center; font-size: 11px; color: #8fb0cc; }
@@ -140,6 +144,8 @@
       #shop .cmdbtns { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
       #shop .warn { color: #ff8a80; }
       #unit .t.flag { color: #ffd166; }
+      #unit .codds.t1 b { color: #d9a066; } #unit .codds.t2 b { color: #c0c8d4; } #unit .codds.t3 b { color: #ffd166; }
+      #unit .pv .r-SR { color: #ffd166; } #unit .pv .r-LR { color: #ff9f6b; }
       #shop .pick { margin-top: 8px; padding: 5px 8px; border-radius: 6px; background: rgba(208,139,255,.2); border: 1px solid #d08bff; font-size: 12px; }
       #info .row.eff { max-width: 260px; white-space: normal; }
       #log { position: fixed; top: 168px; left: 12px; width: 270px; max-height: 260px; overflow: hidden; font-size: 12px; line-height: 1.45; color: #cfe0ef; background: rgba(8,24,40,.6); border-radius: 8px; padding: 6px 10px; pointer-events: none; }

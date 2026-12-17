@@ -21,6 +21,18 @@ function shoot(targetHp?: number): { before: GameState; after: GameState; events
   return { before: s, after: r.state, events: r.events, shipId: ship.id, targetId: enemy.id };
 }
 
+describe("宝箱の演出の予定", () => {
+  it("宝箱を開けると、ティア色の光の合図が 1 つ(中身は含まない)", () => {
+    const s = game();
+    const chest = Object.values(s.chests)[0]!;
+    const ev: GameEvent[] = [{ type: "ChestOpened", chestId: chest.id, player: 0, tier: chest.tier }];
+    const p = planEffects(ev, s, s, 1);
+    expect(p.cues).toHaveLength(1);
+    expect(p.cues[0]).toMatchObject({ kind: "chestOpen", tier: chest.tier, tile: chest.pos });
+    expect(planEffects(ev, s, s, 0).cues).toHaveLength(0);
+  });
+});
+
 describe("演出の予定(planEffects)", () => {
   it("発砲 → 着弾の順。着弾は弾が着いた時刻。HP の棒は着弾まで前の値", () => {
     const { before, after, events, shipId, targetId } = shoot();
