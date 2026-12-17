@@ -296,6 +296,17 @@ function dispatch(action: Action): string | null {
   return null;
 }
 
+// ------------------------------------------------------------ スマホ: ズーム・文字選択の抑止
+
+// iOS の拡大(ピンチ)と、長押しのメニュー・文字選択を止める(ダブルタップの拡大は CSS の touch-action: manipulation で止める)。盤面のピンチ操作は GameView が自前で処理する
+for (const ev of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(ev, (e) => e.preventDefault());
+document.addEventListener("contextmenu", (e) => {
+  if (!(e.target as HTMLElement).closest("input, textarea")) e.preventDefault();
+});
+document.addEventListener("selectstart", (e) => {
+  if (!(e.target as HTMLElement).closest("input, textarea")) e.preventDefault();
+});
+
 // ------------------------------------------------------------ 戦場の霧(M6)
 
 /** ホットシートで、pid に見せる盤面 */

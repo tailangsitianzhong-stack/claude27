@@ -83,3 +83,9 @@
 
 - **青と白の見分けがつきにくい**: 4 人目の色を白(`0xf1f5f9`)から**緑**(`0x22c55e`)に変更(`PLAYER_COLORS`。艦の帯・旗・母港・▼・柱・矢印・資源バーすべてに反映)。持ち主の色の柱は加算合成をやめ、海の青に混ざらないようにした(中立の白い柱だけ加算合成)。
 - **柱が細い**: 半径を 0.03 → 0.05 に、濃さも上げた。
+
+## 12. スマホの拡大・文字選択の抑止
+
+- 開いたときに少し拡大されて見切れる件: 画面幅・入力欄の大きさはエミュレータ(iPhone 13)では再現しなかったので、拡大の原因になりうるものをまとめて止めた。`viewport` に `minimum-scale=1, maximum-scale=1, user-scalable=no`、`-webkit-text-size-adjust: 100%`、タッチ端末では入力欄の文字を 16px 以上(iOS は 16px 未満の入力欄にフォーカスすると拡大する)。
+- ダブルタップの拡大は `touch-action: manipulation`、ピンチの拡大は `gesturestart` などの抑止(盤面のピンチはゲーム側で処理)。
+- 長押しの文字選択・メニュー: `user-select: none`、`-webkit-touch-callout: none`、`contextmenu` と `selectstart` の抑止(入力欄だけは選べる)。
