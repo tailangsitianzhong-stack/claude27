@@ -37,6 +37,7 @@ const expect = (name, actual, expected = true, note = "") => {
   await A.waitForFunction(() => document.querySelectorAll("#overlay .seat").length === 2);
   await A.fill("#lseed", "11");
   await A.click("#lstart");
+  for (const P of [A, B]) { await P.waitForSelector("#overlay .pick", { timeout: 15000 }); await P.click("#overlay .pick"); }
   await A.waitForFunction(() => window.__kantai.net?.inGame);
   await B.waitForFunction(() => window.__kantai.net?.inGame);
   await A.waitForTimeout(1500);

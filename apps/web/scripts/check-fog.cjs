@@ -28,6 +28,12 @@ const expect = (name, actual, expected) => {
   expect("人数を変えても霧ありのまま", await p.$eval("#fog", (e) => e.classList.contains("on")), true);
   await p.screenshot({ path: out + "/f0_setup.png" });
   await p.click("#start");
+  // 試合前の準備: 人ごとに(複数なら画面渡し → )指揮官を選ぶ
+  for (let i = 0; i < 2; i++) {
+    if (2 > 1) { await p.waitForSelector("#overlay #ready"); await p.click("#overlay #ready"); }
+    await p.waitForSelector("#overlay .pick", { timeout: 30000 });
+    await p.click("#overlay .pick");
+  }
   await p.waitForSelector("#ready");
   expect("霧ありの試合", await p.evaluate(() => window.__kantai.state.config.fog), true);
   expect("交代画面は不透明", await p.$eval("#overlay", (e) => e.className), "show dim solid");

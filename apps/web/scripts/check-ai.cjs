@@ -9,6 +9,12 @@ const { chromium } = require("playwright");
   for (const i of [1, 2, 3]) await p.click(`[data-ai="${i}"]`);
   ok((await p.inputValue('[data-name="2"]')) === "CPU3", "CPU に切り替えると名前が CPU3 になる");
   await p.click("#start");
+  // 試合前の準備: 人ごとに(複数なら画面渡し → )指揮官を選ぶ
+  for (let i = 0; i < 1; i++) {
+    if (1 > 1) { await p.waitForSelector("#overlay #ready"); await p.click("#overlay #ready"); }
+    await p.waitForSelector("#overlay .pick", { timeout: 30000 });
+    await p.click("#overlay .pick");
+  }
   await p.waitForSelector("#ready", { timeout: 30000 });               // CPU の手番が自動で進み、人(P1)の交代画面で止まる
   ok((await cur()) === 0, "人の席(P1)で手番が止まる");
   const log1 = await p.evaluate(() => document.querySelector("#log").innerText);

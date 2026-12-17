@@ -62,10 +62,20 @@ const S = (p) => p.evaluate(() => {
 
   await A.fill("#lseed", "11");
   await A.click("#lstart");
+  for (const P of [A, B]) await P.waitForSelector("#overlay .pick", { timeout: 15000 });
+  expect("準備: 自分の候補が 3 人出る", [await A.$$eval("#overlay .pcard", (e) => e.length), await B.$$eval("#overlay .pcard", (e) => e.length)], [3, 3]);
+  await A.screenshot({ path: `${out}/o1-prep.png` });
+  await A.click("#overlay .pick");
+  await A.waitForSelector("#overlay .pcard.chosen");
+  expect("A が選ぶと、A の画面は選んだ 1 枚だけ残り他の人を待つ", await A.$$eval("#overlay .pcard.off", (e) => e.length), 2);
+  await B.waitForFunction(() => document.querySelectorAll("#overlay .rchip.done").length === 2); // A と CPU が選び終え
+  expect("B からは「選び終えた」だけ見える(中身は出ない)", await B.$$eval("#overlay .pcard.chosen", (e) => e.length), 0);
+  await B.click("#overlay .pick");
   await A.waitForFunction(() => window.__kantai.net?.inGame);
   await B.waitForFunction(() => window.__kantai.net?.inGame);
   const sa = await S(A), sb = await S(B);
   expect("席", [sa.seat, sb.seat], [0, 1]);
+  expect("全員の指揮官が試合の最初から決まっている", await A.evaluate(() => window.__kantai.state.players.map((p) => !!p.commander)), [true, true, true]);
   expect("B から見て A の手札は伏せてある", sb.hands[0].every((c) => c === "?"), true);
   expect("B から見て自分の手札は見える", sb.hands[1].some((c) => c !== "?"), true);
   expect("資源バーは自分の名前", [await A.textContent("#bar .who"), await B.textContent("#bar .who")].map((t) => t.slice(1).trim()), ["Alice", "Bob"]);
@@ -107,6 +117,10 @@ const S = (p) => p.evaluate(() => {
   await B.reload();
   await B.waitForFunction(() => window.__kantai.net?.inGame, null, { timeout: 15000 });
   expect("再読み込みで同じ席", (await S(B)).seat, 1);
+  // A は CPU の手を 1 手ずつ見せているので、見せ終わってから比べる(待たずに比べると 1 手ずれる)
+  await A.waitForFunction(() => !window.__kantai.net.playing && window.__kantai.net.queue.length === 0, null, { timeout: 30000 });
+  await B.waitForFunction(() => !window.__kantai.net.playing && window.__kantai.net.queue.length === 0, null, { timeout: 30000 });
+  await A.waitForTimeout(500);
   expect("再読み込み後も手番が一致", (await S(B)).turn, (await S(A)).turn);
   await B.screenshot({ path: `${out}/o3-rejoin.png` });
 

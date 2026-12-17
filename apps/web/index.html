@@ -169,6 +169,18 @@
       #overlay .rank { width: 100%; border-collapse: collapse; margin: 8px 0; } #overlay .rank td, #overlay .rank th { padding: 5px 8px; border-bottom: 1px solid rgba(160,200,235,.2); text-align: left; }
       #overlay .rank tr.win td { color: #ffd166; font-weight: 700; }
       #overlay button.big.alt { background: #2a5a46; border-color: #8fd6b4; margin-left: 8px; }
+      #overlay .card.wide { max-width: 860px; width: min(94vw, 860px); }
+      #overlay .pcards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; text-align: left; }
+      #overlay .pcard { display: flex; gap: 8px; align-items: flex-start; border: 1px solid rgba(160,200,235,.3); border-left: 4px solid #ffd166; border-radius: 8px; padding: 8px 10px; background: rgba(255,255,255,.05); }
+      #overlay .pcard.off { opacity: .45; } #overlay .pcard.chosen { outline: 2px solid #ffd166; background: rgba(255,209,102,.12); }
+      #overlay .pcard .psp { flex: none; } #overlay .pcard .pbd { flex: 1; min-width: 0; }
+      #overlay .pcard .phead { font-size: 15px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+      #overlay .pcard .ptext { font-size: 12px; color: #c9d9e8; margin: 4px 0; } #overlay .pcard .ptext .ic { vertical-align: -5px; margin-right: 3px; }
+      #overlay .pcard button.pick { margin-top: 6px; padding: 6px 14px; background: #2f7fc0; border: 1px solid #9fd0f5; color: #fff; border-radius: 6px; cursor: pointer; font-weight: 600; }
+      #overlay .pcard .pdone { margin-top: 6px; color: #ffd166; font-weight: 700; }
+      #overlay .roster { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 12px 0 0; }
+      #overlay .rchip { display: inline-flex; gap: 5px; align-items: center; padding: 3px 9px; border-radius: 12px; background: rgba(255,255,255,.07); color: #9bb8d0; font-size: 13px; } #overlay .rchip.done { color: #8fd6b4; }
+      #overlay .ptime { margin-left: 8px; color: #ffd166; }
       #overlay button:disabled { opacity: .45; cursor: default; }
       #overlay .err { color: #ff8a80; margin: 10px 0 0; } #overlay .join { margin-top: 18px; }
       #overlay .code { font-size: 28px; letter-spacing: .25em; color: #ffd166; } #overlay #llink { width: 260px; font-size: 12px; }
@@ -213,6 +225,7 @@
         #overlay .card, #overlay .card.small { min-width: 0; width: calc(100vw - 20px); padding: 18px 14px; }
         #overlay h1 { font-size: 22px; } #overlay .sub { font-size: 13px; }
         #overlay .seat { padding-left: 16px; }
+        #overlay .pcards { grid-template-columns: 1fr; }
         #overlay #llink { width: 100%; box-sizing: border-box; }
         #overlay input { width: 130px; font-size: 16px; }
         #overlay button.big { padding: 10px 18px; } #overlay button.big.alt { margin: 10px 0 0; }

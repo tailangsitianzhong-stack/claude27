@@ -1,6 +1,7 @@
-import { type GameState, queries } from "@kantai/core";
+import { type GameState, getCommanderDef, queries } from "@kantai/core";
 import type { SeatInfo } from "@kantai/net";
-import { icon } from "../icons";
+import { icon, iconValue } from "../icons";
+import { THEME_KEY } from "../icons/registry";
 import { PLAYER_COLORS, PLAYER_SHAPES } from "../view3d/palette";
 import { esc } from "./text";
 
@@ -37,7 +38,10 @@ const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
 export class Overlay {
   constructor(private el: HTMLElement) {}
 
+  private timer = 0;
+
   hide(): void {
+    clearInterval(this.timer);
     this.el.className = "";
     this.el.innerHTML = "";
   }
@@ -171,7 +175,7 @@ export class Overlay {
         <button id="cpurm" class="kind" ${v.seats.some((s) => s.kind === "cpu") ? "" : "disabled"}>CPU を外す</button></div>
         <label class="prow">マップ seed <input id="lseed" type="number" min="1" placeholder="おまかせ" value="${esc(keepSeed)}"></label>
         ${fogButton(fog)}
-        <button id="lstart" class="big" ${v.seats.length < 2 ? "disabled" : ""}>試合開始(${v.seats.length} 人)</button>`
+        <button id="lstart" class="big" ${v.seats.length < 2 ? "disabled" : ""}>準備へ(${v.seats.length} 人・指揮官を選びます)</button>`
         : `<p class="hint">部屋主が試合を始めるのを待っています</p>`}
       <button id="leave" class="kind">部屋を出る</button></div>`;
     (this.el.querySelector("#llink") as HTMLInputElement).addEventListener("focus", (e) => (e.target as HTMLInputElement).select());
@@ -184,6 +188,62 @@ export class Overlay {
       const n = Math.floor(Number((this.el.querySelector("#lseed") as HTMLInputElement).value));
       h.onStart(n > 0 ? n : undefined, { fog });
     });
+  }
+
+  // ------------------------------------------------------------ 試合前の準備(M11)
+
+  /** ホットシート: 次の人に画面を渡す(候補は本人にだけ見せる) */
+  showPrepCover(p: { name: string; seat: number; step: string }, onReady: () => void): void {
+    this.el.className = "show dim solid";
+    this.el.innerHTML = `<div class="card small">
+      <div class="big-chip" style="background:${hex(PLAYER_COLORS[p.seat]!)}">${PLAYER_SHAPES[p.seat]}</div>
+      <h2>${esc(p.name)} に画面を渡してください</h2>
+      <p class="sub">${esc(p.step)}を選びます(他の人には見せないでください)</p>
+      <button id="ready" class="big">選ぶ</button></div>`;
+    this.el.querySelector("#ready")!.addEventListener("click", onReady);
+  }
+
+  /**
+   * 指揮官を選ぶ画面(ホットシート・オンライン共通)。候補は defId の配列。
+   * mine = 選んだもの(オンラインで、選び終えて他の人を待っている間)。roster = 各席の選び終え状況(オンライン)。leftMs = 制限時間(オンライン)
+   */
+  showPrepPick(
+    v: { who: { name: string; seat: number }; offers: string[]; mine: string | null; roster?: { name: string; seat: number; cpu: boolean; done: boolean }[]; leftMs?: number },
+    onPick: (defId: string) => void,
+  ): void {
+    clearInterval(this.timer);
+    this.el.className = "show dim";
+    const cards = v.offers
+      .map((id) => {
+        const d = getCommanderDef(id);
+        if (!d) return "";
+        const th = `<span class="badge th">${icon(`theme:${THEME_KEY[d.theme] ?? "attack"}`, { size: 14, tip: false })}${esc(d.theme)}</span>`;
+        const state = v.mine === null ? "" : v.mine === id ? " chosen" : " off";
+        return `<div class="pcard${state}"><div class="psp">${icon(`cmd:${d.id}`, { size: 64, tip: false })}</div>
+          <div class="pbd"><div class="phead">${th}<b>${esc(d.name)}</b></div>
+          <div class="ptext">${esc(d.text)}</div>
+          <div class="ptext skl">${icon(`skill:${d.id}`, { size: 22 })}<span><b>${esc(d.skill.name)}</b> ${iconValue("st:cooldown", d.skill.cooldown, { size: 13, tip: false })} ${esc(d.skill.text)}</span></div>
+          ${v.mine === null ? `<button data-def="${d.id}" class="pick">これにする</button>` : v.mine === id ? `<div class="pdone">選びました</div>` : ""}</div></div>`;
+      })
+      .join("");
+    const roster = v.roster
+      ? `<div class="roster">${v.roster.map((r) => `<span class="rchip ${r.done ? "done" : ""}"><span class="chip s" style="background:${hex(PLAYER_COLORS[r.seat]!)}">${PLAYER_SHAPES[r.seat]}</span>${esc(r.name)} ${r.done ? "✓" : "…"}</span>`).join("")}</div>`
+      : "";
+    this.el.innerHTML = `<div class="card wide">
+      <h1>指揮官を選ぶ</h1>
+      <p class="sub"><span class="chip s" style="background:${hex(PLAYER_COLORS[v.who.seat]!)}">${PLAYER_SHAPES[v.who.seat]}</span> ${esc(v.who.name)}${v.mine === null ? "(ランダムな 3 人から 1 人。選ぶと変えられません)" : " — 他の人が選ぶのを待っています"}${v.leftMs !== undefined ? ` <span class="ptime"></span>` : ""}</p>
+      <div class="pcards">${cards}</div>${roster}
+      <p class="hint">選んだ指揮官は、母港に隣接した艦に乗せると効果が出ます。全員が選び終えると、みんなの指揮官が見えるようになります。</p></div>`;
+    this.el.querySelectorAll<HTMLButtonElement>("button.pick").forEach((b) => b.addEventListener("click", () => onPick(b.dataset.def!)));
+    if (v.leftMs !== undefined) {
+      const end = performance.now() + v.leftMs;
+      const tick = () => {
+        const t = this.el.querySelector(".ptime");
+        if (t) t.textContent = `残り ${Math.max(0, Math.ceil((end - performance.now()) / 1000))} 秒`;
+      };
+      tick();
+      this.timer = window.setInterval(tick, 500);
+    }
   }
 
   /** つなぎ中・待ち(閉じるボタンなし) */

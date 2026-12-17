@@ -28,6 +28,12 @@ const expect = (name, actual, expected) => {
   await p.fill('#overlay [data-name="0"]', "アリス");
   await p.fill("#seed", "3");
   await p.click("#start");
+  // 試合前の準備: 人ごとに(複数なら画面渡し → )指揮官を選ぶ
+  for (let i = 0; i < 2; i++) {
+    if (2 > 1) { await p.waitForSelector("#overlay #ready"); await p.click("#overlay #ready"); }
+    await p.waitForSelector("#overlay .pick", { timeout: 30000 });
+    await p.click("#overlay .pick");
+  }
   await p.waitForSelector("#overlay.show #ready");
   const first = await p.evaluate(() => window.__kantai.state.players[window.__kantai.state.turnOrder[0]].name);
   expect("交代画面に手番の人の名前", (await p.textContent("#overlay h2")).includes(first), true);
