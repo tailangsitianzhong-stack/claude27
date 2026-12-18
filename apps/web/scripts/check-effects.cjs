@@ -245,6 +245,32 @@ function setup(hp) {
       expect(`${card}: 持続の演出`, ks.some((k) => k.startsWith(persist)), true);
     }
   }
+
+  // 11. 天候(M14 C2): 盤面全体の空気(光・かすみ)が天候に寄る。上書きで晴れ替わる。動きなしは晴れのまま
+  const playField = (defId) => p.evaluate((defId) => {
+    const k = window.__kantai, t = k.truth, me = t.turnOrder[t.turnIndex];
+    for (const st of new Set([t, k.state])) { st.cards[`f${defId}`] = { id: `f${defId}`, defId }; st.players[me].hand = [`f${defId}`]; st.players[me].resources = { gold: 300, iron: 50, powder: 50 }; }
+    return k.dispatch({ type: "PlayCard", player: me, cardId: `f${defId}` });
+  }, defId);
+  for (const anim of ["0.6", "0"]) {
+    await p.goto(`http://localhost:5199/?debug&seed=7&n=2&anim=${anim}`);
+    await p.waitForFunction(() => window.__kantai);
+    await p.waitForTimeout(800);
+    const sun0 = await p.evaluate(() => window.__kantai.view.weather.current.sun);
+    expect(`天候(動き ${anim}): 嵐を出せる`, await playField("storm"), null);
+    await p.waitForTimeout(3500);
+    const w = await p.evaluate(() => ({ target: window.__kantai.view.weather.target, sun: window.__kantai.view.weather.current.sun }));
+    expect(`天候(動き ${anim}): 空気は嵐`, w.target, anim === "0" ? null : "storm");
+    expect(`天候(動き ${anim}): 少し暗い`, w.sun < sun0 - 0.3, anim !== "0");
+    if (anim !== "0") {
+      await p.screenshot({ path: `${out}/fx_weather_storm.png` });
+      expect("凪で上書きできる", await playField("calm"), null);
+      await p.waitForTimeout(3500);
+      const keys = await p.evaluate(() => window.__kantai.view.persistentKeys());
+      expect("嵐は晴れ、凪だけ", keys.length > 0 && keys.every((k) => k.startsWith("calm|")), true);
+      expect("空気は凪", await p.evaluate(() => window.__kantai.view.weather.target), "calm");
+    }
+  }
   expect("エラーなし", errs, []);
   await b.close();
   if (failed) process.exit(1);

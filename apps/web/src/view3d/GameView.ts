@@ -4,6 +4,7 @@ import { EffectsLayer } from "./effects/EffectsLayer";
 import type { SfxName } from "./effects/sfx";
 import { EMPTY_PLAN, type EffectPlan, planEffects } from "./effects/plan";
 import { persistentItems } from "./effects/cardFx";
+import { WeatherAmbient, type Weather, weatherOf } from "./effects/weather";
 import { CameraRig } from "./cameraRig";
 import { type BoardGeo, boardBounds, boundsCenter, boundsSpan, tileToWorld, indexToTile, worldToTile } from "./coords";
 import { hullClear } from "./motion/clearance";
@@ -56,6 +57,12 @@ export class GameView {
   private geo: BoardGeo = { size: 20 };
   private ocean!: THREE.Mesh;
   private sun!: THREE.DirectionalLight;
+  private hemi!: THREE.HemisphereLight;
+  /** 場の天候の空気(光・遠景のかすみ)。「動きなし」では晴れのまま */
+  readonly weather = new WeatherAmbient();
+  /** 天候の空気を変えるまでの残り(発動の演出が終わってから) */
+  private weatherNext: { w: Weather | null; wait: number } | null = null;
+  private fogSpan = 40;
   private tiles: THREE.InstancedMesh | null = null;
   private tops: Float32Array = new Float32Array(0);
   /** 艦以外の盤面の物(島・鉱山・宝箱・母港・影)。盤面が変わるたびに作り直す */
@@ -118,6 +125,7 @@ export class GameView {
       announceHqFall: (owner) => this.onHqFall?.(owner),
       announceCard: (player, defId) => this.onCardCast?.(player, defId),
       sfx: (name, power) => this.sfx?.(name, power),
+      flash: (power) => this.weather.flash(power),
       shipLength: (id) => this.ships.get(id)?.model.length ?? 0.8,
       showShipHp: (id, hp) => this.ships.showHp(id, hp),
       showHqHp: (owner, hp) => this.showHqHp(owner, hp),
@@ -165,7 +173,7 @@ export class GameView {
     this.effects.finishAll();
     this.ships.clear();
     this.ships.sync(state, tops);
-    this.syncPersistent(0);
+    this.syncPersistent(0, true);
     this.highlights = new Highlights(this.geo, tops);
     this.scene.add(this.highlights.group);
     this.setHover(null);
@@ -257,10 +265,15 @@ export class GameView {
 
   /** 持続の演出(場の天候・艦についた効果)を、いま見せている盤面に合わせる。「動きなし」では出さない */
   private persistOn = true;
-  private syncPersistent(delay: number): void {
+  private syncPersistent(delay: number, instant = false): void {
     this.persistOn = this.motionScale > 0;
     if (!this.persistOn) this.effects.cards.clear();
     else if (this.shown) this.effects.cards.sync(persistentItems(this.shown), delay);
+    const w = this.persistOn ? weatherOf(this.shown) : null;
+    if (instant || !this.persistOn) {
+      this.weatherNext = null;
+      this.weather.set(w, true);
+    } else if (w !== (this.weatherNext ? this.weatherNext.w : this.weather.target)) this.weatherNext = { w, wait: delay };
   }
   /** いま出している持続の演出の key(確認用) */
   persistentKeys(): string[] {
@@ -485,7 +498,8 @@ export class GameView {
   // ------------------------------------------------------------ 内部
 
   private addLights(): void {
-    this.scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x1b3a52, 0.85));
+    this.hemi = new THREE.HemisphereLight(0xcfe8ff, 0x1b3a52, 0.85);
+    this.scene.add(this.hemi);
     const sun = new THREE.DirectionalLight(0xfff3dc, 1.9);
     this.sun = sun;
     sun.position.set(-8, 22, 6);
@@ -515,10 +529,8 @@ export class GameView {
 
   /** 霧は盤面の大きさに合わせる(遠景の端で急に消えないように) */
   private updateFog(): void {
-    const fog = this.scene.fog as THREE.Fog;
-    const span = boundsSpan(boardBounds(this.geo));
-    fog.near = span * 2.2;
-    fog.far = span * 4.8;
+    // 近さ・遠さは天候の空気(weather.apply)が毎フレーム決める
+    this.fogSpan = boundsSpan(boardBounds(this.geo));
   }
 
   private setHover(tile: Coord | null): void {
@@ -535,10 +547,17 @@ export class GameView {
 
   private frame(): void {
     if (this.disposed) return;
-    this.rig.update(Math.min(this.clock.getDelta(), 0.1));
+    const dt = Math.min(this.clock.getDelta(), 0.1);
+    this.rig.update(dt);
+    if (this.weatherNext && (this.weatherNext.wait -= dt) <= 0) {
+      this.weather.set(this.weatherNext.w);
+      this.weatherNext = null;
+    }
+    this.weather.update(dt);
+    this.weather.apply(this.scene, this.sun, this.hemi, this.fogSpan);
     this.entities?.update(this.clock.elapsedTime);
     this.ships.update(this.clock.elapsedTime);
-    if (this.persistOn !== this.motionScale > 0) this.syncPersistent(0); // 「艦の動き」の設定が変わった
+    if (this.persistOn !== this.motionScale > 0) this.syncPersistent(0, true); // 「艦の動き」の設定が変わった
     this.effects.update(this.clock.elapsedTime);
     if (this.following) {
       const p = this.ships.movingPosition(this.following);

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { CARD_DEFS, type GameEvent, type GameState, applyAction, createGame, queries } from "@kantai/core";
 import { CARD_FX, GENERIC_FX, PERSIST_CAP, cardFx, fxUnits, persistentItems } from "./cardFx";
-import { CardFxLayer, PERSIST_PARTICLE_CAP, PROP_CAP } from "./cardLayer";
+import { CardFxLayer, PERSIST_PARTICLE_CAP, PROP_CAP, STORM_BOLT_EVERY } from "./cardLayer";
+import { AMBIENT, CLEAR, WeatherAmbient, mixAmbient, weatherOf } from "./weather";
 import type { SfxName } from "./sfx";
 import { ParticlePool } from "./particles";
 import { EFFECT_TIMES, planEffects } from "./plan";
@@ -172,8 +173,10 @@ describe("CardFxLayer", () => {
     layer.sync(items);
     layer.update(0.1);
     layer.update(0.1);
-    const meshes = () => layer.group.children.filter((c) => c instanceof THREE.Mesh).length;
+    const meshes = () => layer.group.children.filter((c) => c !== layer.persistPool.group).length;
     expect(meshes()).toBe(1);
+    const dome = layer.group.children.find((c) => c !== layer.persistPool.group)!.children[0] as THREE.Mesh;
+    expect(dome.geometry).toBeInstanceOf(THREE.SphereGeometry);
     layer.clear();
     expect(meshes()).toBe(0);
     expect(layer.activeKeys()).toEqual([]);
@@ -275,5 +278,88 @@ describe("戦術カードの発動(C1)", () => {
     expect(r.meshes()).toBeLessThanOrEqual(PROP_CAP + 12);
     for (let t = 0; t < 2; t += 0.1) r.layer.update(0.1);
     expect(r.meshes()).toBe(0);
+  });
+});
+
+describe("天候(C2)", () => {
+  it("weatherOf: 場の霧・嵐・凪だけ。ほかのフィールド・場なしは null", () => {
+    expect(weatherOf(play("fog").after)).toBe("fog");
+    expect(weatherOf(play("storm").after)).toBe("storm");
+    expect(weatherOf(play("calm").after)).toBe("calm");
+    expect(weatherOf(play("ceasefire").after)).toBeNull();
+    expect(weatherOf(game())).toBeNull();
+    expect(weatherOf(null)).toBeNull();
+  });
+
+  it("空気: 嵐は暗く、霧は遠景が近くかすみ、凪は明るい。どれも弱め(太陽は晴れの 6 割以上)", () => {
+    expect(AMBIENT.storm.sun).toBeLessThan(CLEAR.sun);
+    expect(AMBIENT.fog.near).toBeLessThan(CLEAR.near);
+    expect(AMBIENT.calm.sun).toBeGreaterThan(CLEAR.sun);
+    for (const a of Object.values(AMBIENT)) expect(a.sun).toBeGreaterThan(CLEAR.sun * 0.6);
+    expect(mixAmbient(CLEAR, AMBIENT.storm, 0)).toEqual(CLEAR);
+    expect(mixAmbient(CLEAR, AMBIENT.storm, 1)).toEqual(AMBIENT.storm);
+  });
+
+  it("WeatherAmbient: ゆっくり寄る(約 1.5 秒)。instant ならすぐ。稲妻は一瞬だけ明るく、光と霧に当たる", () => {
+    const w = new WeatherAmbient();
+    w.set("storm");
+    w.update(0.1);
+    expect(w.current.sun).toBeLessThan(CLEAR.sun);
+    expect(w.current.sun).toBeGreaterThan(AMBIENT.storm.sun + 0.3);
+    for (let i = 0; i < 30; i++) w.update(0.1);
+    expect(w.current.sun).toBeCloseTo(AMBIENT.storm.sun, 2);
+    w.set(null, true);
+    expect(w.current).toEqual(CLEAR);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color();
+    scene.fog = new THREE.Fog(0, 1, 2);
+    const sun = new THREE.DirectionalLight();
+    const hemi = new THREE.HemisphereLight();
+    w.set("fog", true);
+    w.flash(1);
+    w.apply(scene, sun, hemi, 40);
+    expect(hemi.intensity).toBeGreaterThan(AMBIENT.fog.hemi + 1);
+    expect((scene.fog as THREE.Fog).near).toBeCloseTo(40 * AMBIENT.fog.near);
+    w.update(0.3);
+    w.apply(scene, sun, hemi, 40);
+    expect(hemi.intensity).toBeCloseTo(AMBIENT.fog.hemi);
+  });
+
+  it("嵐の持続: 艦ごとに雲と暗い水面の置物。ときどき稲妻(雷鳴・閃光)。晴れたら薄れて消える", () => {
+    const sounds: SfxName[] = [];
+    const flashes: number[] = [];
+    const h = { tileWorld: () => new THREE.Vector3(), shipObject: () => new THREE.Object3D(), showShipHp: () => {}, sfx: (n: SfxName) => void sounds.push(n), flash: (p: number) => void flashes.push(p) };
+    const layer = new CardFxLayer(h, new ParticlePool(80));
+    const items = persistentItems(play("storm").after);
+    layer.sync(items);
+    layer.update(0.1);
+    const decos = () => layer.group.children.filter((c) => c !== layer.persistPool.group && c.children.some((x) => x instanceof THREE.Sprite));
+    expect(decos()).toHaveLength(items.length);
+    for (let t = 0; t < STORM_BOLT_EVERY[1] + 1; t += 0.1) layer.update(0.1);
+    expect(sounds).toContain("thunder");
+    expect(flashes.length).toBeGreaterThan(0);
+    expect(flashes.every((p) => p < 0.5)).toBe(true); // 持続の稲妻は弱め
+    layer.sync([]);
+    for (let t = 0; t < 2; t += 0.1) layer.update(0.1);
+    expect(layer.group.children.filter((c) => c !== layer.persistPool.group)).toHaveLength(0);
+    layer.dispose();
+  });
+
+  it("嵐の発動: 稲妻(4 本まで)・強い閃光・雷鳴 1 回。霧・凪は自分の音", () => {
+    const sounds: SfxName[] = [];
+    const flashes: number[] = [];
+    const h = { tileWorld: () => new THREE.Vector3(), shipObject: () => new THREE.Object3D(), showShipHp: () => {}, sfx: (n: SfxName) => void sounds.push(n), flash: (p: number) => void flashes.push(p) };
+    const layer = new CardFxLayer(h, new ParticlePool(150));
+    for (const d of ["storm", "fog", "calm"]) {
+      const { before, after, events } = play(d);
+      const cue = planEffects(events, before, after, 1).cues.find((c) => c.kind === "cardFx")!;
+      if (cue.kind !== "cardFx") throw new Error();
+      const p = layer.cast(cue);
+      for (let t = 0; t < cue.dur; t += 0.05) p.update(t, 0.05);
+    }
+    expect(sounds).toEqual(["thunder", "mist", "calm"]);
+    expect(flashes).toEqual([0.9]);
+    layer.dispose();
   });
 });

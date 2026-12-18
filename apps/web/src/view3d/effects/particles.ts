@@ -27,6 +27,8 @@ export interface ParticleSpec {
   drag?: number;
   /** 始まるまでの遅れ(秒) */
   delay?: number;
+  /** 縦長の割合(高さ / 幅)。雨のすじなど。省略で 1 */
+  aspect?: number;
 }
 
 interface Live {
@@ -114,7 +116,7 @@ export class ParticlePool {
       if (s.drag) it.vel.multiplyScalar(Math.max(0, 1 - s.drag * dt));
       it.sprite.position.addScaledVector(it.vel, dt);
       const size = s.size0 + (s.size1 - s.size0) * k;
-      it.sprite.scale.set(size, size, 1);
+      it.sprite.scale.set(size, size * (s.aspect ?? 1), 1);
       it.mat.color.copy(it.c0).lerp(it.c1, k);
       const o0 = s.opacity0 ?? 1, o1 = s.opacity1 ?? 0;
       it.mat.opacity = o0 + (o1 - o0) * k;

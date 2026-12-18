@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { Coord } from "@kantai/core";
 import { type FxLook, type FxUnit, type PersistItem, cardFx } from "./cardFx";
 import type { SfxName } from "./sfx";
-import { ParticlePool, type ParticleSpec } from "./particles";
+import { ParticlePool, type ParticleSpec, softTexture } from "./particles";
 import type { Cue } from "./plan";
 
 /**
@@ -18,6 +18,8 @@ export interface CardFxHost {
   showShipHp(id: string, hp: number): void;
   /** 効果音(なくてもよい) */
   sfx?(name: SfxName, power?: number): void;
+  /** 稲妻: 一瞬、盤面全体を明るくする(なくてもよい) */
+  flash?(power: number): void;
 }
 
 /** 合図 1 つ分の再生(EffectsLayer と同じ形) */
@@ -33,7 +35,7 @@ export const CAST_UNIT_CAP = 12;
 /** 持続の演出が消えるまでの時間(秒) */
 const FADE_OUT = 0.8;
 /** 持続の粒子を出す間隔(秒)。1 か所あたり */
-const EMIT_EVERY: Record<FxLook, number> = { glow: 0.5, mist: 0.45, rain: 0.12, calm: 0.6, sparkle: 0.55, smoke: 0.35, wake: 0.22, coins: 0.6, shield: 0.9, repair: 0.55, volley: 0.5, pierce: 0.55, gust: 0.3, supply: 0.6, minedrop: 0.6, ember: 0.28 };
+const EMIT_EVERY: Record<FxLook, number> = { glow: 0.5, mist: 0.7, rain: 0.08, calm: 0.45, sparkle: 0.55, smoke: 0.35, wake: 0.22, coins: 0.6, shield: 0.9, repair: 0.55, volley: 0.5, pierce: 0.55, gust: 0.3, supply: 0.6, minedrop: 0.6, ember: 0.28 };
 
 /** 小さな立体(十字・樽・玉・水柱・金貨)。発動の間だけ出す。上限 */
 export const PROP_CAP = 32;
@@ -73,6 +75,8 @@ function plusTexture(): THREE.Texture | null {
   g.fill();
   return (plusTex = new THREE.CanvasTexture(cv));
 }
+let boxGeo: THREE.BoxGeometry | null = null;
+const getBox = () => (boxGeo ??= new THREE.BoxGeometry(1, 1, 1));
 const getBarrel = () => (barrelGeo ??= new THREE.CylinderGeometry(0.1, 0.1, 0.2, 10));
 const getBall = () => (ballGeo ??= new THREE.SphereGeometry(0.12, 12, 8));
 const getCoin = () => (coinGeo ??= new THREE.CylinderGeometry(0.1, 0.1, 0.03, 12));
@@ -85,15 +89,34 @@ interface Emitter {
   acc: number;
   /** 消えはじめてからの時間(null = 生きている) */
   dying: number | null;
-  /** 膜(停戦など)の半透明の球。無ければ null */
-  dome: THREE.Mesh | null;
+  /** 出し始めてからの時間(秒) */
+  life: number;
+  /** 置物(停戦の膜・嵐の雲と暗い水面・凪の光る水面・霧の大きな靄)。無ければ null */
+  deco: Deco | null;
 }
+
+/** 持続の置物。mats の不透明度は base × 出入りの割合 × 揺らぎ */
+interface Deco {
+  obj: THREE.Object3D;
+  mats: { m: THREE.Material; base: number }[];
+  /** 毎フレーム。t = 出してからの秒。戻り値 = 不透明度の揺らぎ(1 = そのまま) */
+  anim?(t: number, obj: THREE.Object3D): number;
+}
+
+/** 置物が出てくる・消える時間(秒) */
+const DECO_IN = 0.8;
+/** 持続の嵐の稲妻の間隔(秒) */
+export const STORM_BOLT_EVERY: readonly [number, number] = [6, 12];
 
 const rand = (seed: number) => {
   let s = seed >>> 0 || 1;
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
 };
 
+let discGeo: THREE.CircleGeometry | null = null;
+const getDisc = () => (discGeo ??= new THREE.CircleGeometry(1, 28).rotateX(-Math.PI / 2));
+let shaftGeo: THREE.CylinderGeometry | null = null;
+const getShaft = () => (shaftGeo ??= new THREE.CylinderGeometry(0.12, 0.5, 1, 16, 1, true).translate(0, 0.5, 0));
 let domeGeo: THREE.SphereGeometry | null = null;
 const getDome = () => (domeGeo ??= new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2));
 let ringGeo: THREE.RingGeometry | null = null;
@@ -107,6 +130,8 @@ export class CardFxLayer {
   private props: Prop[] = [];
   private rings: { mesh: THREE.Mesh; age: number; life: number; r0: number; r1: number }[] = [];
   private rnd = rand(4242);
+  /** 次の持続の稲妻までの秒 */
+  private boltIn = 4;
   private seq = 1;
 
   /** pool = 発動に使う粒子(戦闘と共用のプール) */
@@ -134,7 +159,7 @@ export class CardFxLayer {
     }
     for (const [key, item] of want) {
       if (this.emitters.has(key)) continue;
-      const em: Emitter = { item, wait: delay, acc: this.rnd() * EMIT_EVERY[item.look], dying: null, dome: null };
+      const em: Emitter = { item, wait: delay, acc: this.rnd() * EMIT_EVERY[item.look], dying: null, life: 0, deco: null };
       this.emitters.set(key, em);
     }
   }
@@ -223,12 +248,13 @@ export class CardFxLayer {
   }
 
   private tickPersistent(dt: number): void {
+    const storms: THREE.Vector3[] = [];
     for (const [key, em] of this.emitters) {
       if (em.dying !== null) {
         em.dying += dt;
-        if (em.dome) (em.dome.material as THREE.MeshBasicMaterial).opacity = 0.16 * Math.max(0, 1 - em.dying / FADE_OUT);
+        this.fadeDeco(em, Math.max(0, 1 - em.dying / FADE_OUT));
         if (em.dying >= FADE_OUT) {
-          this.dropDome(em);
+          this.dropDeco(em);
           this.emitters.delete(key);
         }
         continue;
@@ -239,7 +265,9 @@ export class CardFxLayer {
       }
       const at = this.where(em.item.unit);
       if (!at) continue;
-      if (em.item.look === "shield") this.placeDome(em, at);
+      em.life += dt;
+      this.placeDeco(em, at);
+      if (em.item.look === "rain") storms.push(at);
       em.acc += dt;
       const every = EMIT_EVERY[em.item.look];
       while (em.acc >= every) {
@@ -247,25 +275,162 @@ export class CardFxLayer {
         this.emitPersistent(em.item, at);
       }
     }
-  }
-
-  private placeDome(em: Emitter, at: THREE.Vector3): void {
-    if (!em.dome) {
-      const mat = new THREE.MeshBasicMaterial({ color: em.item.color, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
-      em.dome = new THREE.Mesh(getDome(), mat);
-      em.dome.raycast = () => {};
-      em.dome.renderOrder = 5;
-      em.dome.scale.setScalar(0.75);
-      this.group.add(em.dome);
+    // 嵐: ときどき、どれか 1 隻の雲から稲妻(弱め)
+    if (storms.length === 0) this.boltIn = STORM_BOLT_EVERY[0] * 0.6;
+    else if ((this.boltIn -= dt) <= 0) {
+      this.boltIn = STORM_BOLT_EVERY[0] + this.rnd() * (STORM_BOLT_EVERY[1] - STORM_BOLT_EVERY[0]);
+      const at = storms[Math.floor(this.rnd() * storms.length)]!;
+      this.bolt(at, 0.8);
+      this.host.flash?.(0.35);
+      this.host.sfx?.("thunder", 0.4);
     }
-    em.dome.position.copy(at);
   }
 
-  private dropDome(em: Emitter): void {
-    if (!em.dome) return;
-    this.group.remove(em.dome);
-    (em.dome.material as THREE.Material).dispose();
-    em.dome = null;
+  /** 持続の置物を作る(なければ)・動かす */
+  private placeDeco(em: Emitter, at: THREE.Vector3): void {
+    em.deco ??= this.makeDeco(em.item);
+    const d = em.deco;
+    if (!d) return;
+    d.obj.position.copy(at);
+    const wob = d.anim?.(em.life, d.obj) ?? 1;
+    this.fadeDeco(em, Math.min(1, em.life / DECO_IN) * wob);
+  }
+
+  private fadeDeco(em: Emitter, k: number): void {
+    for (const { m, base } of em.deco?.mats ?? []) (m as THREE.MeshBasicMaterial).opacity = base * k;
+  }
+
+  private makeDeco(item: PersistItem): Deco | null {
+    const flat = (color: number, opacity: number, radius: number, additive = false) => {
+      const m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false, ...(additive ? { blending: THREE.AdditiveBlending } : {}) });
+      const mesh = new THREE.Mesh(getDisc(), m);
+      mesh.scale.setScalar(radius);
+      mesh.position.y = 0.025;
+      mesh.raycast = () => {};
+      mesh.renderOrder = 4;
+      return { mesh, mat: { m: m as THREE.Material, base: opacity } };
+    };
+    const puff = (color: number, opacity: number, size: number, x: number, y: number, z: number) => {
+      const map = softTexture();
+      const m = new THREE.SpriteMaterial({ color, transparent: true, opacity: 0, depthWrite: false, ...(map ? { map } : {}) });
+      const sp = new THREE.Sprite(m);
+      sp.scale.set(size, size * 0.62, 1);
+      sp.position.set(x, y, z);
+      sp.raycast = () => {};
+      sp.renderOrder = 6;
+      return { sp, mat: { m: m as THREE.Material, base: opacity } };
+    };
+    const g = new THREE.Group();
+    const mats: Deco["mats"] = [];
+    const seed = this.rnd() * 10;
+    switch (item.look) {
+      case "shield": {
+        const m = new THREE.MeshBasicMaterial({ color: item.color, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
+        const dome = new THREE.Mesh(getDome(), m);
+        dome.raycast = () => {};
+        dome.renderOrder = 5;
+        dome.scale.setScalar(0.75);
+        g.add(dome);
+        mats.push({ m, base: 0.16 });
+        break;
+      }
+      case "rain": {
+        // 艦の上の黒い雲(3 つの塊)と、暗く荒れた水面
+        const water = flat(0x020810, 0.28, 0.7);
+        g.add(water.mesh);
+        mats.push(water.mat);
+        for (const [x, y, z, sz, col] of [[-0.25, 1.2, 0.05, 0.95, 0x5d6878], [0.22, 1.26, -0.08, 0.85, 0x6b7686], [0.0, 1.36, 0.12, 0.75, 0x7f8a99], [0.05, 1.18, -0.2, 0.7, 0x4e5868]] as const) {
+          const p = puff(col, 0.85, sz, x, y, z);
+          g.add(p.sp);
+          mats.push(p.mat);
+        }
+        break;
+      }
+      case "calm": {
+        // 艦の周りの水面が金色に穏やかに光る
+        const water = flat(0xffc860, 0.11, 0.7, true);
+        g.add(water.mesh);
+        mats.push(water.mat);
+        break;
+      }
+      case "mist": {
+        // 艦を包む大きな靄(2 つがゆっくり回る)
+        for (const i of [0, 1]) {
+          const p = puff(item.color, 0.2, 1.7, 0, 0.3 + i * 0.12, 0);
+          g.add(p.sp);
+          mats.push(p.mat);
+        }
+        break;
+      }
+      default:
+        return null;
+    }
+    this.group.add(g);
+    const look = item.look;
+    return {
+      obj: g,
+      mats,
+      anim: (t, o) => {
+        if (look === "rain") {
+          o.children.forEach((c, i) => i > 0 && (c.position.x += Math.sin(t * 0.6 + i + seed) * 0.0015));
+          return 1;
+        }
+        if (look === "mist") {
+          o.children.forEach((c, i) => c.position.set(Math.cos(t * 0.25 + i * Math.PI + seed) * 0.3, c.position.y, Math.sin(t * 0.25 + i * Math.PI + seed) * 0.3));
+          return 0.85 + 0.15 * Math.sin(t * 0.7 + seed);
+        }
+        if (look === "calm") return 0.7 + 0.3 * Math.sin(t * 1.3 + seed);
+        return 1;
+      },
+    };
+  }
+
+  private dropDeco(em: Emitter): void {
+    if (!em.deco) return;
+    this.group.remove(em.deco.obj);
+    for (const { m } of em.deco.mats) m.dispose();
+    em.deco = null;
+  }
+
+  /** 稲妻: 雲(at の上)から水面へ、ぎざぎざの光の線。一瞬で消える */
+  private bolt(at: THREE.Vector3, power: number): void {
+    if (this.props.length >= PROP_CAP) return;
+    const mat = new THREE.MeshBasicMaterial({ color: 0xeaf2ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+    const g = new THREE.Group();
+    const pts: THREE.Vector3[] = [];
+    const top = at.y + 1.25;
+    const steps = 6;
+    for (let i = 0; i <= steps; i++) {
+      const k = i / steps;
+      const sway = i === 0 || i === steps ? 0 : 0.22;
+      pts.push(new THREE.Vector3(at.x + (this.rnd() - 0.5) * sway, top - (top - at.y - 0.05) * k, at.z + (this.rnd() - 0.5) * sway));
+    }
+    const up = new THREE.Vector3(0, 1, 0);
+    for (let i = 0; i < steps; i++) {
+      const a = pts[i]!, b = pts[i + 1]!;
+      const len = a.distanceTo(b);
+      const m = new THREE.Mesh(getBox(), mat);
+      m.scale.set(0.035, len, 0.035);
+      m.position.copy(a).add(b).multiplyScalar(0.5);
+      m.quaternion.setFromUnitVectors(up, b.clone().sub(a).normalize());
+      m.raycast = () => {};
+      m.renderOrder = 7;
+      g.add(m);
+    }
+    g.visible = false;
+    this.group.add(g);
+    this.pool.spawn({ pos: new THREE.Vector3(at.x, at.y + 1.2, at.z), life: 0.25, size0: 1.6 * power, size1: 2.0 * power, color: 0xf4f8ff, additive: true, opacity0: 0.8 * power, opacity1: 0 });
+    this.props.push({
+      obj: g,
+      mats: [mat],
+      age: 0,
+      delay: 0,
+      life: 0.4,
+      tick: (k) => {
+        // ぱっ・ちら・ぱっ と 2 度光る
+        mat.opacity = power * (k < 0.25 ? 1 : k < 0.4 ? 0.15 : k < 0.55 ? 0.9 : Math.max(0, (1 - k) / 0.45) * 0.6);
+      },
+    });
   }
 
   /** 持続の粒 1 つ(弱く・小さく。盤面が見づらくならないように) */
@@ -276,15 +441,17 @@ export class CardFxLayer {
     const c = item.color;
     switch (item.look) {
       case "mist":
-        P.spawn({ pos: at.clone().add(jitter(0.8)).setY(at.y + 0.12), vel: new THREE.Vector3((r() - 0.5) * 0.1, 0.02, (r() - 0.5) * 0.1), life: 2.6, size0: 0.4, size1: 0.9, color: c, ...fadeInOut(0.35) });
+        // 低く漂う薄い靄
+        P.spawn({ pos: at.clone().add(jitter(1.0)).setY(at.y + 0.1 + r() * 0.15), vel: new THREE.Vector3((r() - 0.5) * 0.12, 0.01, (r() - 0.5) * 0.12), life: 3.2, size0: 0.6, size1: 1.3, color: c, aspect: 0.55, ...fadeInOut(0.22) });
         return;
       case "rain":
-        // 艦の上の雲(ときどき)と、落ちる雨のすじ
-        if (r() < 0.2) P.spawn({ pos: at.clone().add(jitter(0.5)).setY(at.y + 1.15), vel: new THREE.Vector3(0.05, 0, 0), life: 2.2, size0: 0.5, size1: 0.7, color: 0x4a5568, color1: 0x2d3748, ...fadeInOut(0.55) });
-        P.spawn({ pos: at.clone().add(jitter(0.7)).setY(at.y + 1.05), vel: new THREE.Vector3(0.12, -2.4, 0), life: 0.4, size0: 0.05, size1: 0.04, color: 0xbcd0e8, opacity0: 0.7, opacity1: 0.2 });
+        // 雲の下から落ちる雨のすじ(縦長)と、ときどき水面の白波
+        P.spawn({ pos: at.clone().add(jitter(0.9)).setY(at.y + 1.1), vel: new THREE.Vector3(0.25, -3.2, 0), life: 0.32, size0: 0.034, size1: 0.03, aspect: 6, color: 0xe2ecf8, opacity0: 0.9, opacity1: 0.45 });
+        if (r() < 0.12) P.spawn({ pos: at.clone().add(jitter(1.1)).setY(at.y + 0.04), life: 0.7, size0: 0.05, size1: 0.2, aspect: 0.4, color: 0xe8f0f8, opacity0: 0.55, opacity1: 0 });
         return;
       case "calm":
-        P.spawn({ pos: at.clone().add(jitter(0.6)).setY(at.y + 0.06), life: 1.6, size0: 0.08, size1: 0.3, color: c, additive: true, ...fadeInOut(0.45) });
+        // 水面にきらめく金の点
+        P.spawn({ pos: at.clone().add(jitter(1.1)).setY(at.y + 0.05), life: 1.2, size0: 0.04, size1: 0.12, color: c, additive: true, ...fadeInOut(0.7) });
         return;
       case "smoke":
         P.spawn({ pos: at.clone().add(jitter(0.4)).setY(at.y + 0.2), vel: new THREE.Vector3((r() - 0.5) * 0.15, 0.06, (r() - 0.5) * 0.15), life: 2.0, size0: 0.35, size1: 0.75, color: c, ...fadeInOut(0.6) });
@@ -342,6 +509,18 @@ export class CardFxLayer {
           case "repair":
             this.addCross(at, c, 0.05 + i * 0.05);
             return;
+          case "mist":
+            // 艦の周りに白い霧がふくらむ
+            for (let m = 0; m < 5; m++) P.spawn({ pos: at.clone().add(j(0.6)).setY(at.y + 0.2 + r() * 0.2), vel: j(0.5).setY(0.04), life: 1.7, size0: 0.4, size1: 2.0, aspect: 0.6, color: c, opacity0: 0.5, opacity1: 0, delay: i * 0.05 + m * 0.08 });
+            return;
+          case "rain":
+            // 艦の上に黒い雲が湧く
+            for (let m = 0; m < 4; m++) P.spawn({ pos: at.clone().add(j(0.9)).setY(at.y + 1.3 + r() * 0.15), vel: V(0, 0, 0).sub(j(0.9)).multiplyScalar(0.5).setY(0), life: 1.5, size0: 0.4, size1: 1.0, aspect: 0.65, color: 0x3a4556, color1: 0x1c2430, opacity0: 0.85, opacity1: 0, delay: i * 0.04 + m * 0.06 });
+            return;
+          case "calm":
+            // 金色の光がさす(上からの光の柱)
+            this.addShaft(at, c, i * 0.06);
+            return;
           case "volley": {
             // 砲口が少しずつずれて一斉に光る(閃光 + 前へ飛ぶ火花)
             const d = i * 0.07;
@@ -390,8 +569,12 @@ export class CardFxLayer {
           spec({ pos: at.clone().add(j(0.6)).setY(at.y + 0.15), vel: V((r() - 0.5) * 0.4, 0.05, (r() - 0.5) * 0.4), life: 1.4, size0: 0.3, size1: 1.0, color: c, opacity0: 0.55, opacity1: 0 });
           return;
         case "rain":
-          if (k < 0.5) spec({ pos: at.clone().add(j(0.5)).setY(at.y + 1.25), vel: V((r() - 0.5) * 0.2, 0, 0), life: 1.3, size0: 0.4, size1: 0.8, color: 0x4a5568, color1: 0x1f2633, opacity0: 0.85, opacity1: 0 });
-          spec({ pos: at.clone().add(j(0.6)).setY(at.y + 1.1), vel: V(0.15, -3, 0), life: 0.35, size0: 0.05, size1: 0.04, color: 0xcfe0f5, opacity0: 0.85, opacity1: 0.2 });
+          // 強い雨(雲が湧いてから)
+          if (k < 0.2) return;
+          for (let m = 0; m < 2; m++) spec({ pos: at.clone().add(j(0.9)).setY(at.y + 1.15), vel: V(0.3, -3.6, 0), life: 0.3, size0: 0.03, size1: 0.026, aspect: 7, color: 0xd2e0f2, opacity0: 0.85, opacity1: 0.4 });
+          return;
+        case "calm":
+          spec({ pos: at.clone().add(j(1.2)).setY(at.y + 0.05), life: 1.0, size0: 0.05, size1: 0.16, color: c, additive: true, opacity0: 0.9, opacity1: 0 });
           return;
         case "smoke":
           spec({ pos: at.clone().add(j(0.3)).setY(at.y + 0.2), vel: V((r() - 0.5) * 0.6, 0.15, (r() - 0.5) * 0.6), life: 1.5, size0: 0.25, size1: 0.9, color: c, opacity0: 0.8, opacity1: 0, drag: 1.2 });
@@ -424,7 +607,9 @@ export class CardFxLayer {
         // 嵐の稲妻: 半ばで 1 回、白い閃光
         if (cue.look === "rain" && !flashed && k > 0.35) {
           flashed = true;
-          for (const { at } of spots) if (at) P.spawn({ pos: at.clone().setY(at.y + 0.9), life: 0.15, size0: 1.2, size1: 1.6, color: 0xf4f8ff, additive: true, opacity0: 0.9 });
+          spots.filter((x) => x.at).slice(0, 4).forEach(({ at }) => this.bolt(at!, 1));
+          this.host.flash?.(0.9);
+          this.host.sfx?.("thunder", 1);
         }
         // 修理: 半ばで HP の棒を上げる
         if (cue.heal && !healed && k > 0.4) {
@@ -445,6 +630,29 @@ export class CardFxLayer {
         if (cue.heal && !healed) this.host.showShipHp(cue.heal.shipId, cue.heal.hp);
       },
     };
+  }
+
+  /** 上から差す光の柱(凪)。ふわっと出て、消える */
+  private addShaft(at: THREE.Vector3, color: number, delay: number): void {
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+    const m = new THREE.Mesh(getShaft(), mat);
+    m.raycast = () => {};
+    m.renderOrder = 6;
+    m.visible = false;
+    this.group.add(m);
+    if (this.props.length >= PROP_CAP) return void this.group.remove(m), mat.dispose();
+    this.props.push({
+      obj: m,
+      mats: [mat],
+      age: 0,
+      delay,
+      life: 1.4,
+      tick: (k, o) => {
+        o.position.set(at.x, at.y, at.z);
+        o.scale.set(0.75 + k * 0.3, 2.0, 0.75 + k * 0.3);
+        mat.opacity = 0.17 * Math.sin(Math.min(1, k) * Math.PI);
+      },
+    });
   }
 
   // ---- 戦術カードの小道具(落ちてくる樽・玉・金貨など)
@@ -555,7 +763,7 @@ export class CardFxLayer {
   /** 全部消す(盤面の作り直し・演出なし) */
   clear(): void {
     this.clearTransient();
-    for (const em of this.emitters.values()) this.dropDome(em);
+    for (const em of this.emitters.values()) this.dropDeco(em);
     this.emitters.clear();
     this.persistPool.clear();
   }

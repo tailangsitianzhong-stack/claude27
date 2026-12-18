@@ -29,6 +29,8 @@ export interface EffectsHost {
   announceCard?(player: number, defId: string): void;
   /** 効果音(設定がオフなら何もしない) */
   sfx?(name: SfxName, power?: number): void;
+  /** 稲妻: 一瞬、盤面全体を明るくする(なくてもよい) */
+  flash?(power: number): void;
   /** 艦の模型の全長(砲口の位置の見積もり用) */
   shipLength(id: string): number;
   /** 艦の HP の棒を、この値で見せる(着弾の瞬間に減らす) */

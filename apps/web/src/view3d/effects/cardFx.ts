@@ -66,9 +66,9 @@ export const CARD_FX: Readonly<Record<string, CardFx>> = {
   mine_laying: { target: "trap", color: 0x9fb3c8, cast: "minedrop", sound: "cast" },
   special_tax: { target: "ownHq", color: 0xffd24a, cast: "coins", persist: "sparkle", sound: "coin" },
   // ---- フィールドカード
-  fog: { target: "otherShips", color: 0xdfe6ee, cast: "mist", persist: "mist", tone: "fog", sound: "cast" },
-  storm: { target: "otherShips", color: 0x3a4a66, cast: "rain", persist: "rain", tone: "storm", sound: "cast" },
-  calm: { target: "ownShips", color: 0xffe9a8, cast: "calm", persist: "calm", tone: "calm", sound: "cast" },
+  fog: { target: "otherShips", color: 0xdfe6ee, cast: "mist", persist: "mist", tone: "fog", sound: "mist" },
+  storm: { target: "otherShips", color: 0x3a4a66, cast: "rain", persist: "rain", tone: "storm" },
+  calm: { target: "ownShips", color: 0xffe9a8, cast: "calm", persist: "calm", tone: "calm", sound: "calm" },
   iron_shortage: { target: "none", color: 0xe0614a, cast: "glow", sound: "cast" },
   powder_boom: { target: "ownHq", color: 0xff9a3c, cast: "sparkle", sound: "cast" },
   golden_tide: { target: "ownGoldMines", color: 0xffd24a, cast: "coins", persist: "sparkle", sound: "cast" },
