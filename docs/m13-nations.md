@@ -456,3 +456,9 @@ N5 の質問はすべて推奨のまま(亀甲船・ヴィクラント・パッ�
 - 10 か国でも「足の速い小型艦で鉱山を取る国が勝つ」は同じ。MOV 9 の哨戒艇は、他が弱い国(ドイツ・米国・中国)だけに残した。
 - AI は安い艦を多く造るので、「安くて弱い戦艦」(亀甲船の射程 2、世宗大王級の射程 4)は勝率を大きく動かす。旧式戦艦の枠は値段 28/38 前後・射程 4 以上が安全。
 - 確認: vitest 417 件・`tsc -b` 通過。
+
+## 17. N9(全体チェック)
+
+- vitest 417 件・`tsc -b` 通過。サーバーの通信確認(`check-online.mjs`)すべて OK。
+- ブラウザ: nations・prep・icons・mobile・ui・game・ai・fog・cards・commander・online・privacy・chest-online・capture・view・anim・markers・hex・effects・detour・chest・chest2・chest3 すべて NG なし(mobile と ai は時間がかかるので 280 秒で回した)。
+- 10 か国・240 艦種の組み合わせは自己対戦 2000 試合(N8)で釣り合わせ済み。`RULES_VERSION` は 16(N6 から)。
