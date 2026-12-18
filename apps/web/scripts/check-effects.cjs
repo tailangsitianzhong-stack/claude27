@@ -208,6 +208,43 @@ function setup(hp) {
       await p.screenshot({ path: `${out}/fx_card_smoke.png` });
     }
   }
+
+  // 10. 戦術カード(M14 C1): 発動の小道具(十字・樽・玉・金貨)が出て、終わると消える。持続は砲口の火など
+  const tactics = [
+    ["emergency_repair", "ship", true, null],
+    ["supply_convoy", "", true, null],
+    ["mine_laying", "sea", true, null],
+    ["special_tax", "", true, null],
+    ["salvo", "", false, "salvo|"],
+    ["armor_piercing", "ship", false, "armor_piercing|"],
+  ];
+  for (const [card, target, props, persist] of tactics) {
+    await p.goto("http://localhost:5199/?debug&seed=7&n=2&anim=0.6");
+    await p.waitForFunction(() => window.__kantai);
+    await p.waitForTimeout(800);
+    const r = await p.evaluate(([defId, target]) => {
+      const k = window.__kantai, t = k.truth, me = t.turnOrder[t.turnIndex], n = t.map.size;
+      for (const st of new Set([t, k.state])) { st.cards.c9 = { id: "c9", defId }; st.players[me].hand = ["c9"]; st.players[me].resources = { gold: 300, iron: 50, powder: 50 }; }
+      const ship = Object.values(t.ships).find((s) => s.owner === me);
+      if (defId === "emergency_repair") for (const st of new Set([t, k.state])) st.ships[ship.id].hp = 3;
+      let tg;
+      if (target === "ship") tg = { shipId: ship.id };
+      if (target === "sea") tg = { tile: [[1, 0], [0, 1], [-1, 0], [0, -1]].map(([dx, dy]) => ({ x: ship.pos.x + dx, y: ship.pos.y + dy })).find((c) => t.map.terrain[c.y * n + c.x] === "sea") };
+      return k.dispatch({ type: "PlayCard", player: me, cardId: "c9", ...(tg ? { target: tg } : {}) });
+    }, [card, target]);
+    expect(`${card}: 出せる`, r, null);
+    expect(`${card}: 予定 cardCast → cardFx`, await p.evaluate(() => window.__kantai.view.lastEffects.cues.map((c) => c.kind)), ["cardCast", "cardFx"]);
+    if (props) {
+      await p.waitForFunction(() => window.__kantai.view.effects.cards.props.length > 0, null, { timeout: 6000 }).catch(() => {});
+      expect(`${card}: 小道具が出る`, await p.evaluate(() => window.__kantai.view.effects.cards.props.length > 0), true);
+    }
+    await p.waitForTimeout(3500);
+    expect(`${card}: 小道具は残らない`, await p.evaluate(() => window.__kantai.view.effects.cards.props.length), 0);
+    if (persist) {
+      const ks = await p.evaluate(() => window.__kantai.view.persistentKeys());
+      expect(`${card}: 持続の演出`, ks.some((k) => k.startsWith(persist)), true);
+    }
+  }
   expect("エラーなし", errs, []);
   await b.close();
   if (failed) process.exit(1);

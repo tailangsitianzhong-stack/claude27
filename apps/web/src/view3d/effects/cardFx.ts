@@ -32,7 +32,11 @@ export type FxTarget =
  * 見た目の型。C0 では共通の形(光の輪 + 粒)で色だけ変え、C1〜C3 で型ごとに作り込む。
  * glow = 光の輪と火花 / mist = 白い霧 / rain = 黒い雲と雨 / calm = 穏やかな光 / sparkle = 小さな光の粒 / smoke = 煙
  */
-export type FxLook = "glow" | "mist" | "rain" | "calm" | "sparkle" | "smoke" | "wake" | "coins" | "shield";
+export type FxLook =
+  | "glow" | "mist" | "rain" | "calm" | "sparkle" | "smoke" | "wake" | "coins" | "shield"
+  // C1 戦術カード: repair = 緑の十字と鉄の粒 / volley = 砲口の一斉の閃光 / pierce = 金の矢のような光 / gust = 艦尾へ流れる青い風の線
+  // supply = 樽が桟橋に落ちる / minedrop = 黒い玉が落ちて水柱 / ember = 砲口の小さな火(持続)
+  | "repair" | "volley" | "pierce" | "gust" | "supply" | "minedrop" | "ember";
 
 export interface CardFx {
   target: FxTarget;
@@ -53,14 +57,14 @@ export const GENERIC_FX: CardFx = { target: "none", color: 0xffe08a, cast: "glow
 
 export const CARD_FX: Readonly<Record<string, CardFx>> = {
   // ---- 戦術カード
-  emergency_repair: { target: "target", color: 0x6ee7a0, cast: "sparkle", sound: "cast" },
-  salvo: { target: "ownShips", color: 0xff7a4a, cast: "glow", persist: "glow", sound: "cast" },
-  smoke: { target: "target", color: 0xe6ebf0, cast: "smoke", persist: "smoke", sound: "cast" },
-  boost: { target: "target", color: 0x6cc8ff, cast: "wake", persist: "wake", sound: "cast" },
-  armor_piercing: { target: "target", color: 0xffd24a, cast: "glow", persist: "sparkle", sound: "cast" },
-  supply_convoy: { target: "ownHq", color: 0xd08a4a, cast: "sparkle", sound: "cast" },
-  mine_laying: { target: "trap", color: 0x9fb3c8, cast: "glow", sound: "cast" },
-  special_tax: { target: "ownHq", color: 0xffd24a, cast: "coins", persist: "sparkle", sound: "cast" },
+  emergency_repair: { target: "target", color: 0x6ee7a0, cast: "repair", sound: "heal" },
+  salvo: { target: "ownShips", color: 0xff7a4a, cast: "volley", persist: "ember", sound: "volley" },
+  smoke: { target: "target", color: 0xe6ebf0, cast: "smoke", persist: "smoke", sound: "puff" },
+  boost: { target: "target", color: 0x6cc8ff, cast: "gust", persist: "wake", sound: "gust" },
+  armor_piercing: { target: "target", color: 0xffd24a, cast: "pierce", persist: "ember", sound: "pierce" },
+  supply_convoy: { target: "ownHq", color: 0xd08a4a, cast: "supply", sound: "thud" },
+  mine_laying: { target: "trap", color: 0x9fb3c8, cast: "minedrop", sound: "cast" },
+  special_tax: { target: "ownHq", color: 0xffd24a, cast: "coins", persist: "sparkle", sound: "coin" },
   // ---- フィールドカード
   fog: { target: "otherShips", color: 0xdfe6ee, cast: "mist", persist: "mist", tone: "fog", sound: "cast" },
   storm: { target: "otherShips", color: 0x3a4a66, cast: "rain", persist: "rain", tone: "storm", sound: "cast" },

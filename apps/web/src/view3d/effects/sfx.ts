@@ -3,7 +3,7 @@
  * 既定はオフ(スマホの周りへの配慮)。設定は端末ごとに localStorage に覚える。
  * ブラウザは「ユーザーの操作のあと」でないと音を出せないので、オンにしたボタン操作の中で AudioContext を作る。
  */
-export type SfxName = "fire" | "torpedo" | "hit" | "splash" | "mine" | "sink" | "blast" | "fall" | "tick" | "win" | "rare" | "cast";
+export type SfxName = "fire" | "torpedo" | "hit" | "splash" | "mine" | "sink" | "blast" | "fall" | "tick" | "win" | "rare" | "cast" | "heal" | "volley" | "puff" | "gust" | "pierce" | "thud" | "coin";
 
 export const SOUND_KEY = "kantai.sound";
 
@@ -24,7 +24,7 @@ export function saveSound(storage: Pick<Storage, "setItem"> | null, on: boolean)
 }
 
 /** 同じ音を鳴らす最短の間隔(秒)。連続爆発・何隻も沈むときに音が重なって割れないように */
-const MIN_GAP: Record<SfxName, number> = { fire: 0.08, torpedo: 0.2, hit: 0.07, splash: 0.12, mine: 0.2, sink: 0.4, blast: 0.12, fall: 1, tick: 0.035, win: 0.3, rare: 0.5, cast: 0.3 };
+const MIN_GAP: Record<SfxName, number> = { fire: 0.08, torpedo: 0.2, hit: 0.07, splash: 0.12, mine: 0.2, sink: 0.4, blast: 0.12, fall: 1, tick: 0.035, win: 0.3, rare: 0.5, cast: 0.3, heal: 0.4, volley: 0.4, puff: 0.4, gust: 0.4, pierce: 0.4, thud: 0.4, coin: 0.4 };
 
 export class Sfx {
   enabled = false;
@@ -82,6 +82,13 @@ export class Sfx {
       case "win": return this.chime(now, [660, 880], 0.14);
       case "rare": return this.chime(now, [523, 659, 784, 1047], 0.11);
       case "cast": return this.chime(now, [784, 1175, 1568], 0.06);
+      case "heal": return this.chime(now, [523, 659, 784, 1047], 0.09);
+      case "volley": return this.volley(now);
+      case "puff": return this.burst(now, 0.7, 0.45, "lowpass", 1800, 300, 0.6);
+      case "gust": return this.burst(now, 0.6, 0.4, "bandpass", 400, 2600, 1.4);
+      case "pierce": return this.pierce(now);
+      case "thud": return this.thud(now);
+      case "coin": return this.coin(now);
     }
   }
 
@@ -119,6 +126,32 @@ export class Sfx {
     o.connect(g).connect(this.out!);
     o.start(t);
     o.stop(t + dur + 0.05);
+  }
+
+  /** 一斉射撃: 少しずつずれた砲声 3 つ */
+  private volley(t: number): void {
+    this.fire(t, 0.85);
+    this.fire(t + 0.07, 0.7);
+    this.fire(t + 0.16, 0.85);
+  }
+
+  /** 徹甲弾: 鋭い高い擦れと短い金属音 */
+  private pierce(t: number): void {
+    this.burst(t, 0.22, 0.45, "bandpass", 5200, 1400, 3);
+    this.chime(t + 0.04, [2093], 0.05);
+  }
+
+  /** 補給の樽: 木の箱が桟橋に置かれる鈍い音を 3 回 */
+  private thud(t: number): void {
+    for (let i = 0; i < 3; i++) {
+      this.thump(t + i * 0.17, 0.12, 0.6, 180 - i * 15, 70);
+      this.burst(t + i * 0.17, 0.08, 0.25, "lowpass", 900, 200);
+    }
+  }
+
+  /** 金貨: 高い澄んだ音を重ねて 4 回 */
+  private coin(t: number): void {
+    [0, 0.09, 0.2, 0.31].forEach((d, i) => this.chime(t + d, [i % 2 ? 2093 : 2637], 0.05));
   }
 
   /** 砲声: 低いドンと、はじける高め・低めの雑音 */

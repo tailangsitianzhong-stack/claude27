@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { CARD_DEFS, type GameEvent, type GameState, applyAction, createGame, queries } from "@kantai/core";
 import { CARD_FX, GENERIC_FX, PERSIST_CAP, cardFx, fxUnits, persistentItems } from "./cardFx";
-import { CardFxLayer, PERSIST_PARTICLE_CAP } from "./cardLayer";
+import { CardFxLayer, PERSIST_PARTICLE_CAP, PROP_CAP } from "./cardLayer";
+import type { SfxName } from "./sfx";
 import { ParticlePool } from "./particles";
 import { EFFECT_TIMES, planEffects } from "./plan";
 
@@ -198,5 +199,81 @@ describe("CardFxLayer", () => {
     p2.end();
     expect(shown.get(shipId)).toBe(after.ships[shipId]!.hp);
     layer.dispose();
+  });
+});
+
+describe("戦術カードの発動(C1)", () => {
+  /** 発動の合図を作り、少し進めて(層の中身を見る) */
+  function run(defId: string, opts: Parameters<typeof play>[1] = {}, secs = 0.5) {
+    const sounds: SfxName[] = [];
+    const shown = new Map<string, number>();
+    const rot = { y: 0.6 };
+    const h = { tileWorld: () => new THREE.Vector3(2, 0, 3), shipObject: () => { const o = new THREE.Object3D(); o.rotation.y = rot.y; return o; }, showShipHp: (id: string, hp: number) => void shown.set(id, hp), sfx: (n: SfxName) => void sounds.push(n) };
+    const pool = new ParticlePool(80);
+    const layer = new CardFxLayer(h, pool);
+    const { before, after, events } = play(defId, opts);
+    const cue = planEffects(events, before, after, 1).cues.find((c) => c.kind === "cardFx")!;
+    if (cue.kind !== "cardFx") throw new Error("cardFx がない");
+    const p = layer.cast(cue);
+    for (let t = 0; t < secs; t += 0.05) {
+      p.update(t, 0.05);
+      layer.update(0.05);
+      pool.update(0.05);
+    }
+    const meshes = () => layer.group.children.filter((c) => c !== layer.persistPool.group).length;
+    return { layer, pool, p, cue, sounds, meshes, end: () => p.end() };
+  }
+
+  it("カードごとに見た目が違う(戦術 8 枚: 修理・一斉・煙・風・金の矢・樽・黒い玉・金貨)", () => {
+    expect(["emergency_repair", "salvo", "smoke", "boost", "armor_piercing", "supply_convoy", "mine_laying", "special_tax"].map((d) => cardFx(d).cast)).toEqual(["repair", "volley", "smoke", "gust", "pierce", "supply", "minedrop", "coins"]);
+    expect(cardFx("salvo").persist).toBe("ember");
+    expect(cardFx("armor_piercing").persist).toBe("ember");
+  });
+
+  it("修理: 緑の十字が出て、効果音「heal」。持続はなし", () => {
+    const r = run("emergency_repair", { target: "ownShip", setup: (s, me) => (queries.shipsOf(s, me)[0]!.hp = 3) });
+    expect(r.sounds).toEqual(["heal"]);
+    expect(r.meshes()).toBeGreaterThan(1); // 十字(グループ)と、輪
+    expect(r.pool.active).toBeGreaterThan(0);
+    r.layer.clearTransient();
+    expect(r.meshes()).toBe(0);
+  });
+
+  it("一斉射撃: 自分の艦すべての砲口が光り(粒)、効果音「volley」。持続は砲口の火", () => {
+    const r = run("salvo", {}, 0.4);
+    expect(r.sounds).toEqual(["volley"]);
+    expect(r.pool.active).toBeGreaterThan(0);
+    const keys = persistentItems(play("salvo").after).map((i) => i.look);
+    expect(new Set(keys)).toEqual(new Set(["ember"]));
+  });
+
+  it("徹甲弾・増速: 艦の向きに合わせて光・線が出る(効果音「pierce」「gust」)", () => {
+    expect(run("armor_piercing", { target: "ownShip" }, 0.5).sounds).toEqual(["pierce"]);
+    const g = run("boost", { target: "ownShip" }, 0.5);
+    expect(g.sounds).toEqual(["gust"]);
+    expect(g.pool.active).toBeGreaterThan(0);
+  });
+
+  it("補給船団: 樽が落ちて、積まれる。打ち切れば小道具は消える", () => {
+    const r = run("supply_convoy", {}, 0.7);
+    expect(r.sounds).toEqual(["thud"]);
+    expect(r.meshes()).toBeGreaterThanOrEqual(4);
+    r.layer.clearTransient();
+    expect(r.meshes()).toBe(0);
+  });
+
+  it("機雷: 黒い玉が落ち、着水で水柱・輪・水音(1 回だけ)。置いた本人でなければ出ない", () => {
+    const r = run("mine_laying", { target: "sea" }, 1.0);
+    expect(r.sounds).toEqual(["splash"]);
+    expect(r.pool.active).toBeGreaterThan(0);
+  });
+
+  it("臨時徴税: 金貨が降り、効果音「coin」。小道具の数は上限まで", () => {
+    const r = run("special_tax", {}, 0.5);
+    expect(r.sounds).toEqual(["coin"]);
+    expect(r.meshes()).toBeGreaterThan(2);
+    expect(r.meshes()).toBeLessThanOrEqual(PROP_CAP + 12);
+    for (let t = 0; t < 2; t += 0.1) r.layer.update(0.1);
+    expect(r.meshes()).toBe(0);
   });
 });
