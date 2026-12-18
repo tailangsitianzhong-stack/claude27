@@ -461,4 +461,4 @@ N5 の質問はすべて推奨のまま(亀甲船・ヴィクラント・パッ�
 
 - vitest 417 件・`tsc -b` 通過。サーバーの通信確認(`check-online.mjs`)すべて OK。
 - ブラウザ: nations・prep・icons・mobile・ui・game・ai・fog・cards・commander・online・privacy・chest-online・capture・view・anim・markers・hex・effects・detour・chest・chest2・chest3 すべて NG なし(mobile と ai は時間がかかるので 280 秒で回した)。
-- 10 か国・240 艦種の組み合わせは自己対戦 2000 試合(N8)で釣り合わせ済み。`RULES_VERSION` は 16(N6 から)。
+- 10 か国(国の汎用艦 40 隻・全 56 艦種)の組み合わせは自己対戦 2000 試合(N8)で釣り合わせ済み。`RULES_VERSION` は 16(N6 から)。
