@@ -3,7 +3,7 @@
  * 既定はオフ(スマホの周りへの配慮)。設定は端末ごとに localStorage に覚える。
  * ブラウザは「ユーザーの操作のあと」でないと音を出せないので、オンにしたボタン操作の中で AudioContext を作る。
  */
-export type SfxName = "fire" | "torpedo" | "hit" | "splash" | "mine" | "sink" | "blast" | "fall" | "tick" | "win" | "rare" | "cast" | "heal" | "volley" | "puff" | "gust" | "pierce" | "thud" | "coin" | "thunder" | "mist" | "calm";
+export type SfxName = "fire" | "torpedo" | "hit" | "splash" | "mine" | "sink" | "blast" | "fall" | "tick" | "win" | "rare" | "cast" | "heal" | "volley" | "puff" | "gust" | "pierce" | "thud" | "coin" | "thunder" | "mist" | "calm" | "warn" | "turret";
 
 export const SOUND_KEY = "kantai.sound";
 
@@ -24,7 +24,7 @@ export function saveSound(storage: Pick<Storage, "setItem"> | null, on: boolean)
 }
 
 /** 同じ音を鳴らす最短の間隔(秒)。連続爆発・何隻も沈むときに音が重なって割れないように */
-const MIN_GAP: Record<SfxName, number> = { fire: 0.08, torpedo: 0.2, hit: 0.07, splash: 0.12, mine: 0.2, sink: 0.4, blast: 0.12, fall: 1, tick: 0.035, win: 0.3, rare: 0.5, cast: 0.3, heal: 0.4, volley: 0.4, puff: 0.4, gust: 0.4, pierce: 0.4, thud: 0.4, coin: 0.4, thunder: 1.5, mist: 0.6, calm: 0.6 };
+const MIN_GAP: Record<SfxName, number> = { fire: 0.08, torpedo: 0.2, hit: 0.07, splash: 0.12, mine: 0.2, sink: 0.4, blast: 0.12, fall: 1, tick: 0.035, win: 0.3, rare: 0.5, cast: 0.3, heal: 0.4, volley: 0.4, puff: 0.4, gust: 0.4, pierce: 0.4, thud: 0.4, coin: 0.4, thunder: 1.5, mist: 0.6, calm: 0.6, warn: 0.6, turret: 0.5 };
 
 export class Sfx {
   enabled = false;
@@ -90,6 +90,8 @@ export class Sfx {
       case "thud": return this.thud(now);
       case "coin": return this.coin(now);
       case "thunder": return this.thunder(now, p);
+      case "warn": return this.warn(now);
+      case "turret": return this.turret(now);
       case "mist": return this.burst(now, 1.3, 0.3, "lowpass", 900, 220, 0.5);
       case "calm": return this.chime(now, [392, 494, 587, 784], 0.16);
     }
@@ -142,6 +144,18 @@ export class Sfx {
   private pierce(t: number): void {
     this.burst(t, 0.22, 0.45, "bandpass", 5200, 1400, 3);
     this.chime(t + 0.04, [2093], 0.05);
+  }
+
+  /** 鉄不足の警告: 下がる 2 音(低め) */
+  private warn(t: number): void {
+    this.chime(t, [440, 330], 0.2);
+  }
+
+  /** 主砲塔が光る: 金属の「ガチャ」と、澄んだ高い音 */
+  private turret(t: number): void {
+    this.burst(t, 0.09, 0.4, "bandpass", 2400, 900, 2.5);
+    this.thump(t, 0.1, 0.3, 320, 140);
+    this.chime(t + 0.1, [1319, 1760], 0.07);
   }
 
   /** 雷鳴: はじける音のあと、長く転がる低い響き */

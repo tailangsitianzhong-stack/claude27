@@ -36,7 +36,10 @@ export type FxLook =
   | "glow" | "mist" | "rain" | "calm" | "sparkle" | "smoke" | "wake" | "coins" | "shield"
   // C1 戦術カード: repair = 緑の十字と鉄の粒 / volley = 砲口の一斉の閃光 / pierce = 金の矢のような光 / gust = 艦尾へ流れる青い風の線
   // supply = 樽が桟橋に落ちる / minedrop = 黒い玉が落ちて水柱 / ember = 砲口の小さな火(持続)
-  | "repair" | "volley" | "pierce" | "gust" | "supply" | "minedrop" | "ember";
+  | "repair" | "volley" | "pierce" | "gust" | "supply" | "minedrop" | "ember"
+  // C3 フィールド: powder = 火薬の樽が母港の上に浮かぶ / goldglow = 金鉱山が順に金色に光り金貨が浮かぶ / pulse = 金鉱山の脈打つ光(持続)
+  // current = 艦の下を青い流れが走る / torpwake = 白い航跡の輪が広がる / turret = 主砲塔が金色に光る
+  | "powder" | "goldglow" | "pulse" | "current" | "torpwake" | "turret";
 
 export interface CardFx {
   target: FxTarget;
@@ -69,13 +72,13 @@ export const CARD_FX: Readonly<Record<string, CardFx>> = {
   fog: { target: "otherShips", color: 0xdfe6ee, cast: "mist", persist: "mist", tone: "fog", sound: "mist" },
   storm: { target: "otherShips", color: 0x3a4a66, cast: "rain", persist: "rain", tone: "storm" },
   calm: { target: "ownShips", color: 0xffe9a8, cast: "calm", persist: "calm", tone: "calm", sound: "calm" },
-  iron_shortage: { target: "none", color: 0xe0614a, cast: "glow", sound: "cast" },
-  powder_boom: { target: "ownHq", color: 0xff9a3c, cast: "sparkle", sound: "cast" },
-  golden_tide: { target: "ownGoldMines", color: 0xffd24a, cast: "coins", persist: "sparkle", sound: "cast" },
-  tidal_current: { target: "ownShips", color: 0x4aa8ff, cast: "wake", persist: "wake", sound: "cast" },
+  iron_shortage: { target: "none", color: 0xe0614a, cast: "glow", sound: "warn" },
+  powder_boom: { target: "ownHq", color: 0xff9a3c, cast: "powder", sound: "thud" },
+  golden_tide: { target: "ownGoldMines", color: 0xffd24a, cast: "goldglow", persist: "pulse", sound: "coin" },
+  tidal_current: { target: "ownShips", color: 0x4aa8ff, cast: "current", persist: "current", sound: "gust" },
   ceasefire: { target: "ownHq", color: 0xf4f6fa, cast: "shield", persist: "shield", sound: "cast" },
-  big_guns: { target: "ownBigGuns", color: 0xffb347, cast: "glow", persist: "sparkle", sound: "cast" },
-  torpedo_warfare: { target: "ownTorpedo", color: 0xe8f6ff, cast: "wake", persist: "wake", sound: "cast" },
+  big_guns: { target: "ownBigGuns", color: 0xffb347, cast: "turret", persist: "ember", sound: "turret" },
+  torpedo_warfare: { target: "ownTorpedo", color: 0xe8f6ff, cast: "torpwake", persist: "wake", sound: "splash" },
 };
 
 export const cardFx = (defId: string): CardFx => CARD_FX[defId] ?? GENERIC_FX;

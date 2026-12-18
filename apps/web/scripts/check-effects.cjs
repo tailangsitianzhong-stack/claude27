@@ -271,6 +271,36 @@ function setup(hp) {
       expect("空気は凪", await p.evaluate(() => window.__kantai.view.weather.target), "calm");
     }
   }
+
+  // 12. フィールドカード(M14 C3): 各カードの発動・持続・市場の色
+  const setHand = (defId) => p.evaluate((defId) => {
+    const k = window.__kantai, t = k.truth, me = t.turnOrder[t.turnIndex];
+    for (const st of new Set([t, k.state])) {
+      st.cards.f9 = { id: "f9", defId }; st.players[me].hand = ["f9"]; st.players[me].resources = { gold: 300, iron: 50, powder: 50 };
+      for (const m of Object.values(st.mines)) if (m.kind === "gold") m.owner = me;
+    }
+    return me;
+  }, defId);
+  const fields = [["powder_boom", true, null], ["golden_tide", true, "golden_tide|m:"], ["tidal_current", true, "tidal_current|s:"], ["torpedo_warfare", true, "torpedo_warfare|s:"], ["ceasefire", true, "ceasefire|hq:"], ["iron_shortage", false, null]];
+  for (const [card, cast, persist] of fields) {
+    await p.goto("http://localhost:5199/?debug&seed=7&n=2&anim=0.6");
+    await p.waitForFunction(() => window.__kantai);
+    await p.waitForTimeout(800);
+    const me = await setHand(card);
+    expect(`${card}: 出せる`, await p.evaluate((me) => window.__kantai.dispatch({ type: "PlayCard", player: me, cardId: "f9" }), me), null);
+    expect(`${card}: 予定`, await p.evaluate(() => window.__kantai.view.lastEffects.cues.map((c) => c.kind)), cast ? ["cardCast", "cardFx"] : ["cardCast"]);
+    await p.waitForTimeout(3500);
+    expect(`${card}: 小道具は残らない`, await p.evaluate(() => window.__kantai.view.effects.cards.props.length), 0);
+    const ks = await p.evaluate(() => window.__kantai.view.persistentKeys());
+    if (persist) expect(`${card}: 持続の演出`, ks.length > 0 && ks.every((k) => k.startsWith(persist)), true);
+    else expect(`${card}: 持続の演出なし`, ks, []);
+    // 市場の色: 鉄不足は相手(次の手番)の鉄の買う行が赤、火薬景気は出した本人の火薬の買う行が緑
+    if (card === "iron_shortage" || card === "powder_boom") {
+      if (card === "iron_shortage") await p.evaluate((me) => window.__kantai.dispatch({ type: "EndTurn", player: me }), me);
+      await p.click("#shop button[data-tab=market]");
+      expect(`${card}: 市場の行の色`, await p.locator(card === "iron_shortage" ? "#shop .mrow.bad" : "#shop .mrow.good").count(), 1);
+    }
+  }
   expect("エラーなし", errs, []);
   await b.close();
   if (failed) process.exit(1);

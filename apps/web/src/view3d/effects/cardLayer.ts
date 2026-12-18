@@ -35,7 +35,7 @@ export const CAST_UNIT_CAP = 12;
 /** 持続の演出が消えるまでの時間(秒) */
 const FADE_OUT = 0.8;
 /** 持続の粒子を出す間隔(秒)。1 か所あたり */
-const EMIT_EVERY: Record<FxLook, number> = { glow: 0.5, mist: 0.7, rain: 0.08, calm: 0.45, sparkle: 0.55, smoke: 0.35, wake: 0.22, coins: 0.6, shield: 0.9, repair: 0.55, volley: 0.5, pierce: 0.55, gust: 0.3, supply: 0.6, minedrop: 0.6, ember: 0.28 };
+const EMIT_EVERY: Record<FxLook, number> = { glow: 0.5, mist: 0.7, rain: 0.08, calm: 0.45, sparkle: 0.55, smoke: 0.35, wake: 0.22, coins: 0.6, shield: 0.9, repair: 0.55, volley: 0.5, pierce: 0.55, gust: 0.3, supply: 0.6, minedrop: 0.6, ember: 0.28, powder: 0.6, goldglow: 0.5, pulse: 0.45, current: 0.16, torpwake: 0.3, turret: 0.5 };
 
 /** 小さな立体(十字・樽・玉・水柱・金貨)。発動の間だけ出す。上限 */
 export const PROP_CAP = 32;
@@ -362,6 +362,19 @@ export class CardFxLayer {
         }
         break;
       }
+      case "pulse": {
+        // 金鉱山がゆっくり金色に脈打つ(加算の光の玉)
+        const map = softTexture();
+        const m = new THREE.SpriteMaterial({ color: item.color, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, ...(map ? { map } : {}) });
+        const sp = new THREE.Sprite(m);
+        sp.scale.set(1.5, 1.0, 1);
+        sp.position.y = 0.3;
+        sp.raycast = () => {};
+        sp.renderOrder = 6;
+        g.add(sp);
+        mats.push({ m, base: 0.5 });
+        break;
+      }
       default:
         return null;
     }
@@ -380,6 +393,7 @@ export class CardFxLayer {
           return 0.85 + 0.15 * Math.sin(t * 0.7 + seed);
         }
         if (look === "calm") return 0.7 + 0.3 * Math.sin(t * 1.3 + seed);
+        if (look === "pulse") return 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t * 1.8 + seed));
         return 1;
       },
     };
@@ -463,6 +477,18 @@ export class CardFxLayer {
         P.spawn({ pos: at.clone().addScaledVector(fwd, -back).add(jitter(0.18)).setY(at.y + 0.04), vel: fwd.clone().multiplyScalar(-0.25), life: 1.2, size0: 0.08, size1: 0.22, color: c, ...fadeInOut(0.55) });
         return;
       }
+      case "pulse": {
+        // 金鉱山の上にときどき浮かぶ金の粒(光の脈は置物)
+        P.spawn({ pos: at.clone().add(jitter(0.5)).setY(at.y + 0.3), vel: new THREE.Vector3(0, 0.3, 0), life: 1.2, size0: 0.07, size1: 0.04, color: c, additive: true, ...fadeInOut(0.8) });
+        return;
+      }
+      case "current": {
+        // 艦の下を前へゆるやかに流れる青い線
+        const fwd = this.forward(item.unit);
+        const side = new THREE.Vector3(-fwd.z, 0, fwd.x);
+        P.spawn({ pos: at.clone().addScaledVector(fwd, -0.9).addScaledVector(side, (r() - 0.5) * 0.9).setY(at.y + 0.04), vel: fwd.clone().multiplyScalar(1.5), life: 1.2, size0: 0.07, size1: 0.1, aspect: 0.6, color: c, additive: true, ...fadeInOut(0.55) });
+        return;
+      }
       case "ember": {
         // 砲口の小さな火(揺れる)
         const fwd = this.forward(item.unit);
@@ -495,7 +521,7 @@ export class CardFxLayer {
     const j = (sz: number) => V((r() - 0.5) * sz, 0, (r() - 0.5) * sz);
     const c = cue.color;
     /** 輪の大きさ(始め・終わり)。null = 輪なし */
-    const RING: Partial<Record<FxLook, [number, number] | null>> = { mist: [0.15, 1.1], rain: [0.15, 1.1], volley: [0.2, 1.0], pierce: [0.15, 0.5], gust: null, minedrop: null, repair: [0.15, 0.7], supply: [0.2, 0.8], coins: [0.2, 0.8] };
+    const RING: Partial<Record<FxLook, [number, number] | null>> = { mist: [0.15, 1.1], rain: [0.15, 1.1], volley: [0.2, 1.0], pierce: [0.15, 0.5], gust: null, minedrop: null, repair: [0.15, 0.7], supply: [0.2, 0.8], coins: [0.2, 0.8], powder: [0.2, 0.8], goldglow: null, current: null, torpwake: null, turret: [0.1, 0.5], shield: [0.3, 1.5] };
 
     const start = () => {
       started = true;
@@ -508,6 +534,43 @@ export class CardFxLayer {
         switch (cue.look) {
           case "repair":
             this.addCross(at, c, 0.05 + i * 0.05);
+            return;
+          case "powder": {
+            // 火薬の樽が母港の上にふわりと浮かび、火花が散る
+            for (let m = 0; m < 3; m++) this.floatBarrel(at, V((m - 1) * 0.35, 0, ((m * 7) % 3 - 1) * 0.15), 0.05 + m * 0.18, c);
+            for (let m = 0; m < 8; m++) P.spawn({ pos: at.clone().add(j(0.8)).setY(at.y + 0.5 + r() * 0.3), vel: V((r() - 0.5) * 0.4, 0.5 + r() * 0.4, (r() - 0.5) * 0.4), life: 0.8, size0: 0.08, size1: 0.02, color: 0xffd080, color1: c, additive: true, opacity0: 1, opacity1: 0, delay: 0.1 + r() * 0.5 });
+            return;
+          }
+          case "goldglow": {
+            // 鉱山が順番に金色に光り、金貨が浮かぶ
+            const d = i * 0.25;
+            this.ring(at.clone().setY(at.y + 0.03), 0.15, 1.1, 0.9, c, d);
+            P.spawn({ pos: at.clone().setY(at.y + 0.4), life: 0.7, size0: 0.8, size1: 1.8, color: 0xfff1b0, color1: c, additive: true, opacity0: 0.9, opacity1: 0, delay: d });
+            for (let m = 0; m < 4; m++) P.spawn({ pos: at.clone().add(j(0.5)).setY(at.y + 0.3), vel: V((r() - 0.5) * 0.2, 0.7 + r() * 0.3, (r() - 0.5) * 0.2), life: 1.0, size0: 0.14, size1: 0.1, color: 0xffd24a, color1: 0xfff1b0, additive: true, opacity0: 1, opacity1: 0, delay: d + m * 0.1 });
+            return;
+          }
+          case "current": {
+            // 艦の下を青い流れの帯が 艦首へ向かって走る
+            const side = V(-fwd.z, 0, fwd.x);
+            for (let m = 0; m < 12; m++) P.spawn({ pos: at.clone().addScaledVector(fwd, -1.0).addScaledVector(side, (r() - 0.5) * 0.9).setY(at.y + 0.04), vel: fwd.clone().multiplyScalar(2.6), life: 0.8, size0: 0.1, size1: 0.14, aspect: 0.5, color: 0xcfeaff, color1: c, additive: true, opacity0: 0.8, opacity1: 0, delay: r() * 0.5 });
+            return;
+          }
+          case "torpwake": {
+            // 白い航跡の輪が 3 つ続けて広がり、艦尾に白い泡の筋
+            for (let m = 0; m < 3; m++) this.ring(at.clone().setY(at.y + 0.03), 0.1, 0.9 + m * 0.2, 0.9, c, i * 0.05 + m * 0.18);
+            for (let m = 0; m < 8; m++) P.spawn({ pos: at.clone().addScaledVector(fwd, -0.3 - m * 0.12).add(j(0.1)).setY(at.y + 0.04), vel: fwd.clone().multiplyScalar(-0.5), life: 0.9, size0: 0.1, size1: 0.26, color: c, opacity0: 0.85, opacity1: 0, delay: m * 0.04 });
+            return;
+          }
+          case "turret": {
+            // 主砲塔が 2 度ぴかっと金色に光る
+            const turret = at.clone().addScaledVector(fwd, 0.15).setY(at.y + 0.38);
+            for (let m = 0; m < 2; m++) P.spawn({ pos: turret, life: 0.35, size0: 0.4, size1: 1.1, color: 0xfff1b0, color1: c, additive: true, opacity0: 1, opacity1: 0, delay: m * 0.3 });
+            for (let m = 0; m < 6; m++) P.spawn({ pos: turret.clone().add(j(0.2)), vel: V((r() - 0.5) * 0.8, 0.5 + r() * 0.5, (r() - 0.5) * 0.8), life: 0.7, size0: 0.08, size1: 0.02, color: c, additive: true, opacity0: 1, opacity1: 0, delay: r() * 0.5 });
+            return;
+          }
+          case "shield":
+            // 平和の膜がふわっと広がる: 白い光が母港から湧く
+            for (let m = 0; m < 10; m++) P.spawn({ pos: at.clone().add(j(1.4)).setY(at.y + 0.2 + r() * 0.5), vel: V(0, 0.3 + r() * 0.3, 0), life: 1.2, size0: 0.06, size1: 0.18, color: c, additive: true, opacity0: 0.9, opacity1: 0, delay: r() * 0.6 });
             return;
           case "mist":
             // 艦の周りに白い霧がふくらむ
@@ -593,6 +656,11 @@ export class CardFxLayer {
         case "supply":
         case "minedrop":
         case "coins":
+        case "powder":
+        case "goldglow":
+        case "current":
+        case "torpwake":
+        case "turret":
           return; // 始めに出す立体と粒だけ
         default:
           // glow / sparkle / calm / shield: 立ちのぼる光の粒
@@ -672,6 +740,17 @@ export class CardFxLayer {
     });
   }
 
+  /** 火薬の樽: 母港の上にふわりと浮かび上がり、ゆらゆら揺れてから薄れる */
+  private floatBarrel(at: THREE.Vector3, off: THREE.Vector3, delay: number, color: number): void {
+    const x = at.x + off.x, z = at.z + off.z, y0 = at.y + 0.45;
+    const ph = this.rnd() * 6;
+    this.addProp(getBarrel(), color, new THREE.Vector3(1.1, 1.1, 1.1), delay, 1.3, (k, o, mat) => {
+      o.position.set(x, y0 + Math.min(1, k * 2.5) * 0.35 + Math.sin(k * 7 + ph) * 0.03, z);
+      o.rotation.set(Math.sin(k * 5 + ph) * 0.25, k * 2, Math.cos(k * 4 + ph) * 0.2);
+      mat.opacity = k < 0.2 ? k / 0.2 : k < 0.75 ? 1 : (1 - k) / 0.25;
+    });
+  }
+
   /** 黒い玉が落ちて水に沈み、水柱が小さく上がる */
   private dropMine(at: THREE.Vector3, delay: number): void {
     const x = at.x, z = at.z, y0 = at.y + 0.05;
@@ -713,20 +792,23 @@ export class CardFxLayer {
   }
 
   /** 水面に広がる輪 */
-  private ring(at: THREE.Vector3, r0: number, r1: number, life: number, color: number): void {
-    if (this.rings.length >= 16) return;
+  private ring(at: THREE.Vector3, r0: number, r1: number, life: number, color: number, delay = 0): void {
+    if (this.rings.length >= 24) return;
     const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.7, depthWrite: false, side: THREE.DoubleSide });
     const mesh = new THREE.Mesh(getRing(), mat);
     mesh.position.copy(at);
     mesh.renderOrder = 5;
     mesh.raycast = () => {};
+    mesh.visible = delay <= 0;
     this.group.add(mesh);
-    this.rings.push({ mesh, age: 0, life, r0, r1 });
+    this.rings.push({ mesh, age: -delay, life, r0, r1 });
   }
 
   private tickRings(dt: number): void {
     for (const g of [...this.rings]) {
       g.age += dt;
+      if (g.age < 0) continue;
+      g.mesh.visible = true;
       const k = g.age / g.life;
       if (k >= 1) {
         this.dropRing(g);

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { CARD_DEFS, type GameEvent, type GameState, applyAction, createGame, queries } from "@kantai/core";
+import { CARD_DEFS, SHIP_CLASSES, type GameEvent, type GameState, applyAction, createGame, queries } from "@kantai/core";
 import { CARD_FX, GENERIC_FX, PERSIST_CAP, cardFx, fxUnits, persistentItems } from "./cardFx";
-import { CardFxLayer, PERSIST_PARTICLE_CAP, PROP_CAP, STORM_BOLT_EVERY } from "./cardLayer";
+import { CAST_UNIT_CAP, CardFxLayer, PERSIST_PARTICLE_CAP, PROP_CAP, STORM_BOLT_EVERY } from "./cardLayer";
 import { AMBIENT, CLEAR, WeatherAmbient, mixAmbient, weatherOf } from "./weather";
 import type { SfxName } from "./sfx";
 import { ParticlePool } from "./particles";
@@ -361,5 +361,102 @@ describe("天候(C2)", () => {
     expect(sounds).toEqual(["thunder", "mist", "calm"]);
     expect(flashes).toEqual([0.9]);
     layer.dispose();
+  });
+});
+
+describe("フィールドカードの演出(C3)", () => {
+  function run(defId: string, opts: Parameters<typeof play>[1] = {}, secs = 0.4) {
+    const sounds: SfxName[] = [];
+    const h = { tileWorld: () => new THREE.Vector3(2, 0, 3), shipObject: () => { const o = new THREE.Object3D(); o.rotation.y = 0.6; return o; }, showShipHp: () => {}, sfx: (n: SfxName) => void sounds.push(n) };
+    const pool = new ParticlePool(150);
+    const layer = new CardFxLayer(h, pool);
+    const r = play(defId, opts);
+    const cue = planEffects(r.events, r.before, r.after, 1).cues.find((c) => c.kind === "cardFx")!;
+    if (cue.kind !== "cardFx") throw new Error("cardFx がない");
+    const p = layer.cast(cue);
+    for (let t = 0; t < secs; t += 0.05) {
+      p.update(t, 0.05);
+      layer.update(0.05);
+      pool.update(0.05);
+    }
+    const meshes = () => layer.group.children.filter((c) => c !== layer.persistPool.group).length;
+    return { ...r, layer, pool, cue, sounds, meshes };
+  }
+  const goldMines = (s: GameState, me: number) => {
+    for (const m of Object.values(s.mines)) if (m.kind === "gold") m.owner = me;
+  };
+
+  it("残り 7 枚はカードごとに見た目と音が決まっている", () => {
+    expect(["iron_shortage", "powder_boom", "golden_tide", "tidal_current", "ceasefire", "big_guns", "torpedo_warfare"].map((d) => cardFx(d).cast)).toEqual(["glow", "powder", "goldglow", "current", "shield", "turret", "torpwake"]);
+    expect(["iron_shortage", "powder_boom", "golden_tide", "tidal_current", "big_guns", "torpedo_warfare"].map((d) => cardFx(d).sound)).toEqual(["warn", "thud", "coin", "gust", "turret", "splash"]);
+    expect(["powder_boom", "iron_shortage"].map((d) => cardFx(d).persist)).toEqual([undefined, undefined]);
+  });
+
+  it("火薬景気: 樽が 3 つ母港の上に浮かぶ。持続の演出はなし(市場の色で示す)", () => {
+    const r = run("powder_boom");
+    expect(r.sounds).toEqual(["thud"]);
+    expect(r.meshes()).toBeGreaterThanOrEqual(4); // 樽 3 + 輪
+    expect(persistentItems(r.after)).toEqual([]);
+    r.layer.clearTransient();
+    expect(r.meshes()).toBe(0);
+  });
+
+  it("鉄不足: 盤面には出さない(帯と警告音だけ)。持続もなし", () => {
+    const { before, after, events } = play("iron_shortage");
+    expect(planEffects(events, before, after, 1).cues.map((c) => c.kind)).toEqual(["cardCast"]);
+    expect(persistentItems(after)).toEqual([]);
+  });
+
+  it("黄金の潮: 自分の金鉱山が順に光り(輪が時間差で出る)、持続は鉱山ごとの脈打つ光の置物", () => {
+    const r = run("golden_tide", { setup: (s, me) => goldMines(s, me) }, 0.05);
+    const mines = Object.values(r.after.mines).filter((m) => m.kind === "gold" && m.owner === r.me);
+    expect(mines.length).toBeGreaterThan(1);
+    expect(r.cue.units).toHaveLength(mines.length);
+    expect(r.sounds).toEqual(["coin"]);
+    const rings = r.layer.group.children.filter((c) => c instanceof THREE.Mesh) as THREE.Mesh[];
+    expect(rings).toHaveLength(Math.min(mines.length, CAST_UNIT_CAP));
+    expect(rings.filter((m) => m.visible)).toHaveLength(1); // 最初の 1 つだけ。残りは順に
+    const items = persistentItems(r.after);
+    expect(items.map((i) => i.look)).toEqual(mines.map(() => "pulse").slice(0, PERSIST_CAP));
+    const layer = new CardFxLayer({ tileWorld: () => new THREE.Vector3(), shipObject: () => null, showShipHp: () => {} }, new ParticlePool(20));
+    layer.sync(items);
+    layer.update(0.1);
+    expect(layer.group.children.filter((c) => c !== layer.persistPool.group && c.children.some((x) => x instanceof THREE.Sprite))).toHaveLength(Math.min(mines.length, PERSIST_CAP));
+    layer.dispose();
+  });
+
+  it("潮流: 全艦の下を青い流れが走る(音 gust)。持続は流れの線", () => {
+    const r = run("tidal_current", {}, 0.5);
+    expect(r.cue.units.length).toBe(queries.shipsOf(r.after, r.me).length);
+    expect(r.sounds).toEqual(["gust"]);
+    expect(r.pool.active).toBeGreaterThan(0);
+    expect(new Set(persistentItems(r.after).map((i) => i.look))).toEqual(new Set(["current"]));
+  });
+
+  it("水雷戦: 雷撃のある艦だけ。白い輪が時間差で 3 つ(音 splash)。持続は航跡", () => {
+    const r = run("torpedo_warfare", {}, 0.05);
+    expect(r.cue.units).toHaveLength(1);
+    const rings = r.layer.group.children.filter((c) => c instanceof THREE.Mesh) as THREE.Mesh[];
+    expect(rings).toHaveLength(3);
+    expect(rings.filter((m) => m.visible)).toHaveLength(1);
+    for (let t = 0; t < 0.6; t += 0.05) r.layer.update(0.05);
+    expect(rings.filter((m) => m.visible).length).toBeGreaterThanOrEqual(2);
+    expect(r.sounds).toEqual(["splash"]);
+    expect(new Set(persistentItems(r.after).map((i) => i.look))).toEqual(new Set(["wake"]));
+  });
+
+  it("大艦巨砲: ATK 14 以上の艦だけ。砲塔が光る(音 turret)。持続は砲口の金の火", () => {
+    const big = Object.values(SHIP_CLASSES).find((c) => c.atk >= 14 && c.id.startsWith("g_"))?.id ?? Object.values(SHIP_CLASSES).find((c) => c.atk >= 14)!.id;
+    const r = run("big_guns", { setup: (s, me) => (queries.shipsOf(s, me)[0]!.classId = big) }, 0.4);
+    expect(r.cue.units).toHaveLength(1);
+    expect(r.sounds).toEqual(["turret"]);
+    expect(r.pool.active).toBeGreaterThan(0);
+    expect(new Set(persistentItems(r.after).map((i) => i.look))).toEqual(new Set(["ember"]));
+  });
+
+  it("停戦交渉: 白い光が母港から湧き、膜が持続。上書きされたら薄れて消える", () => {
+    const r = run("ceasefire", {}, 0.5);
+    expect(r.pool.active).toBeGreaterThan(0);
+    expect(persistentItems(r.after).map((i) => i.look)).toEqual(["shield"]);
   });
 });

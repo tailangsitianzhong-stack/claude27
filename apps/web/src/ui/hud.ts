@@ -209,8 +209,15 @@ export class Hud {
     const qtyBtns = [1, 5, 10, 25]
       .map((n) => `<button data-act="qty" data-n="${n}" class="${q === n ? "on" : ""}">×${n}</button>`)
       .join("");
+    // 場のカードの影響を受けている取引は色で示す(鉄不足 = 相手の鉄の値段が赤、火薬景気 = 持ち主の火薬が緑)
+    const fieldHit = (act: string): string => {
+      const f = state.field;
+      if (f?.defId === "iron_shortage" && f.owner !== pid && act === "buy-iron") return " bad";
+      if (f?.defId === "powder_boom" && f.owner === pid && act === "buy-powder") return " good";
+      return "";
+    };
     const row = (label: string, price: string, act: string, enabled: boolean, extra = "") =>
-      `<div class="mrow"><span>${label}</span><small>${price}</small>
+      `<div class="mrow${fieldHit(act)}"><span>${label}</span><small>${price}</small>
         <button data-act="${act}" ${enabled ? "" : "disabled"}>${extra}</button></div>`;
     const ironP = marketPrice(state, "iron", pid), powP = marketPrice(state, "powder", pid);
     const v = (id: string, n: number) => iconValue(id, n, { size: 18 });
