@@ -25,7 +25,8 @@ export type Mod =
   | { on: "allyAttack"; radius: number; when?: Cond[]; atk?: number }
   | { on: "allyDefend"; radius: number; when?: Cond[]; arm?: number; factor?: number }
   | { on: "stats"; mov?: number; rng?: number; powder?: number }
-  | { on: "moveCost"; terrain: Terrain; set?: number; max?: number; add?: number }
+  /** 移動コスト。hulls = その種類の艦だけ(フランス「沿岸機動」) */
+  | { on: "moveCost"; terrain: Terrain; set?: number; max?: number; add?: number; hulls?: HullType[] }
   | { on: "splash"; factor: number }
   | { on: "untargetable" }
   | { on: "moveAfterAction" }

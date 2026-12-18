@@ -39,7 +39,7 @@ export const NATION_DEFS: readonly NationDef[] = [
     name: "米国",
     theme: "量産と補給(安く造れ、火薬が少なくて済む。1 隻の攻撃力は低め)",
     ships: ships("us"),
-    passive: { name: "量産", player: [{ on: "buildCost", rate: 0.85, generalOnly: true }], text: "自国の 4 艦の建造費 −15%。" },
+    passive: { name: "量産", player: [{ on: "buildCost", rate: 0.9, generalOnly: true }], text: "自国の 4 艦の建造費 −10%。" },
     colors: ["#1f3a68", "#f4f1ea"],
   },
   {
@@ -63,7 +63,7 @@ export const NATION_DEFS: readonly NationDef[] = [
     name: "フランス",
     theme: "速さと大型駆逐艦(足が速く駆逐艦が強い。耐久は低め)",
     ships: ships("fr"),
-    passive: { name: "沿岸機動", ship: [{ on: "moveCost", terrain: "shoal", max: 1 }], text: "自艦の浅瀬の移動コストが 1。" },
+    passive: { name: "沿岸機動", ship: [{ on: "moveCost", terrain: "shoal", max: 1, hulls: ["patrol", "destroyer"] }], text: "自国の哨戒艇・駆逐艦の浅瀬の移動コストが 1。" },
     colors: ["#2a4f9c", "#f4f1ea"],
   },
   {
@@ -77,9 +77,9 @@ export const NATION_DEFS: readonly NationDef[] = [
   {
     id: "RU",
     name: "ソ連",
-    theme: "数と防衛(安く造れ、近くの撃ち合いに強い。足は遅め)",
+    theme: "数と防衛(安く造れ、戦艦が硬い。足は遅め)",
     ships: ships("ru"),
-    passive: { name: "粘り強さ", ship: [{ on: "defend", when: [{ distance: { max: 2 } }], arm: 1 }], text: "距離 2 以内から受ける攻撃に ARM+1。" },
+    passive: { name: "大量建造", player: [{ on: "buildCost", rate: 0.95, generalOnly: true }], text: "自国の 4 艦の建造費 −5%。" },
     colors: ["#7a1f2b", "#f4f1ea"],
   },
   {
@@ -93,7 +93,7 @@ export const NATION_DEFS: readonly NationDef[] = [
   {
     id: "KR",
     name: "韓国",
-    theme: "高性能な小型艦(質が高いぶん高価。戦艦の射程は短い)",
+    theme: "高性能な艦(質が高いぶん高価。戦艦は装甲が厚い)",
     ships: ships("kr"),
     passive: { name: "探索の国", player: [{ on: "chest", blueprint: 5 }], text: "宝箱で設計図が出る確率 +5%。" },
     colors: ["#1f7a7a", "#f4f1ea"],

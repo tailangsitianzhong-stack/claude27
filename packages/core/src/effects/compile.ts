@@ -142,10 +142,11 @@ export function compileMods(label: string, mods: readonly Mod[]): ModifierSource
     };
   }
   if (moveCost.length) {
-    src.moveCost = (_ship, terrain, base) => {
+    src.moveCost = (ship, terrain, base) => {
       let cost = base;
       for (const m of moveCost) {
         if (m.terrain !== terrain) continue;
+        if (m.hulls && !m.hulls.includes(getShipClass(ship.classId)?.model.hull ?? "battleship")) continue;
         if (m.set !== undefined) cost = m.set;
         if (m.max !== undefined) cost = Math.min(cost, m.max);
         if (m.add !== undefined) cost += m.add;

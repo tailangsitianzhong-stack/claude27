@@ -126,10 +126,10 @@ describe("国のパッシブと特性", () => {
     expect(atk).toContainEqual({ source: "雷撃", value: 6 });
   });
 
-  it("米国「量産」: 自国の 4 艦の建造費 −15%。名艦には効かない", () => {
+  it("米国「量産」: 自国の 4 艦の建造費 −10%。名艦には効かない", () => {
     const s = openSea(["US", "UK"]);
     const c = SHIP_CLASSES.us_battleship!;
-    expect(buildCost(s, 0, c)).toEqual({ iron: Math.floor(c.cost.iron * 0.85), gold: Math.floor(c.cost.gold * 0.85) });
+    expect(buildCost(s, 0, c)).toEqual({ iron: Math.floor(c.cost.iron * 0.9), gold: Math.floor(c.cost.gold * 0.9) });
     expect(buildCost(s, 0, SHIP_CLASSES.yamato!)).toEqual(SHIP_CLASSES.yamato!.cost);
     expect(buildCost(s, 1, SHIP_CLASSES.uk_battleship!)).toEqual(SHIP_CLASSES.uk_battleship!.cost);
   });
@@ -156,13 +156,15 @@ describe("国のパッシブと特性", () => {
     expect(r.state.ships[t.id]).toBeUndefined();
     expect(r.state.players[0]!.resources.gold).toBe(gold + 5);
   });
-  it("フランス「沿岸機動」: 自艦の浅瀬の移動コストが 1(相手は 2 のまま)", () => {
+  it("フランス「沿岸機動」: 自国の哨戒艇・駆逐艦の浅瀬の移動コストが 1(巡洋艦・戦艦と相手は 2 のまま)", () => {
     const s = openSea(["FR", "JP"]);
     s.map.terrain[5 * s.map.size + 6] = "shoal";
-    const a = put(s, 0, "fr_cruiser", { x: 5, y: 5 });
-    const b = put(s, 1, "jp_cruiser", { x: 7, y: 5 });
+    const a = put(s, 0, "fr_destroyer", { x: 5, y: 5 });
+    const c = put(s, 0, "fr_cruiser", { x: 6, y: 6 });
+    const b = put(s, 1, "jp_destroyer", { x: 7, y: 5 });
     expect(tileCost(s, a, { x: 6, y: 5 })).toBe(1);
     expect(tileCost(s, b, { x: 6, y: 5 })).toBe(2);
+    expect(tileCost(s, c, { x: 6, y: 5 })).toBe(2);
   });
 
   it("イタリア「遠距離砲戦」: ちょうど最大射程の攻撃だけ ATK+1", () => {
@@ -174,13 +176,12 @@ describe("国のパッシブと特性", () => {
     expect(atkOf(s, a, at2).breakdown.atk.some((m) => m.source === "遠距離砲戦")).toBe(false);
   });
 
-  it("ソ連「粘り強さ」: 距離 2 以内から受ける攻撃に ARM+1。距離 3 には効かない", () => {
+  it("ソ連「大量建造」: 自国の 4 艦の建造費 −5%。名艦には効かない", () => {
     const s = openSea(["RU", "JP"]);
-    const d = put(s, 0, "ru_battleship", { x: 5, y: 5 });
-    const near = put(s, 1, "jp_cruiser", { x: 7, y: 5 });
-    const far = put(s, 1, "jp_cruiser", { x: 5, y: 8 });
-    expect(atkOf(s, near, d).breakdown.arm).toContainEqual({ source: "粘り強さ", value: 1 });
-    expect(atkOf(s, far, d).breakdown.arm.some((m) => m.source === "粘り強さ")).toBe(false);
+    const c = SHIP_CLASSES.ru_battleship!;
+    expect(buildCost(s, 0, c)).toEqual({ iron: Math.floor(c.cost.iron * 0.95), gold: Math.floor(c.cost.gold * 0.95) });
+    expect(buildCost(s, 0, SHIP_CLASSES.yamato!)).toEqual(SHIP_CLASSES.yamato!.cost);
+    expect(buildCost(s, 1, SHIP_CLASSES.jp_battleship!)).toEqual(SHIP_CLASSES.jp_battleship!.cost);
   });
 
   it("中国「人海」: 自国の哨戒艇・駆逐艦だけ建造費 −15%", () => {
