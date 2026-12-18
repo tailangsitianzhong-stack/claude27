@@ -5,6 +5,7 @@ import type { SfxName } from "./sfx";
 import { ParticlePool, softTexture } from "./particles";
 import type { Cue, EffectPlan, UnitRef } from "./plan";
 import { CHEST_COLORS } from "../palette";
+import { CardFxLayer } from "./cardLayer";
 
 /** 演出が盤面に触るための窓口(GameView が用意する) */
 export interface EffectsHost {
@@ -24,6 +25,8 @@ export interface EffectsHost {
   cameraTo?(tile: Coord, distance: number): () => void;
   /** 「◯◯の母港が陥落」の帯を出す */
   announceHqFall?(owner: number): void;
+  /** カードを出した帯(誰が・何を。docs/m14-card-effects.md の①) */
+  announceCard?(player: number, defId: string): void;
   /** 効果音(設定がオフなら何もしない) */
   sfx?(name: SfxName, power?: number): void;
   /** 艦の模型の全長(砲口の位置の見積もり用) */
@@ -93,6 +96,8 @@ export class EffectsLayer {
   readonly group = new THREE.Group();
   readonly particles = new ParticlePool();
   readonly texts = new DamageTexts();
+  /** カードの発動と持続の演出(docs/m14-card-effects.md) */
+  readonly cards: CardFxLayer;
   private transients: Transient[] = [];
   private runs: Run[] = [];
   private last: number | null = null;
@@ -101,6 +106,8 @@ export class EffectsLayer {
   constructor(private host: EffectsHost) {
     this.group.add(this.particles.group);
     this.group.add(this.texts.group);
+    this.cards = new CardFxLayer(host, this.particles);
+    this.group.add(this.cards.group);
   }
 
   /** 予定を再生する。全部終わったら(または打ち切られたら)解決する */
@@ -136,6 +143,7 @@ export class EffectsLayer {
     }
     this.particles.update(dt);
     this.texts.update(dt);
+    this.cards.update(dt);
     this.tickTransients(dt);
     if (dt > 0) {
       this.damageSmoke(dt);
@@ -155,6 +163,7 @@ export class EffectsLayer {
     }
     this.particles.clear();
     this.texts.clear();
+    this.cards.clearTransient();
     for (const t of [...this.transients]) this.dropTransient(t);
   }
 
@@ -162,6 +171,7 @@ export class EffectsLayer {
     this.finishAll();
     this.particles.dispose();
     this.texts.dispose();
+    this.cards.dispose();
   }
 
   // ------------------------------------------------------------ 飾り(輪・線・光の玉)
@@ -242,6 +252,8 @@ export class EffectsLayer {
       case "sink": return this.sink(cue);
       case "hqFall": return this.hqFall(cue);
       case "chestOpen": return this.chestOpen(cue);
+      case "cardCast": return this.cardCast(cue);
+      case "cardFx": return this.cards.cast(cue);
     }
   }
 
@@ -571,6 +583,13 @@ export class EffectsLayer {
    * 母港の陥落(5 秒): カメラが母港へ寄る → 連続爆発 + 建物が傾いて潰れる → 6 割で大きな崩落(粉塵)と同時に廃墟へ差し替え →
    * 煙が立ちのぼる(以後は ruinSmoke が、ゲームの終わりまで煙の柱を出し続ける)。帯・効果音もここで。
    */
+  /** カードを出した: 画面の帯と効果音だけ(盤面の演出は cardFx) */
+  private cardCast(cue: Extract<Cue, { kind: "cardCast" }>): CuePlayer {
+    this.host.announceCard?.(cue.player, cue.defId);
+    this.host.sfx?.("cast");
+    return { update: () => {}, end: () => {} };
+  }
+
   /** 宝箱が開く: ティア色の光の柱が立って薄れ、火花が散る。高い等級ほど高く・火花が多い。中身は出さない */
   private chestOpen(cue: Extract<Cue, { kind: "chestOpen" }>): CuePlayer {
     const base = this.host.tileWorld(cue.tile);

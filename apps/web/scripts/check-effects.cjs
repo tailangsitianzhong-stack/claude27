@@ -165,6 +165,49 @@ function setup(hp) {
   expect("覚える", await p.evaluate(() => localStorage.getItem("kantai.sound")), "on");
   await p.click("#sound-mode");
   expect("もう一度でオフ", await p.evaluate(() => localStorage.getItem("kantai.sound")), "off");
+
+  // 9. カードの演出(M14 C0): 帯 → 発動。場・効果の持続は盤面から作る。動きなしは帯だけ
+  /** ページ内: 手番の人の手札を defId 1 枚にし、出す */
+  const playCard = (defId, target) => p.evaluate(([defId, target]) => {
+    const k = window.__kantai, t = k.truth, me = t.turnOrder[t.turnIndex];
+    for (const st of new Set([t, k.state])) {
+      st.cards["c9"] = { id: "c9", defId };
+      st.players[me].hand = ["c9"];
+      st.players[me].resources = { gold: 300, iron: 50, powder: 50 };
+    }
+    const ship = Object.values(t.ships).find((s) => s.owner === me);
+    k.view.rig.focus(ship.pos.x + 0.5, ship.pos.y + 0.5, 9);
+    return k.dispatch({ type: "PlayCard", player: me, cardId: "c9", ...(target === "ship" ? { target: { shipId: ship.id } } : {}) });
+  }, [defId, target]);
+  for (const anim of ["0.6", "0"]) {
+    await p.goto(`http://localhost:5199/?debug&seed=7&n=2&anim=${anim}`);
+    await p.waitForFunction(() => window.__kantai);
+    await p.waitForTimeout(800);
+    expect(`嵐(動き ${anim}): 出せる`, await playCard("storm"), null);
+    expect(`嵐(動き ${anim}): 帯が出る`, await p.evaluate(() => { const c = document.getElementById("cast"); return c.classList.contains("show") && c.textContent.includes("嵐"); }), true);
+    const kinds = await p.evaluate(() => window.__kantai.view.lastEffects.cues.map((c) => c.kind));
+    expect(`嵐(動き ${anim}): 予定`, kinds, anim === "0" ? [] : ["cardCast", "cardFx"]);
+    if (anim !== "0") {
+      await p.waitForTimeout(1000);
+      expect("嵐: 発動の粒子", await p.evaluate(() => window.__kantai.view.effects.particles.active > 0), true);
+      await p.screenshot({ path: `${out}/fx_card_storm.png` });
+    }
+    await p.waitForTimeout(1800);
+    expect(`嵐(動き ${anim}): 帯は消える`, await p.evaluate(() => document.getElementById("cast").classList.contains("show")), false);
+    const keys = await p.evaluate(() => window.__kantai.view.persistentKeys());
+    expect(`嵐(動き ${anim}): 持続の演出`, keys.length > 0 && keys.every((k) => k.startsWith("storm|")), anim !== "0");
+    if (anim !== "0") {
+      expect("嵐: 持続の粒子", await p.evaluate(() => window.__kantai.view.effects.cards.persistPool.active > 0), true);
+      await p.screenshot({ path: `${out}/fx_card_storm2.png` });
+      // 煙幕(自分の艦の効果)は 1 隻だけ
+      await p.evaluate(() => window.__kantai.motion);
+      expect("煙幕: 出せる", await playCard("smoke", "ship"), null);
+      await p.waitForTimeout(2500);
+      const k2 = await p.evaluate(() => window.__kantai.view.persistentKeys().filter((k) => k.startsWith("smoke|")));
+      expect("煙幕: その艦だけに持続", k2.length, 1);
+      await p.screenshot({ path: `${out}/fx_card_smoke.png` });
+    }
+  }
   expect("エラーなし", errs, []);
   await b.close();
   if (failed) process.exit(1);

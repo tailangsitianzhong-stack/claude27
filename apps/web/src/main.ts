@@ -1,4 +1,4 @@
-import { type Action, type CardInstanceId, type Coord, type GameEvent, type GameState, type NationId, type PlayerId, type Resources, NATION_IDS, applyAction, cardPlayability, createGame, eventsFor, getShipClass, prematchOffers, queries, randomNation, redactChest, seesAll, visibleTiles, withoutHiddenShips } from "@kantai/core";
+import { type Action, type CardInstanceId, type Coord, type GameEvent, type GameState, type NationId, type PlayerId, type Resources, NATION_IDS, applyAction, cardPlayability, createGame, getCardDef, eventsFor, getShipClass, prematchOffers, queries, randomNation, redactChest, seesAll, visibleTiles, withoutHiddenShips } from "@kantai/core";
 import { POLICY, decide, pickPrematchCommander, pickPrematchNation } from "@kantai/ai";
 import { AI_STEP_MS as NET_STEP_MS, type SeatInfo, type ServerMsg, type Step, isRoomCode } from "@kantai/net";
 import { NAME_KEY, OnlineClient, newRoomCode } from "./net/online";
@@ -16,6 +16,7 @@ import { Log } from "./ui/log";
 import { ChestRoulette } from "./ui/chestRoulette";
 import { chestRevealFor } from "./ui/chestReveal";
 import { Sfx, loadSound, saveSound } from "./view3d/effects/sfx";
+import { cardFx } from "./view3d/effects/cardFx";
 import { type MotionMode, MOTION_LABEL, MOTION_SCALE, loadMotion, nextMotion, saveMotion } from "./ui/motionSetting";
 import { FogMemory } from "./ui/fogMemory";
 import { Overlay, type SetupOptions, type SetupPlayer } from "./ui/overlay";
@@ -128,6 +129,22 @@ view.onHqFall = (owner) => {
   banner.classList.add("show");
   clearTimeout(fallTimer);
   fallTimer = window.setTimeout(() => banner.classList.remove("show"), 4200);
+};
+// カードを出した帯(docs/m14-card-effects.md の①): カードの絵・名前・出した人。相手・CPU のカードも出す
+let castTimer = 0;
+view.onCardCast = (player, defId) => {
+  const p = state.players[player];
+  const def = getCardDef(defId);
+  if (!p || !def) return;
+  const banner = el("cast");
+  const tone = cardFx(defId).tone;
+  banner.className = `cast${tone ? ` ${tone}` : ""}`;
+  banner.style.setProperty("--c", `#${PLAYER_COLORS[player % 4]!.toString(16).padStart(6, "0")}`);
+  banner.innerHTML = `${icon(`card:${defId}`, { size: 40, tip: false })}<span class="ct"><span class="who"><span class="shape">${PLAYER_SHAPES[player]}</span>${esc(p.name)}${def.kind === "field" ? " がフィールドを出した" : " がカードを使った"}</span><b>${esc(def.name)}</b></span>`;
+  void banner.offsetWidth; // 続けて出たとき、出直しの動きを見せる
+  banner.classList.add("show");
+  clearTimeout(castTimer);
+  castTimer = window.setTimeout(() => banner.classList.remove("show"), 1700);
 };
 // 効果音のボタン(いつも画面の隅に出す)。押した操作の中で音の準備をし、オンにした瞬間に試し音を鳴らす
 const soundBtn = el("sound-btn");

@@ -3,7 +3,7 @@
  * 既定はオフ(スマホの周りへの配慮)。設定は端末ごとに localStorage に覚える。
  * ブラウザは「ユーザーの操作のあと」でないと音を出せないので、オンにしたボタン操作の中で AudioContext を作る。
  */
-export type SfxName = "fire" | "torpedo" | "hit" | "splash" | "mine" | "sink" | "blast" | "fall" | "tick" | "win" | "rare";
+export type SfxName = "fire" | "torpedo" | "hit" | "splash" | "mine" | "sink" | "blast" | "fall" | "tick" | "win" | "rare" | "cast";
 
 export const SOUND_KEY = "kantai.sound";
 
@@ -24,7 +24,7 @@ export function saveSound(storage: Pick<Storage, "setItem"> | null, on: boolean)
 }
 
 /** 同じ音を鳴らす最短の間隔(秒)。連続爆発・何隻も沈むときに音が重なって割れないように */
-const MIN_GAP: Record<SfxName, number> = { fire: 0.08, torpedo: 0.2, hit: 0.07, splash: 0.12, mine: 0.2, sink: 0.4, blast: 0.12, fall: 1, tick: 0.035, win: 0.3, rare: 0.5 };
+const MIN_GAP: Record<SfxName, number> = { fire: 0.08, torpedo: 0.2, hit: 0.07, splash: 0.12, mine: 0.2, sink: 0.4, blast: 0.12, fall: 1, tick: 0.035, win: 0.3, rare: 0.5, cast: 0.3 };
 
 export class Sfx {
   enabled = false;
@@ -81,6 +81,7 @@ export class Sfx {
       case "tick": return this.tick(now);
       case "win": return this.chime(now, [660, 880], 0.14);
       case "rare": return this.chime(now, [523, 659, 784, 1047], 0.11);
+      case "cast": return this.chime(now, [784, 1175, 1568], 0.06);
     }
   }
 

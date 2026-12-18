@@ -280,7 +280,8 @@ describe("演出の再生(EffectsLayer)", () => {
     // 粒子・数字のほかに、輪・油膜が足されている
     expect(most).toBeGreaterThan(2);
     fx.finishAll();
-    expect(fx.group.children.length).toBe(2);
+    // 残るのは 粒子・数字・カードの演出の層 だけ
+    expect(fx.group.children.length).toBe(3);
   });
 
   it("母港の陥落: カメラが寄り、帯と効果音が出て、6 割で廃墟に差し替わり、終わるとカメラを戻す", async () => {

@@ -1,4 +1,5 @@
 import { type Coord, type GameEvent, type GameState, distance, getShipClass } from "@kantai/core";
+import { type FxLook, type FxUnit, cardFx, fxUnits } from "./cardFx";
 
 /**
  * 戦闘の演出の予定(docs/m9-effects.md §3)。イベントの列を、時刻つきの合図(cue)の列に直す。
@@ -18,7 +19,11 @@ export type Cue =
   /** 母港の陥落(連続爆発・煙) */
   | { kind: "hqFall"; at: number; dur: number; owner: number; tile: Coord }
   /** 宝箱が開く(ティア色の光の柱と火花。中身は見せない。docs/m10-chest-roulette.md) */
-  | { kind: "chestOpen"; at: number; dur: number; tier: 1 | 2 | 3; tile: Coord };
+  | { kind: "chestOpen"; at: number; dur: number; tier: 1 | 2 | 3; tile: Coord }
+  /** カードを出した: 画面の帯(誰が・何を)と効果音(docs/m14-card-effects.md の①) */
+  | { kind: "cardCast"; at: number; dur: number; player: number; defId: string }
+  /** カードの発動: 効く先(艦・母港・鉱山・機雷のマス)への演出(②)。heal = 修理で HP の棒をこの値へ上げる */
+  | { kind: "cardFx"; at: number; dur: number; defId: string; look: FxLook; color: number; units: FxUnit[]; heal?: { shipId: string; hp: number } };
 
 export interface EffectPlan {
   cues: Cue[];
@@ -32,6 +37,8 @@ export interface EffectPlan {
   hpBefore: Map<string, number>;
   /** 母港の HP の棒も同じ(持ち主 → 前の HP) */
   hqHpBefore: Map<number, number>;
+  /** 新しく残る効果(持続の演出)を出し始める時刻(カードの発動が終わってから) */
+  persistAfter: number;
 }
 
 /** 長さの基準(秒。「ふつう」の速さ = 1)。docs/m9-effects.md §5 の 5 */
@@ -56,9 +63,13 @@ export const EFFECT_TIMES = {
   hqFall: 5.0,
   /** 宝箱が開く光 */
   chestOpen: 1.3,
+  /** カード: 帯の長さ / 帯が出てから発動までの間 / 発動の長さ(docs/m14-card-effects.md §7 の 7) */
+  cardCast: 0.9,
+  cardFxDelay: 0.55,
+  cardFx: 1.5,
 } as const;
 
-export const EMPTY_PLAN: EffectPlan = { cues: [], total: 0, afterMoves: false, held: [], hpBefore: new Map(), hqHpBefore: new Map() };
+export const EMPTY_PLAN: EffectPlan = { cues: [], total: 0, afterMoves: false, held: [], hpBefore: new Map(), hqHpBefore: new Map(), persistAfter: 0 };
 
 const sameRef = (a: UnitRef, b: UnitRef) => (typeof a === "string" ? a === b : typeof b === "object" && a.hq === b.hq);
 
@@ -86,6 +97,17 @@ export function planEffects(events: readonly GameEvent[], before: GameState, aft
   let afterMoves = false;
   let moved = false;
   let sinks = 0;
+  /** 直前に出したカード(機雷の場所・修理の量をあとのイベントから足す) */
+  let card: { defId: string; player: number; at: number; cue: Extract<Cue, { kind: "cardFx" }> | null } | null = null;
+  let persistAfter = 0;
+  const pushCardFx = (defId: string, units: FxUnit[], at: number) => {
+    const fx = cardFx(defId);
+    if (units.length === 0) return null;
+    const cue: Extract<Cue, { kind: "cardFx" }> = { kind: "cardFx", at, dur: T(EFFECT_TIMES.cardFx), defId, look: fx.cast, color: fx.color, units };
+    cues.push(cue);
+    persistAfter = Math.max(persistAfter, at + cue.dur * 0.6);
+    return cue;
+  };
   for (const e of events) {
     switch (e.type) {
       case "ShipMoved":
@@ -153,6 +175,31 @@ export function planEffects(events: readonly GameEvent[], before: GameState, aft
         cursor += T(EFFECT_TIMES.gap);
         break;
       }
+      case "CardPlayed": {
+        const fx = cardFx(e.defId);
+        const at = cursor;
+        cues.push({ kind: "cardCast", at, dur: T(EFFECT_TIMES.cardCast), player: e.player, defId: e.defId });
+        const fxAt = at + T(EFFECT_TIMES.cardFxDelay);
+        // 機雷のマスは後の TrapPlaced(置いた本人にだけ届く)で決まる
+        const units = fx.target === "trap" ? [] : fxUnits(after, fx.target, e.player, e.target ? { shipId: e.target.shipId } : {});
+        card = { defId: e.defId, player: e.player, at: fxAt, cue: pushCardFx(e.defId, units, fxAt) };
+        cursor = Math.max(at + T(EFFECT_TIMES.cardCast), fxAt + (fx.target === "none" ? 0 : T(EFFECT_TIMES.cardFx))) + T(EFFECT_TIMES.gap);
+        break;
+      }
+      case "TrapPlaced": {
+        if (card && cardFx(card.defId).target === "trap" && !card.cue) card.cue = pushCardFx(card.defId, fxUnits(after, "trap", e.player, { trapTile: e.pos }), card.at);
+        break;
+      }
+      case "ShipRepaired": {
+        // カードの修理: HP の棒は発動の瞬間に上げる(それまで前の値)
+        const was = before.ships[e.shipId]?.hp;
+        const now = after.ships[e.shipId]?.hp;
+        if (card?.cue && was !== undefined && now !== undefined && card.cue.units.some((u) => "ship" in u.ref && u.ref.ship === e.shipId)) {
+          if (!hpBefore.has(e.shipId)) hpBefore.set(e.shipId, was);
+          card.cue.heal = { shipId: e.shipId, hp: now };
+        }
+        break;
+      }
       case "PlayerEliminated": {
         const p = before.players[e.player] ?? after.players[e.player];
         if (!p) break;
@@ -165,5 +212,5 @@ export function planEffects(events: readonly GameEvent[], before: GameState, aft
     }
   }
   const total = cues.reduce((m, c) => Math.max(m, c.at + c.dur), 0);
-  return cues.length === 0 ? EMPTY_PLAN : { cues, total, afterMoves, held, hpBefore, hqHpBefore };
+  return cues.length === 0 ? EMPTY_PLAN : { cues, total, afterMoves, held, hpBefore, hqHpBefore, persistAfter };
 }

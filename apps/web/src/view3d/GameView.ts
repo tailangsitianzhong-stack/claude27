@@ -3,6 +3,7 @@ import { type Coord, type GameEvent, type GameState, RULES, getShipClass, neighb
 import { EffectsLayer } from "./effects/EffectsLayer";
 import type { SfxName } from "./effects/sfx";
 import { EMPTY_PLAN, type EffectPlan, planEffects } from "./effects/plan";
+import { persistentItems } from "./effects/cardFx";
 import { CameraRig } from "./cameraRig";
 import { type BoardGeo, boardBounds, boundsCenter, boundsSpan, tileToWorld, indexToTile, worldToTile } from "./coords";
 import { hullClear } from "./motion/clearance";
@@ -115,6 +116,7 @@ export class GameView {
       },
       cameraTo: (t, d) => this.cameraTo(t, d),
       announceHqFall: (owner) => this.onHqFall?.(owner),
+      announceCard: (player, defId) => this.onCardCast?.(player, defId),
       sfx: (name, power) => this.sfx?.(name, power),
       shipLength: (id) => this.ships.get(id)?.model.length ?? 0.8,
       showShipHp: (id, hp) => this.ships.showHp(id, hp),
@@ -163,6 +165,7 @@ export class GameView {
     this.effects.finishAll();
     this.ships.clear();
     this.ships.sync(state, tops);
+    this.syncPersistent(0);
     this.highlights = new Highlights(this.geo, tops);
     this.scene.add(this.highlights.group);
     this.setHover(null);
@@ -188,12 +191,15 @@ export class GameView {
     const fallen = plan.cues.flatMap((c) => (c.kind === "hqFall" ? [c.owner] : []));
     for (const o of fallen) this.hqIntact.add(o);
     if (plan.cues.length === 0) for (const e of opts.effects?.events ?? []) if (e.type === "PlayerEliminated") this.onHqFall?.(e.player);
+    // 演出なし(「動きなし」)でも、カードを出した帯だけはすぐ出す
+    if (plan.cues.length === 0) for (const e of opts.effects?.events ?? []) if (e.type === "CardPlayed") this.onCardCast?.(e.player, e.defId);
     this.ships.hold(plan.held);
     for (const [id, hp] of plan.hpBefore) this.ships.showHp(id, hp);
     for (const [owner, hp] of plan.hqHpBefore) this.hqHpShown.set(owner, hp);
     this.ships.sync(state, this.tops, new Set(moves.map((m) => m.shipId)));
     const done = moves.map((m) => this.startMove(state, m, before.get(m.shipId), opts));
     this.rebuildStatics();
+    this.syncPersistent(plan.persistAfter);
     if (plan.cues.length > 0) {
       const moved = Promise.all(done);
       const start = () => {
@@ -246,6 +252,20 @@ export class GameView {
   onHqFall?: (owner: number) => void;
   /** 効果音(設定でオンのときだけ鳴らす側が決める) */
   sfx?: (name: SfxName, power?: number) => void;
+  /** カードを出した(帯を出す用。「動きなし」では状態の更新の直後) */
+  onCardCast?: (player: number, defId: string) => void;
+
+  /** 持続の演出(場の天候・艦についた効果)を、いま見せている盤面に合わせる。「動きなし」では出さない */
+  private persistOn = true;
+  private syncPersistent(delay: number): void {
+    this.persistOn = this.motionScale > 0;
+    if (!this.persistOn) this.effects.cards.clear();
+    else if (this.shown) this.effects.cards.sync(persistentItems(this.shown), delay);
+  }
+  /** いま出している持続の演出の key(確認用) */
+  persistentKeys(): string[] {
+    return this.effects.cards.activeKeys();
+  }
 
   /** 陥落した母港(廃墟になって煙を出し続ける)。「動きなし」では出さない */
   private fallenHqs(): { key: string; x: number; y: number; z: number }[] {
@@ -518,6 +538,7 @@ export class GameView {
     this.rig.update(Math.min(this.clock.getDelta(), 0.1));
     this.entities?.update(this.clock.elapsedTime);
     this.ships.update(this.clock.elapsedTime);
+    if (this.persistOn !== this.motionScale > 0) this.syncPersistent(0); // 「艦の動き」の設定が変わった
     this.effects.update(this.clock.elapsedTime);
     if (this.following) {
       const p = this.ships.movingPosition(this.following);
