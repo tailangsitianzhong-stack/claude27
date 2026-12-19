@@ -221,3 +221,11 @@ C0 だけ設計の判断(③を state から作る・オンラインの追いつ
 - 単体 3 件・`check-effects` に 13 章。全体 454 件 OK、`anim` `view` `fog` `mobile` `ai` `game` `ui` `cards` OK。
 
 見送り(必要なら C4b): 指揮官スキルの演出、資源の流れ、勝敗の花火、レベルアップの光。
+
+## 13. C5 の結果(全体の確認)
+
+- 単体 454 件・`tsc -b` OK。
+- ブラウザ(ローカル、vite + wrangler): `effects` `cards` `anim` `view` `game` `ui` `ai` `fog` `capture` `markers` `mobile` `hex` `commander` `icons` `nations` `prep` `online` `privacy` `chest-online` すべて OK。
+- 上限(負荷の備え): 持続の演出 24 か所・持続の粒子 120・発動の出す先 12・小道具 32・輪 24。4 人でも嵐の持続は 24 か所までで止まる(単体で確認)。
+- 「艦の動き: なし」: 帯と市場の色だけ。盤面の演出・天候の空気は出さない。
+- 未確認(実機で見てほしい点): スマホ実機での見た目・速さ(確認はソフトウェア描画のみ)、効果音の音量、手番の帯の見え方。
