@@ -21,6 +21,7 @@ export const HIGHLIGHT_COLORS = {
   capture: 0xff6fb5, // 占領できる鉱山
   card: 0xd08bff, // カードの対象にできるマス
   trap: 0xc2410c, // 自分の機雷(持ち主にだけ見える)
+  threat: 0xff6a3d, // 調べている敵艦の射程が届くマス
   aura: 0xffb300, // 指揮官のオーラが届くマス
   fog: 0x03101e, // 戦場の霧: 見えないマスを暗く覆う
 } as const;

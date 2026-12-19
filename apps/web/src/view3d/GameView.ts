@@ -415,6 +415,11 @@ export class GameView {
   }
 
   /** ハイライト層のマスを置き換える。空配列で消す */
+  /** その層で光らせているマスの数(確認用) */
+  highlightCount(layer: HighlightLayerName): number {
+    return this.highlights?.count(layer) ?? 0;
+  }
+
   setHighlight(layer: HighlightLayerName, tiles: readonly Coord[]): void {
     this.highlights?.set(layer, tiles);
   }

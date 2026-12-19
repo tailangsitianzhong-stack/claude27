@@ -3,6 +3,7 @@ import type { Selection } from "./interaction";
 import { icon, iconStat, iconValue } from "../icons";
 import { TRAIT_TEXT, esc } from "./text";
 import { chestOdds } from "./chestOdds";
+import { PLAYER_SHAPES } from "../view3d/palette";
 
 /** 選択中の艦・母港の情報と、ホバー中の目標への攻撃予告 */
 export function renderUnitPanel(
@@ -40,6 +41,19 @@ export function renderUnitPanel(
       return;
     }
     const st = effectiveStats(state, ship);
+    if (ship.owner !== pid) {
+      // 相手の艦を調べている: 名前・持ち主・能力・特性・射程(薄い橙のマスが射程)
+      const owner = state.players[ship.owner];
+      const traits = def.traits.map((t) => `<span class="t">${icon(`trait:${t}`, { size: 16 })}<b>${esc(TRAIT_TEXT[t].name)}</b></span>`).join(" ");
+      const cmd = owner?.commander;
+      const cdef = cmd && cmd.injuredTurns === 0 ? getCommanderDef(cmd.defId) : undefined;
+      const flag = cdef && cmd!.shipId === ship.id ? `<span class="t flag">${icon(`cmd:${cdef.id}`, { size: 18 })}<b>旗艦</b> ${esc(cdef.name)}</span>` : "";
+      el.innerHTML = `<div class="uh"><span class="usp">${icon(`ship:${def.id}`, { size: 52, tip: false })}</span><b>${esc(def.name)}</b> <span class="st">${PLAYER_SHAPES[ship.owner]} ${esc(owner?.name ?? "")}の艦</span></div>
+        <div class="ub">${iconStat("stat:hp", ship.hp, def.hp, 18)}${iconStat("stat:atk", def.atk, undefined, 18)}${iconStat("stat:arm", def.arm, undefined, 18)}${iconStat("stat:rng", st.rng, undefined, 18)}${iconStat("stat:mov", st.mov, undefined, 18)}${iconStat("stat:powder", st.powder, undefined, 18)}</div>
+        <div class="ut">${traits} ${flag}</div>
+        <div class="pv hint">射程 <b>${st.rng}</b> マス: 橙のマスまで撃てる(移動してから撃つので、実際はさらに MOV ${st.mov} マス先まで届く)</div>`;
+      return;
+    }
     const left = Math.max(0, st.mov - ship.moveUsed);
     const capturing = Object.values(state.mines).some((m) => m.capture?.shipId === ship.id);
     const status = capturing

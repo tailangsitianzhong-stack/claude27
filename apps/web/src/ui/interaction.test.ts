@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { applyAction, createGame, neighborsOf, queries } from "@kantai/core";
+import { applyAction, createGame, distance, effectiveStats, neighborsOf, queries } from "@kantai/core";
 import type { Coord, GameState } from "@kantai/core";
-import { captureOffer, key, planFor, previewAt, resolveClick } from "./interaction";
+import { captureOffer, key, planFor, previewAt, resolveClick, threatTiles } from "./interaction";
 import { captureHtml, placePopup } from "./capturePopup";
 
 const game = (seed = 3): GameState =>
   createGame({ seed, players: [0, 1, 2, 3].map((i) => ({ name: `P${i}`, kind: "human" as const })) }).state;
 
 describe("盤面のクリック解釈", () => {
-  it("自分の艦をクリックすると選択、もう一度で解除。他人の艦・海は選択にならない", () => {
+  it("自分の艦をクリックすると選択、もう一度で解除。他人の艦は「調べる」選択(射程が出る)、海はマスの選択", () => {
     const s = game();
     const pid = queries.currentPlayerId(s);
     const ship = queries.shipsOf(s, pid)[0]!;
@@ -17,8 +17,28 @@ describe("盤面のクリック解釈", () => {
     r = resolveClick(s, pid, r.selection, ship.pos);
     expect(r.selection).toBeNull();
     const other = queries.shipsOf(s, (pid + 1) % 4)[0]!;
-    expect(resolveClick(s, pid, null, other.pos).selection).toEqual({ kind: "tile", tile: other.pos });
+    let e = resolveClick(s, pid, null, other.pos);
+    expect(e).toEqual({ action: null, selection: { kind: "ship", shipId: other.id } });
+    // 調べている間に、自分の艦をタップすれば自分の艦の選択に切り替わる。もう一度同じ敵艦で解除
+    expect(resolveClick(s, pid, e.selection, ship.pos).selection).toEqual({ kind: "ship", shipId: ship.id });
+    expect(resolveClick(s, pid, e.selection, other.pos).selection).toBeNull();
+    // 調べているだけでは、自分の行動(移動・攻撃)にならない
+    expect(planFor(s, pid, e.selection).moves.size).toBe(0);
+    expect(resolveClick(s, pid, e.selection, { x: other.pos.x, y: other.pos.y + 1 }).action).toBeNull();
+    const sea = { x: 0, y: 0 };
+    expect(resolveClick(s, pid, null, sea).selection).toEqual({ kind: "tile", tile: sea });
     expect(resolveClick(s, pid, null, null).selection).toBeNull();
+  });
+
+  it("threatTiles: 敵艦の射程(距離 1〜RNG)のマスだけ。自分のマスは含まない", () => {
+    const s = game();
+    const pid = queries.currentPlayerId(s);
+    const other = queries.shipsOf(s, (pid + 1) % 4)[0]!;
+    const tiles = threatTiles(s, other);
+    const rng = effectiveStats(s, other).rng;
+    expect(tiles.length).toBeGreaterThan(0);
+    expect(tiles.every((c) => distance(s.map, other.pos, c) >= 1 && distance(s.map, other.pos, c) <= rng)).toBe(true);
+    expect(tiles.some((c) => c.x === other.pos.x && c.y === other.pos.y)).toBe(false);
   });
 
   it("母港をクリックすると母港を選択", () => {

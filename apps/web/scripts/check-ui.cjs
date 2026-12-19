@@ -56,6 +56,24 @@ const expect = (name, actual, expected) => {
   await p.waitForTimeout(300);
   expect("自分の鉱山を選ぶと強化パネルが出る", await p.locator("#shop .mine").count(), 1);
   await p.screenshot({ path: out + "/u3.png" });
+  // 敵艦をタップ: 名前・持ち主・射程が出て、射程のマスが薄く光る。もう一度で解除
+  const enemy = await p.evaluate(() => {
+    const k = window.__kantai, st = k.state, me = st.turnOrder[st.turnIndex];
+    const e = Object.values(st.ships).find((x) => x.owner !== me);
+    k.view.rig.focus(e.pos.x + 0.5, e.pos.y + 0.5, 8);
+    return { id: e.id, classId: e.classId };
+  });
+  await p.waitForTimeout(600);
+  const es = await p.evaluate((id) => { const e = window.__kantai.state.ships[id]; return window.__kantai.view.tileToScreen(e.pos); }, enemy.id);
+  await p.mouse.click(es.x, es.y);
+  await p.waitForTimeout(300);
+  const panel = await p.textContent("#unit");
+  expect("敵艦をタップで情報パネルが出る(射程の説明つき)", /射程/.test(panel) && /の艦/.test(panel), true);
+  expect("射程のマスが光る", await p.evaluate(() => window.__kantai.view.highlightCount("threat") > 0), true);
+  await p.screenshot({ path: out + "/u4.png" });
+  await p.mouse.click(es.x, es.y);
+  await p.waitForTimeout(300);
+  expect("もう一度タップで解除", await p.evaluate(() => document.querySelector("#unit").style.display), "none");
   expect("コンソールエラー", errs, []);
   await b.close();
   process.exit(failed ? 1 : 0);

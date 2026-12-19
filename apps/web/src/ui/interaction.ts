@@ -9,6 +9,7 @@ import {
   attackableTargets,
   computeAttack,
   distance,
+  effectiveStats,
   hqUnit,
   queries,
   reachableTiles,
@@ -117,11 +118,28 @@ export function resolveClick(
   }
   // 選択の切り替え
   const ship = queries.shipAt(state, tile);
+  // 相手の艦をタップ: 調べる(選択扱い。射程と情報を出す。もう一度タップで解除)
+  if (ship && ship.owner !== pid) return { action: null, selection: sel?.kind === "ship" && sel.shipId === ship.id ? null : { kind: "ship", shipId: ship.id } };
   if (ship && ship.owner === pid) return { action: null, selection: sel?.kind === "ship" && sel.shipId === ship.id ? null : { kind: "ship", shipId: ship.id } };
   const me = queries.getPlayer(state, pid);
   if (me.hq.pos.x === tile.x && me.hq.pos.y === tile.y) return { action: null, selection: sel?.kind === "hq" ? null : { kind: "hq" } };
   if (sel?.kind === "tile" && sel.tile.x === tile.x && sel.tile.y === tile.y) return { action: null, selection: null };
   return { action: null, selection: { kind: "tile", tile } };
+}
+
+/** 調べている相手の艦の射程が届くマス(その艦の今の位置から。距離 1 以上 射程以内の、海・浅瀬・母港以外の盤上のマス) */
+export function threatTiles(state: GameState, ship: Ship): Coord[] {
+  const rng = effectiveStats(state, ship).rng;
+  const out: Coord[] = [];
+  const n = state.map.size;
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const c = { x, y };
+      const d = distance(state.map, ship.pos, c);
+      if (d >= 1 && d <= rng && state.map.terrain[y * n + x] !== "void") out.push(c);
+    }
+  }
+  return out;
 }
 
 /** ホバー中のマスに撃った場合の予告(撃てない・目標でないなら null) */

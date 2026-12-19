@@ -8,7 +8,7 @@ import { activeSummary, cardTargetTiles, needsBoardTarget, playAction } from "./
 import { auraTiles, commanderSummary } from "./ui/commander";
 import { buildGalleryState } from "./gallery";
 import { Hud } from "./ui/hud";
-import { type Selection, captureOffer, key, planFor, previewAt, resolveClick } from "./ui/interaction";
+import { type Selection, captureOffer, key, planFor, previewAt, resolveClick, threatTiles } from "./ui/interaction";
 import { captureHtml, placePopup } from "./ui/capturePopup";
 import { type EdgeTarget, edgeTargets, idleShips, placeOnEdge } from "./ui/edgeMarkers";
 import { PLAYER_COLORS } from "./view3d/palette";
@@ -595,6 +595,15 @@ function refreshHighlights(): void {
   const flagId = queries.getPlayer(state, pid).commander?.shipId;
   if (hud.currentTab === "commander" || (sel?.kind === "ship" && sel.shipId === flagId)) view.setHighlight("aura", auraTiles(state, pid));
   if (!sel) return;
+  // 相手の艦を調べているとき: 艦のマスと、その射程が届くマスだけを出す
+  if (sel.kind === "ship") {
+    const inspected = state.ships[sel.shipId];
+    if (inspected && inspected.owner !== pid) {
+      view.setHighlight("select", [inspected.pos]);
+      view.setHighlight("threat", threatTiles(state, inspected));
+      return;
+    }
+  }
   // 動いている艦の行き先・攻撃範囲は、止まってから出す(afterMotion)
   if (sel.kind === "ship" && view.isMoving(sel.shipId)) return;
   const pos = sel.kind === "ship" ? state.ships[sel.shipId]?.pos : sel.kind === "hq" ? queries.getPlayer(state, pid).hq.pos : sel.tile;

@@ -10,7 +10,7 @@ import { HIGHLIGHT_COLORS, type HighlightLayerName } from "./palette";
 export class Highlights {
   readonly group = new THREE.Group();
   private layers = new Map<HighlightLayerName, THREE.InstancedMesh>();
-  private order: HighlightLayerName[] = ["fog", "trap", "aura", "move", "attack", "explore", "capture", "card", "select", "hover"];
+  private order: HighlightLayerName[] = ["fog", "trap", "aura", "threat", "move", "attack", "explore", "capture", "card", "select", "hover"];
 
   private size: number;
 
@@ -27,7 +27,7 @@ export class Highlights {
       const mat = new THREE.MeshBasicMaterial({
         color: HIGHLIGHT_COLORS[name],
         transparent: true,
-        opacity: name === "hover" ? 0.35 : name === "select" ? 0.65 : name === "aura" ? 0.3 : name === "fog" ? 0.6 : 0.55,
+        opacity: name === "hover" ? 0.35 : name === "select" ? 0.65 : name === "aura" ? 0.3 : name === "threat" ? 0.42 : name === "fog" ? 0.6 : 0.55,
         depthWrite: false,
         // 地形と重なってちらつかないよう、少し手前に出す
         polygonOffset: true,
@@ -45,6 +45,11 @@ export class Highlights {
   }
 
   /** 層のマスを丸ごと置き換える。空配列で消す */
+  /** その層で光らせているマスの数(確認用) */
+  count(layer: HighlightLayerName): number {
+    return this.layers.get(layer)?.count ?? 0;
+  }
+
   set(layer: HighlightLayerName, tiles: readonly Coord[]): void {
     const mesh = this.layers.get(layer);
     if (!mesh) return;
