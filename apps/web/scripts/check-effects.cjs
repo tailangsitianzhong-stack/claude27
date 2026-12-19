@@ -301,6 +301,22 @@ function setup(hp) {
       expect(`${card}: 市場の行の色`, await p.locator(card === "iron_shortage" ? "#shop .mrow.bad" : "#shop .mrow.good").count(), 1);
     }
   }
+
+  // 13. 就役・占領(M14 C4): 合図 pop が出て、終わると輪が残らない。CPU の手番の帯
+  await p.goto("http://localhost:5199/?debug&seed=7&n=2&anim=0.6");
+  await p.waitForFunction(() => window.__kantai);
+  await p.waitForTimeout(800);
+  const popKinds = await p.evaluate(() => {
+    const k = window.__kantai, st = k.state, me = k.truth.turnOrder[k.truth.turnIndex];
+    const ship = Object.values(st.ships).find((s) => s.owner === me);
+    const mine = Object.values(st.mines)[0];
+    const ev = [{ type: "ShipLaunched", player: me, shipId: ship.id, classId: ship.classId, pos: ship.pos }, { type: "MineCaptured", mineId: mine.id, player: me, previousOwner: null }];
+    k.view.updateEntities(st, [], [], { effects: { events: ev, before: st } });
+    return k.view.lastEffects.cues.map((c) => c.kind + ":" + c.mode);
+  });
+  expect("就役・占領の合図", popKinds, ["pop:launch", "pop:capture"]);
+  await p.waitForTimeout(2500);
+  expect("輪が残らない", await p.evaluate(() => window.__kantai.view.effects.cards.group.children.filter((c) => c.type === "Mesh").length), 0);
   expect("エラーなし", errs, []);
   await b.close();
   if (failed) process.exit(1);

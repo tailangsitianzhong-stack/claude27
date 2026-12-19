@@ -460,3 +460,40 @@ describe("フィールドカードの演出(C3)", () => {
     expect(persistentItems(r.after).map((i) => i.look)).toEqual(["shield"]);
   });
 });
+
+describe("就役・占領の演出(C4)", () => {
+  it("就役: ShipLaunched で pop(launch)。見えない艦(盤面にない)は出さない", () => {
+    const s = game();
+    const ship = Object.values(s.ships)[0]!;
+    const ev: GameEvent[] = [{ type: "ShipLaunched", player: ship.owner, shipId: ship.id, classId: ship.classId, pos: ship.pos }];
+    const p = planEffects(ev, s, s, 1);
+    expect(p.cues).toEqual([{ kind: "pop", at: 0, dur: EFFECT_TIMES.pop, mode: "launch", player: ship.owner, tile: ship.pos }]);
+    const hidden = structuredClone(s);
+    delete hidden.ships[ship.id];
+    expect(planEffects(ev, s, hidden, 1).cues).toEqual([]);
+    expect(planEffects(ev, s, s, 0).cues).toEqual([]);
+  });
+
+  it("占領: MineCaptured で pop(capture) が鉱山のマスに出る。続く演出は少し待つ", () => {
+    const s = game();
+    const m = Object.values(s.mines)[0]!;
+    const ev: GameEvent[] = [{ type: "MineCaptured", mineId: m.id, player: 0, previousOwner: null }];
+    const p = planEffects(ev, s, s, 1);
+    expect(p.cues).toMatchObject([{ kind: "pop", mode: "capture", player: 0, tile: m.pos }]);
+  });
+
+  it("層: pop は輪と粒子を出し、占領の輪は時間差", () => {
+    const pool = new ParticlePool(60);
+    const layer = new CardFxLayer({ tileWorld: () => new THREE.Vector3(), shipObject: () => null, showShipHp: () => {} }, pool);
+    layer.pop(new THREE.Vector3(1, 0, 1), "launch", 0x3b82f6);
+    layer.update(0.05);
+    pool.update(0.05);
+    expect(pool.active).toBeGreaterThan(0);
+    layer.clearTransient();
+    layer.pop(new THREE.Vector3(1, 0, 1), "capture", 0x3b82f6);
+    const rings = layer.group.children.filter((c) => c instanceof THREE.Mesh) as THREE.Mesh[];
+    expect(rings).toHaveLength(2);
+    expect(rings.filter((r) => r.visible)).toHaveLength(1);
+    layer.dispose();
+  });
+});

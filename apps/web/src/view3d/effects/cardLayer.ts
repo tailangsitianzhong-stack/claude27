@@ -791,6 +791,21 @@ export class CardFxLayer {
     });
   }
 
+  /** 就役(水しぶき + 輪)・占領(持ち主の色の輪が 2 つ広がり、光の粒が立ちのぼる) */
+  pop(at: THREE.Vector3, mode: "launch" | "capture", color: number): void {
+    const P = this.pool;
+    const r = this.rnd;
+    if (mode === "launch") {
+      this.ring(at.clone().setY(at.y + 0.03), 0.15, 0.9, 0.9, 0xdff1ff);
+      for (let m = 0; m < 10; m++) P.spawn({ pos: at.clone().add(new THREE.Vector3((r() - 0.5) * 0.6, 0.1, (r() - 0.5) * 0.6)), vel: new THREE.Vector3((r() - 0.5) * 1.0, 1.3 + r() * 0.9, (r() - 0.5) * 1.0), life: 0.8, size0: 0.09, size1: 0.05, color: 0xeaf6ff, opacity0: 0.9, opacity1: 0.2, gravity: 4 });
+      this.host.sfx?.("splash", 0.7);
+      return;
+    }
+    for (let m = 0; m < 2; m++) this.ring(at.clone().setY(at.y + 0.03), 0.2, 1.3 + m * 0.3, 1.0, color, m * 0.2);
+    for (let m = 0; m < 10; m++) P.spawn({ pos: at.clone().add(new THREE.Vector3((r() - 0.5) * 0.7, 0.2, (r() - 0.5) * 0.7)), vel: new THREE.Vector3(0, 0.6 + r() * 0.5, 0), life: 1.0, size0: 0.1, size1: 0.2, color, color1: 0xffffff, additive: true, opacity0: 1, opacity1: 0, delay: r() * 0.4 });
+    this.host.sfx?.("rare", 0.6);
+  }
+
   /** 水面に広がる輪 */
   private ring(at: THREE.Vector3, r0: number, r1: number, life: number, color: number, delay = 0): void {
     if (this.rings.length >= 24) return;

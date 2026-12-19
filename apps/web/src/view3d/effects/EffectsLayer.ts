@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { Coord } from "@kantai/core";
 import { DamageTexts } from "./damageText";
 import type { SfxName } from "./sfx";
+import { PLAYER_COLORS } from "../palette";
 import { ParticlePool, softTexture } from "./particles";
 import type { Cue, EffectPlan, UnitRef } from "./plan";
 import { CHEST_COLORS } from "../palette";
@@ -253,6 +254,11 @@ export class EffectsLayer {
       case "impact": return this.impact(cue);
       case "sink": return this.sink(cue);
       case "hqFall": return this.hqFall(cue);
+      case "pop": {
+        const at = this.host.tileWorld(cue.tile);
+        let started = false;
+        return { update: () => { if (!started) { started = true; this.cards.pop(at, cue.mode, PLAYER_COLORS[cue.player % 4]!); } }, end: () => {} };
+      }
       case "chestOpen": return this.chestOpen(cue);
       case "cardCast": return this.cardCast(cue);
       case "cardFx": return this.cards.cast(cue);

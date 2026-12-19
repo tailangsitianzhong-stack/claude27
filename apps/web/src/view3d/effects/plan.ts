@@ -19,6 +19,7 @@ export type Cue =
   /** 母港の陥落(連続爆発・煙) */
   | { kind: "hqFall"; at: number; dur: number; owner: number; tile: Coord }
   /** 宝箱が開く(ティア色の光の柱と火花。中身は見せない。docs/m10-chest-roulette.md) */
+  | { kind: "pop"; at: number; dur: number; mode: "launch" | "capture"; player: number; tile: Coord }
   | { kind: "chestOpen"; at: number; dur: number; tier: 1 | 2 | 3; tile: Coord }
   /** カードを出した: 画面の帯(誰が・何を)と効果音(docs/m14-card-effects.md の①) */
   | { kind: "cardCast"; at: number; dur: number; player: number; defId: string }
@@ -64,7 +65,7 @@ export const EFFECT_TIMES = {
   /** 宝箱が開く光 */
   chestOpen: 1.3,
   /** カード: 帯の長さ / 帯が出てから発動までの間 / 発動の長さ(docs/m14-card-effects.md §7 の 7) */
-  cardCast: 0.9,
+  cardCast: 0.9, pop: 1.0,
   cardFxDelay: 0.55,
   cardFx: 1.5,
 } as const;
@@ -166,6 +167,19 @@ export function planEffects(events: readonly GameEvent[], before: GameState, aft
         const at = (lastImpact ?? cursor) + T(EFFECT_TIMES.sinkDelay) + T(EFFECT_TIMES.sinkStagger) * sinks++;
         cues.push({ kind: "sink", at, dur: T(EFFECT_TIMES.sink), shipId: e.shipId, tile: tileOf(e.shipId) ?? s.pos });
         held.push(e.shipId);
+        break;
+      }
+      case "ShipLaunched": {
+        // 就役: 母港のそばの水面から、水しぶきとともに艦が現れる(見えている艦だけ)
+        if (!after.ships[e.shipId]) break;
+        cues.push({ kind: "pop", at: cursor, dur: T(EFFECT_TIMES.pop), mode: "launch", player: e.player, tile: e.pos });
+        break;
+      }
+      case "MineCaptured": {
+        const m = after.mines[e.mineId];
+        if (!m) break;
+        cues.push({ kind: "pop", at: cursor, dur: T(EFFECT_TIMES.pop), mode: "capture", player: e.player, tile: m.pos });
+        cursor += T(EFFECT_TIMES.gap);
         break;
       }
       case "ChestOpened": {

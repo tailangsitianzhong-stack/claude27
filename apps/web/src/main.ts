@@ -283,8 +283,22 @@ function startGame(
 }
 
 /** 手番の開始: 母港へカメラを寄せ、(ホットシートなら)交代画面を出してから時計を動かす */
+function showTurnBanner(pid: number): void {
+  const p = state.players[pid];
+  if (!p) return;
+  const banner = el("cast");
+  banner.className = "cast turn";
+  banner.style.setProperty("--c", `#${PLAYER_COLORS[pid % 4]!.toString(16).padStart(6, "0")}`);
+  banner.innerHTML = `<span class="ct"><span class="who"><span class="shape">${PLAYER_SHAPES[pid]}</span>手番</span><b>${pid === me() && !isAiTurn() ? "あなたの手番" : `${esc(p.name)} の手番`}</b></span>`;
+  void banner.offsetWidth;
+  banner.classList.add("show");
+  clearTimeout(castTimer);
+  castTimer = window.setTimeout(() => banner.classList.remove("show"), 1400);
+}
+
 function beginTurn(): void {
   const cur = queries.getPlayer(state, currentPid());
+  if (state.status === "playing" && (net || cur.kind === "ai")) showTurnBanner(cur.id);
   if (!GALLERY) view.focusOn(cur.hq.pos);
   if (cur.kind === "ai") return runAi();
   if (fogViewer !== cur.id) {
