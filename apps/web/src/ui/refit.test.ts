@@ -49,7 +49,7 @@ describe("勲章・改装の行", () => {
     ship.refit = "gun";
     b = shipBadges(s, ship);
     expect(b.medal?.id).toBe("silver");
-    expect(b.toNext).toBe(3);
+    expect(b.toNext).toBe(2); // 次は金(撃沈 5)
     expect(b.atkBonus).toBe(3); // 銅 +1、主砲換装 +2
     expect(b.armBonus).toBe(1);
     ship.kills = 9;

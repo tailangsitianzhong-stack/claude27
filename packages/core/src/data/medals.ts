@@ -19,7 +19,7 @@ export interface MedalDef {
 export const MEDALS: readonly MedalDef[] = [
   { rank: 1, id: "bronze", name: "銅の勲章", kills: 1, mods: [{ on: "attack", atk: 1 }], text: "ATK+1" },
   { rank: 2, id: "silver", name: "銀の勲章", kills: 3, mods: [{ on: "defend", arm: 1 }], text: "ARM+1" },
-  { rank: 3, id: "gold", name: "金の勲章", kills: 6, mods: [{ on: "stats", mov: 1 }], text: "MOV+1" },
+  { rank: 3, id: "gold", name: "金の勲章", kills: 5, mods: [{ on: "stats", mov: 1 }], text: "MOV+1" },
 ];
 
 /** 在籍がこのラウンド数に達した艦は「古参」(見た目だけ。能力は変わらない) */

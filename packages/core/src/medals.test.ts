@@ -29,9 +29,9 @@ function act(s: GameState, a: Action): { state: GameState; events: GameEvent[] }
 }
 
 describe("勲章の段階(data/medals)", () => {
-  it("撃沈 1 / 3 / 6 で 銅 / 銀 / 金。効果は積み重なる(ATK+1 → ARM+1 → MOV+1)", () => {
-    expect([0, 1, 2, 3, 5, 6, 20].map(medalRank)).toEqual([0, 1, 1, 2, 2, 3, 3]);
-    expect(MEDALS.map((m) => m.kills)).toEqual([1, 3, 6]);
+  it("撃沈 1 / 3 / 5 で 銅 / 銀 / 金。効果は積み重なる(ATK+1 → ARM+1 → MOV+1)", () => {
+    expect([0, 1, 2, 3, 4, 5, 20].map(medalRank)).toEqual([0, 1, 1, 2, 2, 3, 3]);
+    expect(MEDALS.map((m) => m.kills)).toEqual([1, 3, 5]);
     expect(medalMods(0)).toEqual([]);
     expect(medalMods(3)).toEqual([{ on: "attack", atk: 1 }, { on: "defend", arm: 1 }, { on: "stats", mov: 1 }]);
     expect(medalMods(2)).toBe(medalMods(2)); // 同じ配列(発生源のキャッシュの鍵)

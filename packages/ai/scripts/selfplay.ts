@@ -9,7 +9,7 @@
  * seed は 1 から順に使う(players ごとに同じ seed 列)。結果は決定的。
  */
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
-import { type Grid, type NationId, NATION_IDS, RULES, SEAT_QUADRANTS, SHIP_CLASSES, getCommanderDef, getNationDef, getShipClass } from "@kantai/core";
+import { type Grid, type NationId, NATION_IDS, RULES, SEAT_QUADRANTS, SHIP_CLASSES, getCommanderDef, getNationDef, getShipClass, MEDALS, REFITS, type RefitId } from "@kantai/core";
 import { POLICY, type Policy } from "../src/policy";
 import { type ClassStat, type GameResult, simulate } from "../src/sim";
 
@@ -26,6 +26,13 @@ function weakPolicy(kind: string): Policy {
   // cmd:ID = その指揮官を選ぶ(候補にあれば)。nocmd = 指揮官を選ばない
   if (kind.startsWith("cmd:")) return { ...POLICY, commander: kind.slice(4) };
   if (kind === "nocmd") return { ...POLICY, commander: "none" };
+  // rpref:longgun = その改装を全船体の第一候補にする(付けられる船体だけ。M15 R5 の調整用)
+  if (kind.startsWith("rpref:")) {
+    const id = kind.slice(6) as RefitId;
+    if (!REFITS[id]) throw new Error(`unknown refit ${id}`);
+    const prefs = Object.fromEntries(Object.entries(POLICY.refitPrefs).map(([h, l]) => [h, [id, ...l.filter((x) => x !== id)]]));
+    return { ...POLICY, refitPrefs: prefs };
+  }
   if (kind.startsWith("ban:")) return { ...POLICY, bannedCards: kind.slice(4).split(",") };
   const p = WEAK_KINDS[kind];
   if (!p) throw new Error(`unknown --weak-kind ${kind}`);
@@ -91,6 +98,25 @@ const VARIANTS: Record<string, () => void> = {
     });
     Object.assign(RULES.mineUpgradeCost, { 2: 50, 3: 100 });
   },
+  /** 勲章の撃沈数を 1/3/5 に(金を出やすく。M15 R5) */
+  medal135: () => void ((MEDALS[2] as { kills: number }).kills = 5),
+  /** 勲章の撃沈数を 1/2/4 に */
+  medal124: () => {
+    (MEDALS[1] as { kills: number }).kills = 2;
+    (MEDALS[2] as { kills: number }).kills = 4;
+  },
+  /** 長砲身の基本額 14 → 18 */
+  lg18: () => void ((REFITS.longgun as { base: number }).base = 18),
+  /** 長砲身の基本額 14 → 22 */
+  lg22: () => void ((REFITS.longgun as { base: number }).base = 22),
+  /** 長砲身を無くす(どの船体にも付けられない) */
+  nolg: () => void ((REFITS.longgun as { hulls?: readonly string[] }).hulls = []),
+  /** 長砲身は戦艦に付けられない */
+  lgnobb: () => void ((REFITS.longgun as { hulls?: readonly string[] }).hulls = ["patrol", "destroyer", "cruiser"]),
+  /** インドの空母ヴィクラント ARM 1 → 2(M15 R5 の調整案) */
+  inarm2: () => void ((SHIP_CLASSES.in_battleship as { arm: number }).arm = 2),
+  /** 改装を全部 1.5 倍の値段に */
+  rcost15: () => Object.values(REFITS).forEach((r) => ((r as { base: number }).base = Math.ceil(r.base * 1.5))),
   /** 保有上限 6 → 8 */
   fleet8: () => void ((RULES as { fleetCap: number }).fleetCap = 8),
 };

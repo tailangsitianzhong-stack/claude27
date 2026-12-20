@@ -90,6 +90,8 @@ export interface GameResult {
   /** 最初に敵を撃ったラウンド */
   firstShotRound: number | null;
   firstSinkRound: number | null;
+  /** 最初に敵艦を沈めたプレイヤーの席(手番順の位置。先制の雪だるま効果を測る) */
+  firstSinkSeat: number | null;
   /** 最初に敵の母港へダメージが入ったラウンド */
   firstHqHitRound: number | null;
   actions: number;
@@ -162,6 +164,7 @@ export function simulate(seed: number, n: number, opts: SimOptions = {}): GameRe
   const incomeByRound: number[] = [];
   let firstShotRound: number | null = null;
   let firstSinkRound: number | null = null;
+  let firstSinkBy: PlayerId | null = null;
   let firstHqHitRound: number | null = null;
   let actions = 0;
   let aiErrors = 0;
@@ -227,6 +230,7 @@ export function simulate(seed: number, n: number, opts: SimOptions = {}): GameRe
             k.kills++;
             k.killValue += v;
           }
+          if (firstSinkRound === null && e.by !== null) firstSinkBy = e.by;
           firstSinkRound ??= s.round;
           break;
         }
@@ -309,6 +313,7 @@ export function simulate(seed: number, n: number, opts: SimOptions = {}): GameRe
     winnerSeat: state.winner !== null ? state.turnOrder.indexOf(state.winner) : null,
     firstShotRound,
     firstSinkRound,
+    firstSinkSeat: firstSinkBy !== null ? state.turnOrder.indexOf(firstSinkBy) : null,
     firstHqHitRound,
     actions,
     aiErrors,
