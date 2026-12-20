@@ -7,7 +7,7 @@ import type { DamageBreakdown } from "../events";
 import { distance } from "../geometry";
 import { getPlayer } from "../queries";
 import type { GameState, Ship } from "../types";
-import type { AttackContext, AttackKind, AttackMods, Modifier, Unit } from "../traits/types";
+import type { AttackContext, AttackKind, AttackMods, Modifier, ModifierSource, Unit } from "../traits/types";
 import {
   attackRange,
   baseArm,
@@ -155,7 +155,7 @@ export function computeAttack(
 
   // 副次被害(大和): 目標に隣接する「攻撃側以外のプレイヤーの艦」
   const splash: AttackPreview["splash"] = [];
-  const splashFactor = kind === "main" ? Math.max(0, ...unitSources(state, attacker).map((s) => s.splashFactor ?? 0)) : 0;
+  const splashFactor = kind === "main" ? splashFactorOf(unitSources(state, attacker)) : 0;
   if (splashFactor > 0) {
     const splashAtk = Math.floor(atk * splashFactor);
     for (const ship of Object.values(state.ships)) {
@@ -204,3 +204,14 @@ export function attackableTargets(state: GameState, attacker: Unit): { target: U
 }
 
 export type { Ship };
+
+/**
+ * 副次被害の割合。基本は発生源の最大(大和 0.5)。
+ * 三式弾(splashBoost を持つ発生源)は、ほかに副次被害があればその割合に足し、無ければ自分の割合(下限)を使う。
+ */
+export function splashFactorOf(sources: readonly ModifierSource[]): number {
+  const own = Math.max(0, ...sources.filter((s) => !s.splashBoost).map((s) => s.splashFactor ?? 0));
+  const boost = sources.reduce((t, s) => t + (s.splashBoost ?? 0), 0);
+  if (own > 0) return own + boost;
+  return Math.max(0, ...sources.map((s) => s.splashFactor ?? 0));
+}

@@ -21,6 +21,7 @@ import { type MotionMode, MOTION_LABEL, MOTION_SCALE, loadMotion, nextMotion, sa
 import { FogMemory } from "./ui/fogMemory";
 import { Overlay, type SetupOptions, type SetupPlayer } from "./ui/overlay";
 import { renderUnitPanel } from "./ui/unitPanel";
+import { cleanName, gameKey, setShipName, shipNameOf } from "./ui/shipNames";
 import { GameView, type ShipMove } from "./view3d/GameView";
 import { PLAYER_SHAPES } from "./view3d/palette";
 
@@ -208,6 +209,12 @@ const overlay = new Overlay(el("overlay"));
 const log = new Log(el("log"));
 const hud = new Hud(el("bar"), el("shop"), el("toast"), (a) => userDispatch(a));
 hud.onCardPick = pickCard;
+hud.onShipPick = (shipId) => {
+  if (!state.ships[shipId]) return;
+  sel = { kind: "ship", shipId };
+  refreshHighlights();
+  renderUnit();
+};
 hud.onTabChange = () => refreshHighlights();
 
 const currentPid = () => queries.currentPlayerId(state);
@@ -393,7 +400,7 @@ function noteHqHits(events: readonly GameEvent[]): void {
 }
 
 /** 盤面(艦・鉱山・宝箱)が変わりうる行動か */
-const CHANGES_BOARD = new Set<Action["type"]>(["MoveShip", "Attack", "Explore", "HQFire", "EndTurn", "UpgradeMine", "PlayCard", "AssignCommander", "CommanderSkill", "CaptureMine"]);
+const CHANGES_BOARD = new Set<Action["type"]>(["MoveShip", "Attack", "Explore", "HQFire", "EndTurn", "UpgradeMine", "PlayCard", "AssignCommander", "CommanderSkill", "CaptureMine", "RefitShip"]);
 
 /** 行動を core に渡す。失敗したら理由の文字列を返す */
 function dispatch(action: Action): string | null {
@@ -624,8 +631,35 @@ function renderUnit(): void {
     const t = planFor(state, pid, sel).attacks.get(key(hoverTile))?.target;
     if (t) name = t.kind === "ship" ? (getShipClass(t.ship.classId)?.name ?? null) : `${state.players[t.owner]!.name}の母港`;
   }
-  renderUnitPanel(unitEl, state, pid, sel, preview, name);
+  renderUnitPanel(unitEl, state, pid, sel, preview, name, nickOf);
+  const s = sel?.kind === "ship" ? state.ships[sel.shipId] : undefined;
+  hud.setSelectedShip(s && s.owner === pid ? s.id : null);
 }
+
+/** 自分の艦の名前(持ち主だけが見る。端末に保存。M15) */
+function nickOf(shipId: string): string | null {
+  const s = state.ships[shipId];
+  if (!s || s.owner !== me()) return null;
+  return shipNameOf(localStorage, gameKey(state.config.seed, s.owner), shipId);
+}
+
+unitEl.addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>("[data-act]");
+  const ship = b?.dataset.ship ? state.ships[b.dataset.ship] : undefined;
+  if (!b || !ship || ship.owner !== me()) return;
+  e.stopPropagation();
+  if (b.dataset.act === "rename") {
+    const now = nickOf(ship.id) ?? "";
+    const typed = window.prompt(`${getShipClass(ship.classId)?.name ?? "艦"}の名前(12 文字まで。空にすると消える)`, now);
+    if (typed === null) return;
+    setShipName(localStorage, gameKey(state.config.seed, ship.owner), ship.id, cleanName(typed));
+    renderUnit();
+  } else if (b.dataset.act === "open-refit") {
+    hud.setSelectedShip(ship.id);
+    hud.openTab("build");
+    if (TOUCH) setPanel("sheet");
+  }
+});
 
 // ------------------------------------------------------------ マスの情報(ホバー)
 

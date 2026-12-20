@@ -27,7 +27,8 @@ export type Mod =
   | { on: "stats"; mov?: number; rng?: number; powder?: number }
   /** 移動コスト。hulls = その種類の艦だけ(フランス「沿岸機動」) */
   | { on: "moveCost"; terrain: Terrain; set?: number; max?: number; add?: number; hulls?: HullType[] }
-  | { on: "splash"; factor: number }
+  /** 副次被害。boost = ほかの発生源ですでに副次被害を持つ艦なら、その割合に足す分(三式弾) */
+  | { on: "splash"; factor: number; boost?: number }
   | { on: "untargetable" }
   | { on: "moveAfterAction" }
   | { on: "ignoreFieldTags"; tags: FieldTag[] }

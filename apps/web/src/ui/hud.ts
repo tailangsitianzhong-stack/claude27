@@ -5,6 +5,7 @@ import {
   type GameState,
   type PlayerId,
   type Resources,
+  type RefitId,
   RULES,
   SHIP_CLASSES,
   incomeOf,
@@ -19,6 +20,7 @@ import { PLAYER_COLORS, PLAYER_SHAPES } from "../view3d/palette";
 import { type HandCard, handOf, needsBoardTarget } from "./cards";
 import { type CommanderView, commanderView } from "./commander";
 import { NATION_NAME, RARITY_LABEL, TRAIT_TEXT, esc } from "./text";
+import { refitView } from "./refit";
 
 export type Tab = "build" | "market" | "hand" | "commander";
 const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
@@ -35,6 +37,10 @@ export class Hud {
   private toastTimer = 0;
   /** 選択中の自分の鉱山(強化ボタン用) */
   private selectedMineId: string | null = null;
+  /** 選択中の自艦(改装の欄で、その艦の項目を出す) */
+  private selectedShipId: string | null = null;
+  /** 改装の 1 回目の押下("艦:項目")。同じものをもう一度押すと決定 */
+  private refitArm: string | null = null;
   private timerText = "";
   private timerLow = false;
   /** 対象を選んでいる最中のカード(手札の強調用) */
@@ -47,6 +53,8 @@ export class Hud {
   private lockedText: string | null = null;
   /** 手札のカードが押されたとき。盤面で対象を選ぶカードの処理は main.ts が持つ */
   onCardPick: (cardId: string) => string | null = () => null;
+  /** 改装の欄で艦が選ばれたとき(盤面の選択も合わせる) */
+  onShipPick: (shipId: string) => void = () => {};
 
   constructor(
     private bar: HTMLElement,
@@ -77,6 +85,13 @@ export class Hud {
   setPendingCard(cardId: string | null): void {
     this.pendingCard = cardId;
     if (cardId) this.tab = "hand";
+    if (this.state) this.render(this.state);
+  }
+
+  setSelectedShip(id: string | null): void {
+    if (this.selectedShipId === id) return;
+    this.selectedShipId = id;
+    this.refitArm = null;
     if (this.state) this.render(this.state);
   }
 
@@ -177,10 +192,31 @@ export class Hud {
     const opts = listBuildOptions(state, pid);
     const named = opts.filter((o) => o.def.nation).length;
     const mine = this.mineSection(state, pid);
-    return `${mine}<h3>ドック ${p.dock.slots}/${RULES.dock.maxSlots}</h3>
+    return `${this.refitSection(state, pid)}${mine}<h3>ドック ${p.dock.slots}/${RULES.dock.maxSlots}</h3>
       <div class="dock">${queue}${empty}</div>${expand}
       <h3>建造できる艦 <small>名艦の設計図 ${named}/12</small></h3>
       <div class="ships">${opts.map((o) => shipCard(o, p.resources)).join("")}</div>`;
+  }
+
+  /** 改装: 母港の隣にいる、改装できる自艦と、その艦に付けられる項目(1 回目の押下で確認、2 回目で決定) */
+  private refitSection(state: GameState, pid: PlayerId): string {
+    if (this.lockedText) return "";
+    const v = refitView(state, pid, this.selectedShipId);
+    if (!v.focus) return "";
+    const ships = v.ships
+      .map((s) => `<button class="rs ${s.shipId === v.focus ? "on" : ""}" data-act="refit-ship" data-ship="${s.shipId}">${icon(`ship:${s.classId}`, { size: 28, tip: false })}<span>${esc(s.name)}</span></button>`)
+      .join("");
+    const items = v.items
+      .map((it) => {
+        const armed = this.refitArm === `${v.focus}:${it.id}`;
+        const cost = `${iconValue("res:iron", it.iron, { size: 14 })}${iconValue("res:gold", it.gold, { size: 14 })}`;
+        return `<button class="ri ${armed ? "armed" : ""} ${it.special ? "sp" : ""}" data-act="refit" data-ship="${v.focus}" data-refit="${it.id}" ${it.problem ? `disabled title="${esc(it.problem)}"` : ""}>
+          ${icon(`refit:${it.id}`, { size: 26, tip: false })}<span class="rn"><b>${esc(it.name)}</b>${it.special ? `<em>専用</em>` : ""}<small>${esc(it.text)}</small></span>
+          <span class="rc">${armed ? "もう一度で決定" : cost}</span></button>`;
+      })
+      .join("");
+    return `<div class="refit"><h3>${icon("ui:refit", { size: 18, tip: false })} 改装 <small>母港の隣の艦・1 隻 1 回(艦の行動を使う。移動はできる)</small></h3>
+      <div class="rships">${ships}</div><div class="ritems">${items}</div></div>`;
   }
 
   private mineSection(state: GameState, pid: PlayerId): string {
@@ -261,6 +297,23 @@ export class Hud {
       case "cancel": action = { type: "CancelBuild", player, index: Number(data.index) }; break;
       case "expand": action = { type: "ExpandDock", player }; break;
       case "upgrade": action = { type: "UpgradeMine", player, mineId: data.mine! }; break;
+      case "refit-ship":
+        this.selectedShipId = data.ship!;
+        this.refitArm = null;
+        this.render(state);
+        this.onShipPick(data.ship!);
+        return;
+      case "refit": {
+        const k = `${data.ship}:${data.refit}`;
+        if (this.refitArm !== k) {
+          this.refitArm = k;
+          this.render(state);
+          return;
+        }
+        this.refitArm = null;
+        action = { type: "RefitShip", player, shipId: data.ship!, refitId: data.refit as RefitId };
+        break;
+      }
       case "buy-iron": action = { type: "Buy", player, item: "iron", qty: this.qty }; break;
       case "buy-powder": action = { type: "Buy", player, item: "powder", qty: this.qty }; break;
       case "sell-iron": action = { type: "Sell", player, qty: this.qty }; break;

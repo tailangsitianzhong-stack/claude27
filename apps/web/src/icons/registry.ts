@@ -3,7 +3,7 @@
  * 「画面に出しうる物」から機械的に作る(艦・カード・指揮官・特性はデータから)ので、データが増えると、絵の付け忘れがテストで見つかる。
  * ID は「種類:名前」。絵がまだない ID は PENDING に載せる(段階ごとに減らしていく)。
  */
-import { CARD_DEFS, COMMANDER_DEFS, NATION_DEFS, SHIP_CLASSES } from "@kantai/core";
+import { CARD_DEFS, COMMANDER_DEFS, MEDALS, NATION_DEFS, REFIT_IDS, SHIP_CLASSES } from "@kantai/core";
 import { TRAIT_TEXT } from "../ui/text";
 
 /** 手で決めている ID(名前はあとで labels.ts に) */
@@ -13,9 +13,9 @@ export const FIXED_IDS = [
   // 能力値
   "stat:hp", "stat:atk", "stat:arm", "stat:rng", "stat:mov", "stat:powder",
   // 状態・指標
-  "st:round", "st:time", "st:fleet", "st:level", "st:kills", "st:cooldown", "st:acted", "st:injured", "st:offline", "st:cpu",
+  "st:round", "st:time", "st:fleet", "st:level", "st:kills", "st:cooldown", "st:acted", "st:injured", "st:offline", "st:cpu", "st:veteran",
   // 操作
-  "ui:menu", "ui:info", "ui:rotl", "ui:rotr", "ui:clear", "ui:endturn", "ui:build", "ui:market", "ui:hand", "ui:commander", "ui:sell", "ui:unknown", "ui:fog", "ui:capture", "ui:sound-on", "ui:sound-off",
+  "ui:menu", "ui:info", "ui:rotl", "ui:rotr", "ui:clear", "ui:endturn", "ui:build", "ui:market", "ui:hand", "ui:commander", "ui:sell", "ui:unknown", "ui:fog", "ui:capture", "ui:sound-on", "ui:sound-off", "ui:refit", "ui:rename",
   // 盤面の物
   "map:mine-gold", "map:mine-iron", "map:mine-rich", "map:chest", "map:trap", "map:hq", "map:spotted",
   // 指揮官の系統
@@ -34,6 +34,8 @@ export function requiredIds(): string[] {
     ...COMMANDER_DEFS.flatMap((c) => [`cmd:${c.id}`, `skill:${c.id}`]),
     ...Object.keys(TRAIT_TEXT).map((id) => `trait:${id}`),
     ...NATION_DEFS.map((n) => `nation:${n.id}`),
+    ...MEDALS.map((m) => `medal:${m.id}`),
+    ...REFIT_IDS.map((id) => `refit:${id}`),
   ];
 }
 

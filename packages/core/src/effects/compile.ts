@@ -86,7 +86,10 @@ export function compileMods(label: string, mods: readonly Mod[]): ModifierSource
         if (m.mineKind) mineIncome.push(m);
         if (m.rate !== undefined) src.incomeRate = (src.incomeRate ?? 1) * m.rate;
         break;
-      case "splash": src.splashFactor = Math.max(src.splashFactor ?? 0, m.factor); break;
+      case "splash":
+        src.splashFactor = Math.max(src.splashFactor ?? 0, m.factor);
+        if (m.boost) src.splashBoost = (src.splashBoost ?? 0) + m.boost;
+        break;
       case "untargetable": src.untargetable = true; break;
       case "moveAfterAction": src.canMoveAfterAction = true; break;
       case "ignoreFieldTags": src.ignoreFieldTags = [...(src.ignoreFieldTags ?? []), ...m.tags]; break;

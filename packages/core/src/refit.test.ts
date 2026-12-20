@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { applyAction, computeAttack, createGame, effectiveStats, getLegalActions, shipUnit } from "./index";
-import { REFITS, REFIT_IDS, refitCost, refitsFor } from "./data/refits";
+import { GENERAL_REFIT_IDS, REFITS, REFIT_IDS, refitCost, refitsFor } from "./data/refits";
 import { SHIP_CLASSES } from "./data/ships";
 import { newId } from "./context";
 import { shipVision } from "./fog";
 import { viewFor } from "./view";
+import { splashFactorOf } from "./combat/compute";
+import { sourcesFor } from "./traits/sources";
 import type { Action, Coord, GameEvent, GameState, RefitId, Ship } from "./index";
 
 function openSea(n = 2): GameState {
@@ -46,9 +48,16 @@ describe("改装の費用(data/refits)", () => {
     expect(refitCost("yamato", "gun")).toEqual({ iron: 16, gold: 16, powder: 0 });
     expect(refitCost("patrol", "optics").iron).toBe(5);
   });
-  it("汎用の 6 項目はどの艦にも付けられる", () => {
-    expect(REFIT_IDS).toHaveLength(6);
-    for (const id of ["patrol", "destroyer", "cruiser", "yamato"]) expect(refitsFor(id).map((d) => d.id)).toEqual(REFIT_IDS);
+  it("汎用の 6 項目はどの艦にも、船体専用は合う艦だけに付けられる", () => {
+    expect(GENERAL_REFIT_IDS).toHaveLength(6);
+    expect(REFIT_IDS).toHaveLength(10);
+    const ids = (c: string) => refitsFor(c).map((d) => d.id);
+    expect(ids("patrol")).toEqual([...GENERAL_REFIT_IDS, "highspeed"]);
+    expect(ids("us_patrol")).toEqual([...GENERAL_REFIT_IDS, "highspeed"]); // 雷撃があっても駆逐艦ではない
+    expect(ids("destroyer")).toEqual([...GENERAL_REFIT_IDS, "torpedo_tubes"]);
+    expect(ids("cruiser")).toEqual([...GENERAL_REFIT_IDS, "seaplane"]);
+    expect(ids("yamato")).toEqual([...GENERAL_REFIT_IDS, "type3"]);
+    expect(refitCost("old_battleship", "type3").iron).toBe(24);
   });
 });
 
@@ -132,5 +141,56 @@ describe("改装の合法判定と結果", () => {
     const r = refit(s, a, "gun");
     const v = viewFor(r.state, 1);
     expect(v.ships[a.id]?.refit).toBe("gun");
+  });
+});
+
+describe("船体専用の改装", () => {
+  it("高速機関: MOV+2(哨戒艇)。駆逐艦には付けられない", () => {
+    const s = openSea();
+    const p = put(s, 0, "patrol", besideHq(s, 0));
+    const mov = effectiveStats(s, p).mov;
+    const r = refit(s, p, "highspeed");
+    expect(r.ok).toBe(true);
+    expect(effectiveStats(r.state, r.state.ships[p.id]!).mov).toBe(mov + 2);
+    const d = put(s, 0, "destroyer", besideHq(s, 0), { pos: { x: s.players[0]!.hq.pos.x, y: s.players[0]!.hq.pos.y + 1 } });
+    expect(refit(s, d, "highspeed").code).toBe("INVALID_ACTION");
+  });
+
+  it("魚雷発射管増設: 雷撃(距離 1)だけ ATK+3。距離 2 の砲撃は変わらない", () => {
+    const s = openSea();
+    const a = put(s, 0, "destroyer", { x: 5, y: 5 });
+    const near = put(s, 1, "cruiser", { x: 5, y: 6 });
+    const far = put(s, 1, "cruiser", { x: 7, y: 5 }); // 隣に巡洋艦(護衛)がいない位置
+    const d1 = computeAttack(s, shipUnit(a), shipUnit(near)).damage;
+    const d2 = computeAttack(s, shipUnit(a), shipUnit(far)).damage;
+    a.refit = "torpedo_tubes";
+    const pv = computeAttack(s, shipUnit(a), shipUnit(near));
+    expect(pv.damage).toBe(d1 + 3);
+    expect(pv.breakdown.atk.map((m) => m.source)).toContain("魚雷発射管増設");
+    expect(computeAttack(s, shipUnit(a), shipUnit(far)).damage).toBe(d2);
+  });
+
+  it("水上偵察機: 視界+2", () => {
+    const s = openSea();
+    const c = put(s, 0, "cruiser", { x: 5, y: 5 });
+    const v = shipVision(s, c);
+    c.refit = "seaplane";
+    expect(shipVision(s, c)).toBe(v + 2);
+  });
+
+  it("三式弾: 副次被害の無い戦艦は ATK の 25%、大和は 50% → 70%", () => {
+    const s = openSea();
+    const b = put(s, 0, "old_battleship", { x: 10, y: 10 });
+    const main = put(s, 1, "cruiser", { x: 10, y: 12 });
+    const side = put(s, 1, "cruiser", { x: 11, y: 12 });
+    expect(computeAttack(s, shipUnit(b), shipUnit(main)).splash).toEqual([]);
+    b.refit = "type3";
+    const pv = computeAttack(s, shipUnit(b), shipUnit(main));
+    expect(pv.splash.map((x) => (x.target.kind === "ship" ? x.target.ship.id : "?"))).toEqual([side.id]);
+    expect(splashFactorOf(sourcesFor(s, b))).toBeCloseTo(0.25);
+    const y = put(s, 0, "yamato", { x: 3, y: 3 });
+    expect(splashFactorOf(sourcesFor(s, y))).toBeCloseTo(0.5);
+    y.refit = "type3";
+    expect(splashFactorOf(sourcesFor(s, y))).toBeCloseTo(0.7);
   });
 });

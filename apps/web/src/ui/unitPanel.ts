@@ -1,4 +1,5 @@
-import { type AttackPreview, type GameState, type PlayerId, effectiveStats, getCommanderDef, getShipClass, inCommanderAura, queries } from "@kantai/core";
+import { type AttackPreview, type GameState, type PlayerId, type Ship, effectiveStats, getCommanderDef, getShipClass, inCommanderAura, queries, refitProblem } from "@kantai/core";
+import { shipBadges } from "./refit";
 import type { Selection } from "./interaction";
 import { icon, iconStat, iconValue } from "../icons";
 import { TRAIT_TEXT, esc } from "./text";
@@ -13,6 +14,8 @@ export function renderUnitPanel(
   sel: Selection,
   preview: AttackPreview | null,
   hoverName: string | null,
+  /** 自分の艦の名前(持ち主だけ。M15) */
+  nameOf: (shipId: string) => string | null = () => null,
 ): void {
   if (sel?.kind === "tile") {
     // 未開封の宝箱のマス: 中身の確率表(自分の救済ボーナス込み)
@@ -49,8 +52,8 @@ export function renderUnitPanel(
       const cdef = cmd && cmd.injuredTurns === 0 ? getCommanderDef(cmd.defId) : undefined;
       const flag = cdef && cmd!.shipId === ship.id ? `<span class="t flag">${icon(`cmd:${cdef.id}`, { size: 18 })}<b>旗艦</b> ${esc(cdef.name)}</span>` : "";
       el.innerHTML = `<div class="uh"><span class="usp">${icon(`ship:${def.id}`, { size: 52, tip: false })}</span><b>${esc(def.name)}</b> <span class="st">${PLAYER_SHAPES[ship.owner]} ${esc(owner?.name ?? "")}の艦</span></div>
-        <div class="ub">${iconStat("stat:hp", ship.hp, def.hp, 18)}${iconStat("stat:atk", def.atk, undefined, 18)}${iconStat("stat:arm", def.arm, undefined, 18)}${iconStat("stat:rng", st.rng, undefined, 18)}${iconStat("stat:mov", st.mov, undefined, 18)}${iconStat("stat:powder", st.powder, undefined, 18)}</div>
-        <div class="ut">${traits} ${flag}</div>
+        <div class="ub">${iconStat("stat:hp", ship.hp, def.hp, 18)}${atkArm(state, ship, def.atk, def.arm)}${iconStat("stat:rng", st.rng, undefined, 18)}${iconStat("stat:mov", st.mov, undefined, 18)}${iconStat("stat:powder", st.powder, undefined, 18)}</div>
+        <div class="ut">${traits} ${flag}</div>${badgeRow(state, ship)}
         <div class="pv hint">射程 <b>${st.rng}</b> マス: 橙のマスまで撃てる(移動してから撃つので、実際はさらに MOV ${st.mov} マス先まで届く)</div>`;
       return;
     }
@@ -68,9 +71,13 @@ export function renderUnitPanel(
     const cmd = queries.getPlayer(state, ship.owner).commander;
     const cdef = cmd && cmd.injuredTurns === 0 ? getCommanderDef(cmd.defId) : undefined;
     const cmdTag = !cdef ? "" : cmd!.shipId === ship.id ? `<span class="t flag">${icon(`cmd:${cdef.id}`, { size: 18 })}<b>旗艦</b> ${esc(cdef.name)}</span>` : cmd!.shipId && inCommanderAura(state, ship) ? `<span class="t flag">${icon(`cmd:${cdef.id}`, { size: 18 })}${esc(cdef.name)}のオーラ内</span>` : "";
-    body = `<div class="uh"><span class="usp">${icon(`ship:${def.id}`, { size: 52, tip: false })}</span><b>${esc(def.name)}</b> <span class="st">${status}</span></div>
-      <div class="ub">${iconStat("stat:hp", ship.hp, def.hp, 18)}${iconStat("stat:atk", def.atk, undefined, 18)}${iconStat("stat:arm", def.arm, undefined, 18)}${iconStat("stat:rng", st.rng, undefined, 18)}${iconStat("stat:mov", left, st.mov, 18)}${iconStat("stat:powder", st.powder, undefined, 18)}</div>
-      <div class="ut">${traits} ${cmdTag}</div>`;
+    const nick = nameOf(ship.id);
+    const canRefit = refitProblem(state, pid, ship) === null;
+    body = `<div class="uh"><span class="usp">${icon(`ship:${def.id}`, { size: 52, tip: false })}</span>${nick ? `<b class="nick">「${esc(nick)}」</b>` : ""}<b>${esc(def.name)}</b> <span class="st">${status}</span>
+        <button class="ubtn" data-act="rename" data-ship="${ship.id}" aria-label="名前をつける">${icon("ui:rename", { size: 16, tip: false })}</button></div>
+      <div class="ub">${iconStat("stat:hp", ship.hp, def.hp, 18)}${atkArm(state, ship, def.atk, def.arm)}${iconStat("stat:rng", st.rng, undefined, 18)}${iconStat("stat:mov", left, st.mov, 18)}${iconStat("stat:powder", st.powder, undefined, 18)}</div>
+      <div class="ut">${traits} ${cmdTag}</div>${badgeRow(state, ship, true)}
+      ${canRefit ? `<div class="urf"><button class="ubtn wide" data-act="open-refit" data-ship="${ship.id}">${icon("ui:refit", { size: 16, tip: false })}改装する</button><span>母港の隣にいるので改装できる(造船タブ)</span></div>` : ""}`;
   } else {
     const hp = queries.getPlayer(state, pid).hq;
     body = `<div class="uh">${icon("map:hq", { size: 18 })} <b>母港</b> <span class="st">${hp.firedThisTurn ? `${icon("st:acted", { size: 14 })}砲撃済み` : "砲撃できる"}</span></div>
@@ -83,4 +90,23 @@ export function renderUnitPanel(
          .join("")}</small></div>`
     : `<div class="pv hint">青 = 移動、赤 = 攻撃、橙 = 宝箱を開ける、桃 = 占領できる鉱山</div>`;
   el.innerHTML = body + pv;
+}
+
+/** ATK・ARM(勲章・改装で常に上がる分は +n で示す) */
+function atkArm(state: GameState, ship: Ship, atk: number, arm: number): string {
+  const b = shipBadges(state, ship);
+  const v = (base: number, plus: number) => (plus > 0 ? `${base + plus}<em class="up">+${plus}</em>` : base);
+  return `${iconStat("stat:atk", v(atk, b.atkBonus), undefined, 18)}${iconStat("stat:arm", v(arm, b.armBonus), undefined, 18)}`;
+}
+
+/** 勲章・古参・改装の行(相手の艦も、見えていれば公開。own = 自分の艦なら、次の勲章まで・未改装も出す) */
+function badgeRow(state: GameState, ship: Ship, own = false): string {
+  const b = shipBadges(state, ship);
+  const parts: string[] = [];
+  if (b.medal) parts.push(`<span class="t md">${icon(`medal:${b.medal.id}`, { size: 18 })}<b>${esc(b.medal.name)}</b> 撃沈 ${b.kills}${own && b.toNext !== null ? `(次まであと ${b.toNext})` : ""}</span>`);
+  else if (own) parts.push(`<span class="t md dim">${icon("st:kills", { size: 16 })}撃沈 ${b.kills}(あと ${b.toNext} 隻で勲章)</span>`);
+  if (b.veteran) parts.push(`<span class="t vt">${icon("st:veteran", { size: 16 })}<b>古参</b></span>`);
+  if (b.refit) parts.push(`<span class="t rf">${icon(`refit:${b.refit.id}`, { size: 18 })}<b>${esc(b.refit.name)}</b> ${esc(b.refit.text)}</span>`);
+  else if (own) parts.push(`<span class="t rf dim">${icon("ui:refit", { size: 16 })}未改装</span>`);
+  return parts.length ? `<div class="ut um">${parts.join(" ")}</div>` : "";
 }

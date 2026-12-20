@@ -26,6 +26,7 @@ import {
   RULES,
   refitCost,
   refitProblem,
+  refitsFor,
   applyAction,
   withoutHiddenShips,
   attackableTargets,
@@ -112,10 +113,10 @@ const DEFAULT_POLICY = {
   refitMargin: 10,
   /** 船体ごとに付けたい改装の順(先頭から、払えるもの) */
   refitPrefs: {
-    patrol: ["engine", "optics", "gun"],
-    destroyer: ["gun", "engine", "armor"],
-    cruiser: ["gun", "longgun", "armor"],
-    battleship: ["longgun", "gun", "armor"],
+    patrol: ["highspeed", "engine", "gun"],
+    destroyer: ["torpedo_tubes", "gun", "engine"],
+    cruiser: ["gun", "longgun", "seaplane"],
+    battleship: ["longgun", "type3", "gun"],
   } as Readonly<Record<string, readonly RefitId[]>>,
   /** 集中砲火・連続攻撃を使う、攻撃の評価(金換算)の下限 */
   skillMinAttack: 14,
@@ -256,7 +257,9 @@ function refitShip(c: Ctx): Action | null {
   const ships = c.ships.filter((s) => refitProblem(state, pid, s) === null).sort((a, b) => shipValue(b) - shipValue(a) || idNum(a.id) - idNum(b.id));
   for (const ship of ships) {
     const hull = getShipClass(ship.classId)!.model.hull;
+    const offered = new Set(refitsFor(ship.classId).map((d) => d.id));
     for (const id of c.p.refitPrefs[hull] ?? []) {
+      if (!offered.has(id)) continue; // 船体専用・雷撃の無い艦
       const cost = refitCost(ship.classId, id);
       const buyIron = Math.max(0, cost.iron - me.resources.iron);
       if (cost.gold + buyIron * ironPrice > budget) continue;

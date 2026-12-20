@@ -59,6 +59,8 @@ export interface ModifierSource {
   afterAttack?(state: GameState, ship: Ship): void;
   /** 副次被害を起こす割合(主攻撃の ATK' に対する割合) */
   splashFactor?: number;
+  /** 副次被害をすでに持つ艦なら、その割合に足す分(三式弾。この発生源の splashFactor は持たない艦のための下限) */
+  splashBoost?: number;
 
   // 防御側として
   defenderMods?(ctx: AttackContext, mods: AttackMods): void;

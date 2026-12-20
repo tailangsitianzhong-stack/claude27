@@ -83,6 +83,6 @@ export { effectiveStats, sourcesFor, playerSources, fieldSource } from "./traits
 export { getLegalActions } from "./legal";
 export { MEDALS, VETERAN_ROUNDS, medalRank, medalMods, shipKills, isVeteran } from "./data/medals";
 export type { MedalDef } from "./data/medals";
-export { REFITS, REFIT_IDS, REFITTED_FLAG, REFIT_HULL_FACTOR, getRefitDef, refitCost, refitsFor, shipRefit } from "./data/refits";
+export { REFITS, REFIT_IDS, GENERAL_REFIT_IDS, REFITTED_FLAG, REFIT_HULL_FACTOR, getRefitDef, refitCost, refitsFor, shipRefit } from "./data/refits";
 export type { RefitDef, RefitId } from "./data/refits";
 export { refitProblem } from "./refit";
