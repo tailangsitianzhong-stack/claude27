@@ -382,7 +382,8 @@ describe("Attack の検証", () => {
     const r = act(s, { type: "Attack", player: cur(s), shipId: a.id, targetId: t.id });
     expect(r.state.ships[t.id]).toBeUndefined();
     expect(r.state.players[cur(s)]!.stats.sunkValue).toBe(54); // 18 + 12×3
-    expect(r.events.map((e) => e.type)).toEqual(["ResourcesChanged", "ShotFired", "DamageDealt", "ShipSunk"]);
+    expect(r.events.map((e) => e.type)).toEqual(["ResourcesChanged", "ShotFired", "DamageDealt", "ShipSunk", "ShipDecorated"]);
+    expect(r.state.ships[a.id]!.kills).toBe(1); // 勲章(M15): 初めての撃沈で銅
   });
 
   it("母港砲撃: 射程 3・火薬 2・ATK 12。1 ターン 1 回", () => {

@@ -85,6 +85,10 @@ export interface Ship {
   acted: boolean;
   /** 固有特性の内部カウンタ(金剛の戦歴、武蔵の不沈艦使用済みなど) */
   traitState: Record<string, number>;
+  /** とどめを刺した敵艦の数(勲章、docs/m15-medals-refit.md §2)。無ければ 0 */
+  kills?: number;
+  /** 出撃したラウンド(古参の判定)。無ければ不明(古参にならない) */
+  bornRound?: number;
 }
 
 export interface BuildOrder {

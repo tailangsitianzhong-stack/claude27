@@ -56,6 +56,7 @@ function shipRefs(e: GameEvent): ShipId[] {
     case "ShipRepaired":
     case "ShipSurvived":
     case "ShipSunk":
+    case "ShipDecorated":
     case "ShipLaunched":
     case "CaptureStarted":
     case "TrapTriggered":

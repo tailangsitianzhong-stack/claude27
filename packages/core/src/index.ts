@@ -81,3 +81,5 @@ export { powerTable, shipPower, expectedDamage, TRAIT_ODDS } from "./balance/pow
 export type { ShipPower } from "./balance/power";
 export { effectiveStats, sourcesFor, playerSources, fieldSource } from "./traits/sources";
 export { getLegalActions } from "./legal";
+export { MEDALS, VETERAN_ROUNDS, medalRank, medalMods, shipKills, isVeteran } from "./data/medals";
+export type { MedalDef } from "./data/medals";

@@ -1,4 +1,4 @@
-import { type GameEvent, type GameState, getCardDef, getCommanderDef, getShipClass } from "@kantai/core";
+import { type GameEvent, type GameState, getCardDef, getCommanderDef, getShipClass, MEDALS } from "@kantai/core";
 import { icon } from "../icons";
 import { PLAYER_SHAPES } from "../view3d/palette";
 
@@ -38,6 +38,7 @@ export function describeEvent(e: GameEvent, before: GameState, after: GameState)
       return `${target(e.to)}に ${e.amount} ダメージ${e.kind === "splash" ? "(副次被害)" : e.kind === "trap" ? "(機雷)" : ""}(残 ${e.hpAfter})`;
     case "ShipSurvived": return `${ship(e.shipId)}は不沈艦の力で HP 1 で残った!`;
     case "ShipSunk": return `${ship(e.shipId)}が撃沈!`;
+    case "ShipDecorated": return `${ship(e.shipId)}が${MEDALS[e.rank - 1]!.name}を得た(撃沈 ${e.kills})`;
     case "CaptureStarted": return `${who(e.player)}が鉱山の占領を開始`;
     case "MineCaptured": return `${who(e.player)}が鉱山を占領`;
     case "ChestOpened": {

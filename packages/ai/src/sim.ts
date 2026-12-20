@@ -57,6 +57,8 @@ export interface PlayerResult {
   skillUses: number;
   /** 指揮官の最終レベル(1〜3。いなければ 0) */
   commanderLevel: number;
+  /** 勲章を得た回数(M15。[銅, 銀, 金]) */
+  medals?: [number, number, number];
 }
 
 export interface ClassStat {
@@ -196,6 +198,11 @@ export function simulate(seed: number, n: number, opts: SimOptions = {}): GameRe
             per[shooter.owner]!.hqDamageDealt += e.amount;
             firstHqHitRound ??= s.round;
           }
+          break;
+        }
+        case "ShipDecorated": {
+          const m = (per[e.player]!.medals ??= [0, 0, 0]);
+          m[e.rank - 1] = m[e.rank - 1]! + 1;
           break;
         }
         case "ShipSunk": {

@@ -49,6 +49,8 @@ export function spawnShip(
     moveUsed: 0,
     acted: false,
     traitState: {},
+    kills: 0,
+    bornRound: state.round,
   };
   state.ships[ship.id] = ship;
   ctx.emit({ type: "ShipLaunched", player: owner, shipId: ship.id, classId, pos });

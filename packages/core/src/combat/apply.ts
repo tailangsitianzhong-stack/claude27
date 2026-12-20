@@ -5,6 +5,7 @@ import type { Ctx } from "../context";
 import { RULES, goldEquivalent } from "../data/rules";
 import { getShipClass } from "../data/ships";
 import { TS } from "../data/traits";
+import { medalRank, shipKills } from "../data/medals";
 import type { DamageBreakdown } from "../events";
 import { alivePlayers, getPlayer } from "../queries";
 import { finishGame } from "../turn";
@@ -63,6 +64,8 @@ export function applyDamage(
     }
     ctx.emit({ type: "DamageDealt", to, amount: ship.hp, hpAfter: 0, kind, ...extra });
     sinkShip(state, ctx, ship, killer.player, killer.ship);
+    // 勲章: 艦の主砲・雷撃でとどめを刺した敵艦だけ数える(副次被害・機雷・母港砲・脱落は数えない)
+    if (kind === "main" && killer.ship && killer.player !== ship.owner) creditKill(state, ctx, killer.ship.id);
     return;
   }
   ship.hp -= amount;
@@ -84,6 +87,16 @@ export function sinkShip(state: GameState, ctx: Ctx, ship: Ship, by: PlayerId | 
     const bounty = playerSources(state, by).reduce((s, src) => s + (src.sinkGold ?? 0), 0);
     if (bounty > 0) gain(state, by, { gold: bounty }, ctx, "bounty");
   }
+}
+
+/** 艦の撃沈数を 1 増やし、勲章の段階が上がれば知らせる(docs/m15-medals-refit.md §2) */
+export function creditKill(state: GameState, ctx: Ctx, shipId: string): void {
+  const s = state.ships[shipId];
+  if (!s) return;
+  const before = medalRank(shipKills(s));
+  s.kills = shipKills(s) + 1;
+  const after = medalRank(s.kills);
+  if (after > before) ctx.emit({ type: "ShipDecorated", shipId: s.id, player: s.owner, rank: after as 1 | 2 | 3, kills: s.kills });
 }
 
 // ---------------------------------------------------------------- 攻撃の解決

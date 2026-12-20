@@ -3,6 +3,7 @@ import { getCardDef } from "../data/cards";
 import { getCommanderDef } from "../data/commanders";
 import { getNationDef } from "../data/nations";
 import { getShipClass } from "../data/ships";
+import { MEDALS, medalMods, medalRank, shipKills } from "../data/medals";
 import type { ActiveEffect, FieldTag, Mod } from "../effects/dsl";
 import { compileMods } from "../effects/compile";
 import { shipsOf } from "../queries";
@@ -62,6 +63,12 @@ function traitSources(ship: Ship): ModifierSource[] {
   return def.traits.map((t) => TRAIT_REGISTRY[t]);
 }
 
+/** 勲章の発生源(勲章が無ければ null)。段階までの効果をまとめた 1 つ */
+function medalSource(ship: Ship): ModifierSource | null {
+  const rank = medalRank(shipKills(ship));
+  return rank === 0 ? null : compileCached(MEDALS[rank - 1]!.name, medalMods(rank));
+}
+
 /** 国のパッシブの発生源(国なし・その種類のパッシブが無ければ null) */
 function nationSource(state: GameState, pid: PlayerId, kind: "ship" | "player"): ModifierSource | null {
   const def = getNationDef(state.players[pid]?.nation);
@@ -73,6 +80,8 @@ function nationSource(state: GameState, pid: PlayerId, kind: "ship" | "player"):
 export function sourcesFor(state: GameState, ship: Ship): ModifierSource[] {
   const out = traitSources(ship);
   const ignored = new Set(out.flatMap((s) => s.ignoreFieldTags ?? []));
+  const medal = medalSource(ship);
+  if (medal) out.push(medal);
   const n = nationSource(state, ship.owner, "ship");
   if (n) out.push(n);
   const f = fieldSource(state, ship.owner);
