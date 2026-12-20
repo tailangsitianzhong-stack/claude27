@@ -8,6 +8,7 @@
  */
 import type { HullType } from "./data/ships";
 import { getShipClass } from "./data/ships";
+import { shipRefit } from "./data/refits";
 import { idx, inBounds } from "./geometry";
 import type { Coord, GameState, PlayerId, Ship } from "./types";
 
@@ -34,7 +35,8 @@ export function shipVision(state: GameState, ship: Ship): number {
   const def = getShipClass(ship.classId);
   const base = def ? SHIP_VISION[def.model.hull] : SHIP_VISION.cruiser;
   const allWeather = def?.traits.includes("all_weather") ?? false;
-  return Math.max(1, base - (allWeather ? 0 : weatherPenalty(state, ship.owner)));
+  const refit = shipRefit(ship)?.vision ?? 0;
+  return Math.max(1, base + refit - (allWeather ? 0 : weatherPenalty(state, ship.owner)));
 }
 
 /** 霧の影響を受けず全部見える人か(霧なし・観戦・脱落・試合後) */

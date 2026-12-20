@@ -7,6 +7,7 @@
  * 1 手の優先順位:
  *   1. 経済: 建造(足りない鉄は市場で買う)→ 火薬の補充 → 鉱山の強化 → ドック拡張
  *   2. 戦闘・探索: 評価がもっとも高い「攻撃(艦・母港)/ 宝箱の探索」
+ *   2'. 改装: 母港の隣にいて行動していない艦に、建造・補充の残りの金で(足りない鉄は買う)
  *   3. 移動: まだ動いていない艦を、割り当てた目標(鉱山・宝箱・敵・敵の母港)へ寄せる
  *   4. 何もなければ手番終了
  * 評価の数字はすべて「金換算」で揃えてある(POLICY にまとめた)。
@@ -21,7 +22,10 @@ import {
   type PlayerId,
   type Ship,
   type Unit,
+  type RefitId,
   RULES,
+  refitCost,
+  refitProblem,
   applyAction,
   withoutHiddenShips,
   attackableTargets,
@@ -102,6 +106,17 @@ const DEFAULT_POLICY = {
   commanderRank: ["assault", "supply", "gunnery", "defense", "pirate", "intel"] as readonly string[],
   /** 母港に隣接した艦が、今の旗艦の価値のこの倍以上なら乗せ替える */
   flagshipSwapMul: 1.6,
+  /** 改装(M15): false で使わない(比較実験用) */
+  refit: true as boolean,
+  /** 改装したあとにも残す金(建造・火薬の分。goldReserve に足す) */
+  refitMargin: 10,
+  /** 船体ごとに付けたい改装の順(先頭から、払えるもの) */
+  refitPrefs: {
+    patrol: ["engine", "optics", "gun"],
+    destroyer: ["gun", "engine", "armor"],
+    cruiser: ["gun", "longgun", "armor"],
+    battleship: ["longgun", "gun", "armor"],
+  } as Readonly<Record<string, readonly RefitId[]>>,
   /** 集中砲火・連続攻撃を使う、攻撃の評価(金換算)の下限 */
   skillMinAttack: 14,
 };
@@ -124,7 +139,7 @@ export function decide(state: GameState, pid: PlayerId, policy: Readonly<Policy>
   const top = bestBattleOption(ctx);
   const pre = commanderBeforeBattle(ctx, top?.shipId ?? null, top?.score ?? 0);
   if (pre) return pre;
-  return top?.action ?? movement(ctx) ?? commanderLate(ctx) ?? sellCard(ctx) ?? end;
+  return top?.action ?? refitShip(ctx) ?? movement(ctx) ?? commanderLate(ctx) ?? sellCard(ctx) ?? end;
 }
 
 // ------------------------------------------------------------------ 共通の道具
@@ -224,6 +239,33 @@ function economy(c: Ctx, onlyBuild = false): Action | null {
   // ドック拡張(金が余っているときだけ)
   if (me.dock.slots < RULES.dock.maxSlots && res.gold >= RULES.dock.expandCost + c.p.expandMargin && queries.fleetCount(state, pid) < RULES.fleetCap - 1) {
     return { type: "ExpandDock", player: pid };
+  }
+  return null;
+}
+
+/**
+ * 改装(M15、docs/m15-medals-refit.md §3)。建造・火薬の補充を先に済ませ、残った金で付ける。
+ * 艦は母港の隣で行動していないこと。船体ごとの好みの順に、払えるもの。足りない鉄は市場で買う。
+ */
+function refitShip(c: Ctx): Action | null {
+  if (!c.p.refit) return null;
+  const { state, pid, me } = c;
+  const ironPrice = marketPrice(state, "iron", pid);
+  const budget = me.resources.gold - c.p.goldReserve - c.p.refitMargin;
+  // 高い艦から(同じ改装でも大きい艦ほど効く)
+  const ships = c.ships.filter((s) => refitProblem(state, pid, s) === null).sort((a, b) => shipValue(b) - shipValue(a) || idNum(a.id) - idNum(b.id));
+  for (const ship of ships) {
+    const hull = getShipClass(ship.classId)!.model.hull;
+    for (const id of c.p.refitPrefs[hull] ?? []) {
+      const cost = refitCost(ship.classId, id);
+      const buyIron = Math.max(0, cost.iron - me.resources.iron);
+      if (cost.gold + buyIron * ironPrice > budget) continue;
+      if (buyIron > 0) {
+        if (marketLimits(state, pid).ironBuy < buyIron) continue;
+        return { type: "Buy", player: pid, item: "iron", qty: buyIron };
+      }
+      if (refitProblem(state, pid, ship, id) === null) return { type: "RefitShip", player: pid, shipId: ship.id, refitId: id };
+    }
   }
   return null;
 }

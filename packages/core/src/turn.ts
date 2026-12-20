@@ -6,6 +6,7 @@ import { type Ctx, newId } from "./context";
 import { RULES } from "./data/rules";
 import { EXPLORED_FLAG } from "./handlers/explore";
 import { getShipClass } from "./data/ships";
+import { REFITTED_FLAG } from "./data/refits";
 import { TS } from "./data/traits";
 import { distance } from "./geometry";
 import { consumeUses, expireByDuration } from "./effects/lifecycle";
@@ -88,6 +89,7 @@ export function startTurn(state: GameState, ctx: Ctx): void {
     delete s.traitState[EXPLORED_FLAG];
     delete s.traitState[TRAP_STOP_FLAG];
     delete s.traitState[AMBUSH_STOP_FLAG];
+    delete s.traitState[REFITTED_FLAG];
     clearReveals(s);
     delete s.traitState[TS.attacksThisTurn];
   }

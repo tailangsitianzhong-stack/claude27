@@ -4,6 +4,7 @@ import { getCommanderDef } from "../data/commanders";
 import { getNationDef } from "../data/nations";
 import { getShipClass } from "../data/ships";
 import { MEDALS, medalMods, medalRank, shipKills } from "../data/medals";
+import { shipRefit } from "../data/refits";
 import type { ActiveEffect, FieldTag, Mod } from "../effects/dsl";
 import { compileMods } from "../effects/compile";
 import { shipsOf } from "../queries";
@@ -13,7 +14,7 @@ import type { ModifierSource, MutableStats } from "./types";
 
 /**
  * 補正の発生源の集め方(docs/m3-1-effects-dsl.md §4)。
- *   艦の発生源       = 特性 → 国のパッシブ(ship)→ フィールド(無視するタグを除く)→ その艦に効く効果(ship / ownShips)→ 指揮官のオーラ
+ *   艦の発生源       = 特性 → 勲章 → 改装 → 国のパッシブ(ship)→ フィールド(無視するタグを除く)→ その艦に効く効果(ship / ownShips)→ 指揮官のオーラ
  *   プレイヤーの発生源 = 自艦の特性 → 国のパッシブ(player)→ フィールド → その人に効く効果(player)→ 指揮官のパッシブ
  */
 
@@ -82,6 +83,8 @@ export function sourcesFor(state: GameState, ship: Ship): ModifierSource[] {
   const ignored = new Set(out.flatMap((s) => s.ignoreFieldTags ?? []));
   const medal = medalSource(ship);
   if (medal) out.push(medal);
+  const refit = shipRefit(ship);
+  if (refit?.mods.length) out.push(compileCached(refit.name, refit.mods));
   const n = nationSource(state, ship.owner, "ship");
   if (n) out.push(n);
   const f = fieldSource(state, ship.owner);

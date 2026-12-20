@@ -58,6 +58,8 @@ export type GameEvent =
   | { type: "ShipSunk"; shipId: ShipId; by: PlayerId | null }
   /** 艦が勲章を得た(撃沈数で段階が上がった。docs/m15-medals-refit.md) */
   | { type: "ShipDecorated"; shipId: ShipId; player: PlayerId; rank: 1 | 2 | 3; kills: number }
+  /** 改装した(全員に見える。費用は ResourcesChanged の reason "refit") */
+  | { type: "ShipRefitted"; shipId: ShipId; player: PlayerId; refitId: import("./data/refits").RefitId }
   | { type: "CaptureStarted"; mineId: MineId; player: PlayerId; shipId: ShipId }
   | { type: "MineCaptured"; mineId: MineId; player: PlayerId; previousOwner: PlayerId | null }
   /** result は開けた本人にだけ入る(ほかの人へ配るイベントでは伏せて無い。eventsFor) */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type GameState, type Mine, applyAction, createGame, distance, getLegalActions, neighborsOf, queries } from "@kantai/core";
-import { decide, playAiTurn } from "./policy";
+import { POLICY, decide, playAiTurn } from "./policy";
 
 const game = (seed: number, n: number): GameState =>
   createGame({ seed, players: Array.from({ length: n }, (_, i) => ({ name: `AI${i}`, kind: "ai" as const })) }).state;
@@ -50,6 +50,17 @@ describe("rule AI", () => {
       expect(s.status).toBe("finished");
     }
   }, 120_000);
+
+  it("改装(M15): 金と鉄に余裕があれば、母港の隣の艦を改装する。refit: false なら使わない", () => {
+    const s = game(5, 2);
+    const cur = queries.currentPlayerId(s);
+    s.players[cur]!.resources = { gold: 400, iron: 200, powder: 60 };
+    const acts = playAiTurn(s, cur).actions;
+    const refits = acts.filter((a) => a.type === "RefitShip");
+    expect(refits.length).toBeGreaterThan(0);
+    const off = playAiTurn(s, cur, { policy: { ...POLICY, refit: false } }).actions;
+    expect(off.some((a) => a.type === "RefitShip")).toBe(false);
+  });
 
   it("鉱山の隣に着いた艦は占領し、確定するまで隣から動かない(docs/m7b-mine-capture.md)", () => {
     for (const n of [2, 3, 4]) {

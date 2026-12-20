@@ -4,6 +4,7 @@
  */
 import { type ErrorCode, fail } from "./context";
 import { EXPLORED_FLAG } from "./handlers/explore";
+import { REFITTED_FLAG } from "./data/refits";
 import { distance, fromSeat, idx, inBounds, neighborsOf } from "./geometry";
 import { fogOn, visibleShipLookup } from "./fog";
 import { getPlayer, isNavigable, shipAt, terrainAt } from "./queries";
@@ -46,7 +47,7 @@ export function movePermission(state: GameState, ship: Ship): { code: ErrorCode;
   if (ship.traitState[TRAP_STOP_FLAG]) return { code: "INVALID_ACTION", message: "機雷で損傷した艦は、そのターンはもう移動できません" };
   if (ship.traitState[AMBUSH_STOP_FLAG]) return { code: "INVALID_ACTION", message: "敵艦に進路をふさがれた艦は、そのターンはもう移動できません" };
   if (ship.traitState[EXPLORED_FLAG]) return { code: "INVALID_ACTION", message: "探索した艦は、そのターンはもう移動できません" };
-  if (ship.acted && !canMoveAfterAction(state, ship)) {
+  if (ship.acted && !ship.traitState[REFITTED_FLAG] && !canMoveAfterAction(state, ship)) {
     return { code: "INVALID_ACTION", message: "行動した艦は、そのターンはもう移動できません" };
   }
   return null;

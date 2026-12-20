@@ -15,6 +15,7 @@ import { handleAssignCommander, handleChooseCommander, handleCommanderSkill } fr
 import { handleExplore } from "./handlers/explore";
 import { handleCaptureMine } from "./handlers/capture";
 import { handleMove } from "./handlers/move";
+import { handleRefitShip } from "./handlers/refit";
 import { currentPlayerId } from "./queries";
 import { endTurn } from "./turn";
 import type { GameState } from "./types";
@@ -55,6 +56,7 @@ const HANDLERS: { [T in ActionType]: Handler<T> } = {
   ChooseCommander: handleChooseCommander,
   AssignCommander: handleAssignCommander,
   CommanderSkill: handleCommanderSkill,
+  RefitShip: handleRefitShip,
   EndTurn: (s, a, ctx) => endTurn(s, ctx, a.reason ?? "manual"),
 };
 

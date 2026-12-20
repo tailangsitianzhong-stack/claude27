@@ -89,6 +89,8 @@ export interface Ship {
   kills?: number;
   /** 出撃したラウンド(古参の判定)。無ければ不明(古参にならない) */
   bornRound?: number;
+  /** 付けた改装(1 隻 1 回、docs/m15-medals-refit.md §3)。無ければ未改装 */
+  refit?: import("./data/refits").RefitId;
 }
 
 export interface BuildOrder {

@@ -59,6 +59,8 @@ export interface PlayerResult {
   commanderLevel: number;
   /** 勲章を得た回数(M15。[銅, 銀, 金]) */
   medals?: [number, number, number];
+  /** 改装した回数(M15。改装 ID → 回数) */
+  refits?: Record<string, number>;
 }
 
 export interface ClassStat {
@@ -198,6 +200,11 @@ export function simulate(seed: number, n: number, opts: SimOptions = {}): GameRe
             per[shooter.owner]!.hqDamageDealt += e.amount;
             firstHqHitRound ??= s.round;
           }
+          break;
+        }
+        case "ShipRefitted": {
+          const r = (per[e.player]!.refits ??= {});
+          r[e.refitId] = (r[e.refitId] ?? 0) + 1;
           break;
         }
         case "ShipDecorated": {

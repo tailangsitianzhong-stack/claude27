@@ -18,6 +18,8 @@ const WEAK_KINDS: Record<string, Policy> = {
   weak: { ...POLICY, upgradeMargin: 1e9, campaignShips: 1e9, campaignRound: 1e9 },
   /** カードを使わない AI(カードの仕組みそのものの強さを測る) */
   nocards: { ...POLICY, cardMinGain: 1e9 },
+  /** 改装を使わない AI(M15。改装の仕組みの強さを測る) */
+  norefit: { ...POLICY, refit: false },
 };
 /** --weak-kind ban:salvo,smoke のように、指定したカードだけ使わない AI */
 function weakPolicy(kind: string): Policy {

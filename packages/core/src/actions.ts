@@ -1,4 +1,5 @@
 import type { CardTarget } from "./effects/dsl";
+import type { RefitId } from "./data/refits";
 import type { CardInstanceId, ChestId, CommanderDefId, Coord, MineId, PlayerId, ShipClassId, ShipId } from "./types";
 
 /**
@@ -29,6 +30,8 @@ export type Action =
   | { type: "AssignCommander"; player: PlayerId; shipId: ShipId }
   /** 指揮官のスキル。対象が鉱山のスキル(強奪)は mineId を付ける */
   | { type: "CommanderSkill"; player: PlayerId; mineId?: MineId }
+  /** 母港に隣接した自艦を改装する(艦の行動を使う。1 隻 1 回。鉄 + 金) */
+  | { type: "RefitShip"; player: PlayerId; shipId: ShipId; refitId: RefitId }
   | { type: "EndTurn"; player: PlayerId; reason?: "manual" | "timeout" };
 
 export type ActionType = Action["type"];

@@ -8,6 +8,8 @@ import { RULES } from "./data/rules";
 import { distance } from "./geometry";
 import { capturableMines, currentPlayerId, getPlayer, shipsOf } from "./queries";
 import { reachableTiles } from "./movement";
+import { refitsFor } from "./data/refits";
+import { refitProblem } from "./refit";
 import { listBuildOptions, marketLimits } from "./shop";
 import type { GameState, PlayerId } from "./types";
 
@@ -62,6 +64,11 @@ export function getLegalActions(state: GameState, pid: PlayerId): Action[] {
       }
     }
     for (const m of capturableMines(state, ship)) out.push({ type: "CaptureMine", player: pid, shipId: ship.id, mineId: m.id });
+    if (refitProblem(state, pid, ship) === null) {
+      for (const d of refitsFor(ship.classId)) {
+        if (refitProblem(state, pid, ship, d.id) === null) out.push({ type: "RefitShip", player: pid, shipId: ship.id, refitId: d.id });
+      }
+    }
   }
   // 母港の砲撃
   for (const t of attackableTargets(state, hqUnit(pid))) {
