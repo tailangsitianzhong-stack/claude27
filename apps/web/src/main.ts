@@ -1,4 +1,4 @@
-import { type Action, type CardInstanceId, type Coord, type GameEvent, type GameState, type NationId, type PlayerId, type Resources, NATION_IDS, applyAction, cardPlayability, createGame, getCardDef, eventsFor, getShipClass, prematchOffers, queries, randomNation, redactChest, seesAll, visibleTiles, withoutHiddenShips } from "@kantai/core";
+import { type Action, type CardInstanceId, type Coord, type GameEvent, type GameState, type NationId, type PlayerId, type Resources, NATION_IDS, applyAction, cardPlayability, createGame, getCardDef, eventsFor, getShipClass, getRefitDef, MEDALS, prematchOffers, queries, randomNation, redactChest, seesAll, visibleTiles, withoutHiddenShips } from "@kantai/core";
 import { POLICY, decide, pickPrematchCommander, pickPrematchNation } from "@kantai/ai";
 import { AI_STEP_MS as NET_STEP_MS, type SeatInfo, type ServerMsg, type Step, isRoomCode } from "@kantai/net";
 import { NAME_KEY, OnlineClient, newRoomCode } from "./net/online";
@@ -146,6 +146,29 @@ view.onCardCast = (player, defId) => {
   banner.classList.add("show");
   clearTimeout(castTimer);
   castTimer = window.setTimeout(() => banner.classList.remove("show"), 1700);
+};
+// 勲章・改装の帯(M15): 艦の名前(自分の艦は付けた名前)・勲章/改装の絵と名前
+view.onShipNote = (n) => {
+  const p = state.players[n.player];
+  const s = state.ships[n.shipId];
+  const cls = s && getShipClass(s.classId);
+  if (!p || !s || !cls) return;
+  const nick = nickOf(s.id);
+  const who = `${PLAYER_SHAPES[n.player]}${esc(p.name)}の${nick ? `「${esc(nick)}」` : esc(cls.name)}`;
+  const banner = el("cast");
+  banner.className = "cast medal";
+  banner.style.setProperty("--c", `#${PLAYER_COLORS[n.player % 4]!.toString(16).padStart(6, "0")}`);
+  if (n.kind === "medal") {
+    const m = MEDALS[n.rank - 1]!;
+    banner.innerHTML = `${icon(`medal:${m.id}`, { size: 40, tip: false })}<span class="ct"><span class="who">${who}が勲章を得た(撃沈 ${n.kills})</span><b>${esc(m.name)} ${esc(m.text)}</b></span>`;
+  } else {
+    const d = getRefitDef(n.refitId);
+    banner.innerHTML = `${icon(`refit:${n.refitId}`, { size: 40, tip: false })}<span class="ct"><span class="who">${who}を改装した</span><b>${esc(d?.name ?? "")} ${esc(d?.text ?? "")}</b></span>`;
+  }
+  void banner.offsetWidth;
+  banner.classList.add("show");
+  clearTimeout(castTimer);
+  castTimer = window.setTimeout(() => banner.classList.remove("show"), 1900);
 };
 // 効果音のボタン(いつも画面の隅に出す)。押した操作の中で音の準備をし、オンにした瞬間に試し音を鳴らす
 const soundBtn = el("sound-btn");

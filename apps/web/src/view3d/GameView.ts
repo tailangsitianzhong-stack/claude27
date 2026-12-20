@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { type Coord, type GameEvent, type GameState, RULES, getShipClass, neighborsOf } from "@kantai/core";
 import { EffectsLayer } from "./effects/EffectsLayer";
 import type { SfxName } from "./effects/sfx";
-import { EMPTY_PLAN, type EffectPlan, planEffects } from "./effects/plan";
+import { EMPTY_PLAN, type EffectPlan, type ShipNote, planEffects, shipNoteOf } from "./effects/plan";
 import { persistentItems } from "./effects/cardFx";
 import { WeatherAmbient, type Weather, weatherOf } from "./effects/weather";
 import { CameraRig } from "./cameraRig";
@@ -124,6 +124,8 @@ export class GameView {
       cameraTo: (t, d) => this.cameraTo(t, d),
       announceHqFall: (owner) => this.onHqFall?.(owner),
       announceCard: (player, defId) => this.onCardCast?.(player, defId),
+      showShipDecor: (id) => this.ships.showDecor(id, null),
+      announceShip: (note) => this.onShipNote?.(note),
       sfx: (name, power) => this.sfx?.(name, power),
       flash: (power) => this.weather.flash(power),
       shipLength: (id) => this.ships.get(id)?.model.length ?? 0.8,
@@ -201,6 +203,13 @@ export class GameView {
     if (plan.cues.length === 0) for (const e of opts.effects?.events ?? []) if (e.type === "PlayerEliminated") this.onHqFall?.(e.player);
     // 演出なし(「動きなし」)でも、カードを出した帯だけはすぐ出す
     if (plan.cues.length === 0) for (const e of opts.effects?.events ?? []) if (e.type === "CardPlayed") this.onCardCast?.(e.player, e.defId);
+    // 勲章・改装: 演出のない(見えていない艦・動きなし)ものは、帯だけすぐ出す
+    const noted = new Set(plan.cues.flatMap((c) => (c.kind === "medal" || c.kind === "refit" ? [c.shipId] : [])));
+    for (const e of opts.effects?.events ?? []) {
+      const n = shipNoteOf(e);
+      if (n && !noted.has(n.shipId)) this.onShipNote?.(n);
+    }
+    for (const [id, d] of plan.decorBefore) this.ships.showDecor(id, d);
     this.ships.hold(plan.held);
     for (const [id, hp] of plan.hpBefore) this.ships.showHp(id, hp);
     for (const [owner, hp] of plan.hqHpBefore) this.hqHpShown.set(owner, hp);
@@ -215,6 +224,7 @@ export class GameView {
         return this.effects.play(plan);
       };
       const fx = (plan.afterMoves ? moved.then(start) : start()).then(() => {
+        for (const id of plan.decorBefore.keys()) this.ships.showDecor(id, null);
         for (const id of plan.hpBefore.keys()) this.ships.showHp(id, null);
         for (const owner of plan.hqHpBefore.keys()) this.clearHqHp(owner);
         for (const o of fallen) {
@@ -262,6 +272,8 @@ export class GameView {
   sfx?: (name: SfxName, power?: number) => void;
   /** カードを出した(帯を出す用。「動きなし」では状態の更新の直後) */
   onCardCast?: (player: number, defId: string) => void;
+  /** 勲章・改装の帯(M15。演出が無くても、見えているものは出す) */
+  onShipNote?: (note: ShipNote) => void;
 
   /** 持続の演出(場の天候・艦についた効果)を、いま見せている盤面に合わせる。「動きなし」では出さない */
   private persistOn = true;

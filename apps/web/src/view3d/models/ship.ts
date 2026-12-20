@@ -159,8 +159,19 @@ export interface ShipDynamics {
   speed: number;
 }
 
+/** 勲章の帯・改装の印・古参の旗を付ける位置(艦の座標。船首が +x。揺れる本体 body の子として置く) */
+export interface ShipAnchors {
+  /** 1 本目の煙突(艦橋のすぐ後ろ): 中心の x・足元の y・高さ・横方向の半径(x 方向 / z 方向) */
+  funnel: { x: number; y: number; h: number; rx: number; rz: number };
+  /** 艦首の甲板(改装の印) */
+  bow: { x: number; y: number };
+  /** 檣の先(古参の旗) */
+  mast: { x: number; y: number };
+}
+
 export interface ShipModel {
   object: THREE.Group;
+  anchors: ShipAnchors;
   /** 動きの目標を渡す(毎フレーム)。実際の傾きは update の中で時間をかけて追う */
   setDynamics(d: ShipDynamics): void;
   /** 揺れ・旗のはためき・航跡の更新(t は秒) */
@@ -261,6 +272,11 @@ export function buildShip(classId: string, owner: number, heading: Heading = { d
   // 煙突(艦橋の後ろ)
   const fr = hullType === "patrol" ? 0.028 : big ? 0.04 : 0.034;
   const fh = hullType === "patrol" ? 0.06 : big ? 0.1 : 0.08;
+  const anchors: ShipAnchors = {
+    funnel: { x: tx - L * 0.14, y: topY, h: fh, rx: fr * 1.25, rz: fr },
+    bow: { x: L * 0.4, y: deckY + 0.012 },
+    mast: { x: tx, y: mastTop + mastH * 0.55 },
+  };
   for (let i = 0; i < st.funnels; i++) {
     const fx = tx - L * (0.14 + i * 0.12);
     b.add(cyl(8, 0.85, 1), hullColor, { pos: [fx, topY + fh / 2, 0], scale: [fr * 1.25, fh, fr] });
@@ -345,6 +361,7 @@ export function buildShip(classId: string, owner: number, heading: Heading = { d
 
   return {
     object: root,
+    anchors,
     body: bob,
     length: L,
     width: W,

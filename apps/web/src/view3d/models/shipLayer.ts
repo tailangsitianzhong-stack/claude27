@@ -8,7 +8,7 @@
  * 動いている艦が盤面から消えても(霧に入った・機雷で沈んだ)、動き終わるまでは残して、終わってから消す。
  */
 import * as THREE from "three";
-import { type Coord, type GameState, type Ship, effectiveStats, getShipClass } from "@kantai/core";
+import { type Coord, type GameState, type Ship, effectiveStats, getShipClass, isVeteran, medalRank, shipKills } from "@kantai/core";
 import { type BoardGeo, tileToWorld, hash01, worldToTile } from "../coords";
 import { type Trajectory, sampleAt } from "../motion/trajectory";
 import { WakeRibbon } from "./wake";
@@ -17,6 +17,7 @@ import { headingFor } from "./heading";
 import { buildHpBar } from "./hpBar";
 import { applyMarker, bobMarker, buildShipMarker } from "./marker";
 import { type ShipModel, buildShip } from "./ship";
+import { type DecorState, buildDecor, decorKey } from "./decor";
 
 /** 1 隻分 */
 export interface ShipEntry {
@@ -31,6 +32,14 @@ export interface ShipEntry {
   ring: THREE.Mesh | null;
   /** 頭上の ▼(持ち主の色) */
   marker: THREE.Sprite;
+  /** 勲章の帯・改装の印・古参の旗(M15)と、いま付いている飾りの鍵 */
+  decor: THREE.Group | null;
+  decorKey: string;
+}
+
+/** 盤面の艦 → 飾りの状態 */
+export function decorStateOf(state: GameState, s: Ship): DecorState {
+  return { rank: medalRank(shipKills(s)), refit: s.refit !== undefined, veteran: isVeteran(s, state.round) };
 }
 
 /** 動いている艦 */
@@ -69,6 +78,8 @@ export class ShipLayer {
   private held = new Set<string>();
   /** 演出の着弾まで、HP の棒を前の値で見せる(艦の ID → 見せる HP) */
   private hpShown = new Map<string, number>();
+  /** 演出の合図まで、飾りを前の状態で見せる(艦の ID → 前の状態。HP の棒の hpShown と同じ考え方) */
+  private decorShown = new Map<string, DecorState>();
   /** 沈み始めた艦(損傷の煙を出さない) */
   private sinking = new Set<string>();
   /** 画面を見ている人(その人の艦の ▼ を大きく出す)。null = 決まっていない */
@@ -113,6 +124,7 @@ export class ShipLayer {
       this.place(state, tops, e, s);
       this.setHp(e, this.hpShown.get(s.id) ?? s.hp, getShipClass(s.classId)?.hp ?? s.hp);
       this.setFlag(e, flags.has(s.id));
+      this.setDecor(e, this.decorShown.get(s.id) ?? decorStateOf(state, s));
       this.markerFor(state, e, s);
     }
     return added;
@@ -200,6 +212,15 @@ export class ShipLayer {
     const max = getShipClass(e.classId)?.hp ?? hp ?? 0;
     this.setHp(e, hp ?? s?.hp ?? e.hp, max);
   }
+  /** 勲章・改装の演出が始まるまで、飾りを前の状態で見せる(null で盤面の状態に戻す) */
+  showDecor(id: string, d: DecorState | null): void {
+    if (d === null) this.decorShown.delete(id);
+    else this.decorShown.set(id, d);
+    const e = this.entries.get(id);
+    const s = this.lastState?.ships[id];
+    if (!e || !this.lastState) return;
+    this.setDecor(e, d ?? (s ? decorStateOf(this.lastState, s) : { rank: 0, refit: false, veteran: false }));
+  }
   /** 沈み始め: ▼・HP の棒・旗艦の輪を消す */
   hideMarks(id: string): void {
     this.sinking.add(id);
@@ -223,6 +244,7 @@ export class ShipLayer {
     this.yaws.clear();
     this.held.clear();
     this.hpShown.clear();
+    this.decorShown.clear();
     this.sinking.clear();
   }
 
@@ -355,7 +377,7 @@ export class ShipLayer {
     const phase = hash01(s.pos.x, s.pos.y, 43) * 6;
     const model = buildShip(s.classId, s.owner, headingFor(state, s.owner, s.pos), phase);
     model.object.userData.shipId = s.id;
-    const e: ShipEntry = { id: s.id, classId: s.classId, owner: s.owner, model, pos: { ...s.pos }, hp: -1, bar: null, ring: null, marker: buildShipMarker(s.owner, phase) };
+    const e: ShipEntry = { id: s.id, classId: s.classId, owner: s.owner, model, pos: { ...s.pos }, hp: -1, bar: null, ring: null, marker: buildShipMarker(s.owner, phase), decor: null, decorKey: "" };
     model.object.add(e.marker);
     this.entries.set(s.id, e);
     this.group.add(model.object);
@@ -387,6 +409,23 @@ export class ShipLayer {
     else {
       const h = headingFor(state, s.owner, s.pos);
       e.model.object.rotation.y = Math.atan2(-h.dz, h.dx);
+    }
+  }
+
+  /** 飾り(勲章の帯・改装の印・古参の旗)。状態が変わったときだけ作り直す。艦の本体(揺れる部分)の子 */
+  private setDecor(e: ShipEntry, d: DecorState): void {
+    const key = decorKey(d);
+    if (key === e.decorKey) return;
+    e.decorKey = key;
+    if (e.decor) {
+      e.model.body.remove(e.decor);
+      e.decor.traverse((o) => (o as THREE.Mesh).geometry?.dispose()); // 材質は全艦共通なので解放しない
+      e.decor = null;
+    }
+    const g = buildDecor(e.model.anchors, d);
+    if (g) {
+      e.decor = g;
+      e.model.body.add(g);
     }
   }
 

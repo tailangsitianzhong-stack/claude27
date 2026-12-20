@@ -7,6 +7,8 @@ import { ParticlePool, softTexture } from "./particles";
 import type { Cue, EffectPlan, UnitRef } from "./plan";
 import { CHEST_COLORS } from "../palette";
 import { CardFxLayer } from "./cardLayer";
+import { MEDAL_COLORS, REFIT_COLOR } from "../models/decor";
+import type { DecorBefore, ShipNote } from "./plan";
 
 /** 演出が盤面に触るための窓口(GameView が用意する) */
 export interface EffectsHost {
@@ -28,6 +30,10 @@ export interface EffectsHost {
   announceHqFall?(owner: number): void;
   /** カードを出した帯(誰が・何を。docs/m14-card-effects.md の①) */
   announceCard?(player: number, defId: string): void;
+  /** 勲章・改装の合図: 艦の飾りを盤面の状態にする(それまでは前の状態で見せている) */
+  showShipDecor?(id: string): void;
+  /** 勲章・改装の帯(誰の・どの艦が) */
+  announceShip?(note: ShipNote): void;
   /** 効果音(設定がオフなら何もしない) */
   sfx?(name: SfxName, power?: number): void;
   /** 稲妻: 一瞬、盤面全体を明るくする(なくてもよい) */
@@ -260,6 +266,8 @@ export class EffectsLayer {
         return { update: () => { if (!started) { started = true; this.cards.pop(at, cue.mode, PLAYER_COLORS[cue.player % 4]!); } }, end: () => {} };
       }
       case "chestOpen": return this.chestOpen(cue);
+      case "medal": return this.medal(cue);
+      case "refit": return this.refit(cue);
       case "cardCast": return this.cardCast(cue);
       case "cardFx": return this.cards.cast(cue);
     }
@@ -591,6 +599,52 @@ export class EffectsLayer {
    * 母港の陥落(5 秒): カメラが母港へ寄る → 連続爆発 + 建物が傾いて潰れる → 6 割で大きな崩落(粉塵)と同時に廃墟へ差し替え →
    * 煙が立ちのぼる(以後は ruinSmoke が、ゲームの終わりまで煙の柱を出し続ける)。帯・効果音もここで。
    */
+  /** 勲章: 艦の上に金・銀・銅のきらめきが昇り、水面に輪が広がる。煙突の帯がこの瞬間に増える */
+  private medal(cue: Extract<Cue, { kind: "medal" }>): CuePlayer {
+    const color = MEDAL_COLORS[cue.rank - 1]!;
+    const r = rand(this.seq++ * 6007);
+    let started = false;
+    const start = () => {
+      started = true;
+      this.host.showShipDecor?.(cue.shipId);
+      this.host.announceShip?.(cue);
+      this.host.sfx?.("medal", 0.6 + cue.rank * 0.2);
+      const o = this.host.shipObject(cue.shipId);
+      const base = o ? o.position.clone() : this.host.tileWorld(cue.tile);
+      this.ring(base.clone().setY(base.y + 0.04), 0.15, 0.8 + cue.rank * 0.15, 0.9, color);
+      this.particles.spawn({ pos: base.clone().add(new THREE.Vector3(0, 0.4, 0)), vel: new THREE.Vector3(0, 0.1, 0), life: 0.5, size0: 0.25, size1: 0.9, color: 0xffffff, color1: color, additive: true, opacity0: 0.85, opacity1: 0 });
+      const n = 6 + cue.rank * 3;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + r() * 0.4;
+        const sp = 0.25 + r() * 0.35;
+        this.particles.spawn({ pos: base.clone().add(new THREE.Vector3(Math.cos(a) * 0.12, 0.25, Math.sin(a) * 0.12)), vel: new THREE.Vector3(Math.cos(a) * sp, 0.55 + r() * 0.6, Math.sin(a) * sp), life: 0.9 + r() * 0.5, size0: 0.14, size1: 0.02, color: 0xffffff, color1: color, additive: true, opacity0: 1, opacity1: 0, gravity: 0.5, drag: 0.9, delay: r() * 0.25 });
+      }
+    };
+    return { update: () => { if (!started) start(); }, end: () => { if (!started) start(); } };
+  }
+
+  /** 改装: 艦の甲板から火花が散り、青緑の輪が広がる。艦首の印がこの瞬間に付く */
+  private refit(cue: Extract<Cue, { kind: "refit" }>): CuePlayer {
+    const r = rand(this.seq++ * 8647);
+    let started = false;
+    const start = () => {
+      started = true;
+      this.host.showShipDecor?.(cue.shipId);
+      this.host.announceShip?.(cue);
+      this.host.sfx?.("clang");
+      const o = this.host.shipObject(cue.shipId);
+      const base = o ? o.position.clone() : this.host.tileWorld(cue.tile);
+      this.ring(base.clone().setY(base.y + 0.04), 0.15, 0.85, 0.8, REFIT_COLOR);
+      this.particles.spawn({ pos: base.clone().add(new THREE.Vector3(0, 0.22, 0)), vel: new THREE.Vector3(0, 0.05, 0), life: 0.35, size0: 0.2, size1: 0.6, color: 0xffffff, color1: REFIT_COLOR, additive: true, opacity0: 0.8, opacity1: 0 });
+      for (let i = 0; i < 16; i++) {
+        const a = r() * Math.PI * 2;
+        const sp = 0.5 + r() * 0.9;
+        this.particles.spawn({ pos: base.clone().add(new THREE.Vector3((r() - 0.5) * 0.3, 0.2, (r() - 0.5) * 0.3)), vel: new THREE.Vector3(Math.cos(a) * sp, 0.8 + r() * 1.0, Math.sin(a) * sp), life: 0.5 + r() * 0.4, size0: 0.07, size1: 0.015, color: 0xfff3c0, color1: r() < 0.5 ? 0xff9a3c : REFIT_COLOR, additive: true, opacity0: 1, opacity1: 0, gravity: 4, drag: 0.5, delay: r() * 0.35 });
+      }
+    };
+    return { update: () => { if (!started) start(); }, end: () => { if (!started) start(); } };
+  }
+
   /** カードを出した: 画面の帯と効果音だけ(盤面の演出は cardFx) */
   private cardCast(cue: Extract<Cue, { kind: "cardCast" }>): CuePlayer {
     this.host.announceCard?.(cue.player, cue.defId);

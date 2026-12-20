@@ -40,7 +40,7 @@ function setup(hp) {
   await p.waitForTimeout(600);
   expect("撃つ", await p.evaluate((i) => window.__kantai.dispatch({ type: "Attack", player: i.me, shipId: i.ship, targetId: i.enemy }), i), null);
   const kinds = await p.evaluate(() => window.__kantai.view.lastEffects.cues.map((c) => c.kind));
-  expect("予定: 発砲・着弾・沈没", kinds, ["shot", "impact", "sink"]);
+  expect("予定: 発砲・着弾・沈没・勲章(最初の撃沈は銅の勲章。M15)", kinds, ["shot", "impact", "sink", "medal"]);
   expect("盤面からはすぐ消える", await p.evaluate((id) => !window.__kantai.state.ships[id], i.enemy), true);
   await p.waitForTimeout(500);
   const mid = await p.evaluate((id) => ({ shown: !!window.__kantai.view.ships.get(id), parts: window.__kantai.view.effects.particles.active }), i.enemy);

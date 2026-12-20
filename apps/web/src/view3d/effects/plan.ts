@@ -1,10 +1,22 @@
-import { type Coord, type GameEvent, type GameState, distance, getShipClass } from "@kantai/core";
+import { type Coord, type GameEvent, type GameState, type RefitId, distance, getShipClass, isVeteran, medalRank, shipKills } from "@kantai/core";
 import { type FxLook, type FxUnit, cardFx, fxUnits } from "./cardFx";
 
 /**
  * 戦闘の演出の予定(docs/m9-effects.md §3)。イベントの列を、時刻つきの合図(cue)の列に直す。
  * 描画には触れない純粋な関数。時刻の単位は秒、speed で割った後の実時間。
  */
+
+/** 勲章・改装を知らせる内容(演出の帯と、演出が無いときの帯) */
+export type ShipNote =
+  | { kind: "medal"; player: number; shipId: string; rank: 1 | 2 | 3; kills: number }
+  | { kind: "refit"; player: number; shipId: string; refitId: RefitId };
+
+/** 艦の飾り(勲章の帯・改装の印・古参の旗)の状態。models/decor.ts の DecorState と同じ形 */
+export interface DecorBefore {
+  rank: number;
+  refit: boolean;
+  veteran: boolean;
+}
 
 /** 艦の ID か、母港(持ち主) */
 export type UnitRef = string | { hq: number };
@@ -21,6 +33,10 @@ export type Cue =
   /** 宝箱が開く(ティア色の光の柱と火花。中身は見せない。docs/m10-chest-roulette.md) */
   | { kind: "pop"; at: number; dur: number; mode: "launch" | "capture"; player: number; tile: Coord }
   | { kind: "chestOpen"; at: number; dur: number; tier: 1 | 2 | 3; tile: Coord }
+  /** 勲章を得た: 煙突の帯が増える。星のきらめきと帯(M15) */
+  | ({ kind: "medal"; at: number; dur: number; tile: Coord } & Extract<ShipNote, { kind: "medal" }>)
+  /** 改装した: 艦首の印が付く。火花と金属音と帯(M15) */
+  | ({ kind: "refit"; at: number; dur: number; tile: Coord } & Extract<ShipNote, { kind: "refit" }>)
   /** カードを出した: 画面の帯(誰が・何を)と効果音(docs/m14-card-effects.md の①) */
   | { kind: "cardCast"; at: number; dur: number; player: number; defId: string }
   /** カードの発動: 効く先(艦・母港・鉱山・機雷のマス)への演出(②)。heal = 修理で HP の棒をこの値へ上げる */
@@ -38,6 +54,8 @@ export interface EffectPlan {
   hpBefore: Map<string, number>;
   /** 母港の HP の棒も同じ(持ち主 → 前の HP) */
   hqHpBefore: Map<number, number>;
+  /** 勲章・改装の合図まで、艦の飾りを前の状態で見せる(艦の ID → 前の状態) */
+  decorBefore: Map<string, DecorBefore>;
   /** 新しく残る効果(持続の演出)を出し始める時刻(カードの発動が終わってから) */
   persistAfter: number;
 }
@@ -68,9 +86,18 @@ export const EFFECT_TIMES = {
   cardCast: 0.9, pop: 1.0,
   cardFxDelay: 0.55,
   cardFx: 1.5,
+  /** 勲章: 着弾(撃沈)から合図までの間 / 長さ。改装の長さ(M15) */
+  medalDelay: 0.5, medal: 1.4, refit: 1.1,
 } as const;
 
-export const EMPTY_PLAN: EffectPlan = { cues: [], total: 0, afterMoves: false, held: [], hpBefore: new Map(), hqHpBefore: new Map(), persistAfter: 0 };
+export const EMPTY_PLAN: EffectPlan = { cues: [], total: 0, afterMoves: false, held: [], hpBefore: new Map(), hqHpBefore: new Map(), decorBefore: new Map(), persistAfter: 0 };
+
+/** 勲章・改装のイベント → 知らせる内容(それ以外は null) */
+export function shipNoteOf(e: GameEvent): ShipNote | null {
+  if (e.type === "ShipDecorated") return { kind: "medal", player: e.player, shipId: e.shipId, rank: e.rank, kills: e.kills };
+  if (e.type === "ShipRefitted") return { kind: "refit", player: e.player, shipId: e.shipId, refitId: e.refitId };
+  return null;
+}
 
 const sameRef = (a: UnitRef, b: UnitRef) => (typeof a === "string" ? a === b : typeof b === "object" && a.hq === b.hq);
 
@@ -85,6 +112,12 @@ export function planEffects(events: readonly GameEvent[], before: GameState, aft
   const held: string[] = [];
   const hpBefore = new Map<string, number>();
   const hqHpBefore = new Map<number, number>();
+  const decorBefore = new Map<string, DecorBefore>();
+  /** 勲章・改装の合図の前に見せる飾り(艦が見えていたときだけ) */
+  const rememberDecor = (id: string) => {
+    const s = before.ships[id];
+    if (s && !decorBefore.has(id)) decorBefore.set(id, { rank: medalRank(shipKills(s)), refit: s.refit !== undefined, veteran: isVeteran(s, before.round) });
+  };
   /** いま見せている HP(続けて当たったときの「前の値」) */
   const running = new Map<string, number>();
   const tileOf = (u: UnitRef): Coord | null => {
@@ -169,6 +202,24 @@ export function planEffects(events: readonly GameEvent[], before: GameState, aft
         held.push(e.shipId);
         break;
       }
+      case "ShipDecorated": {
+        // 勲章: とどめを刺した着弾のあと、沈む演出と並べて(見えていた艦だけ)
+        const s = after.ships[e.shipId];
+        const note = shipNoteOf(e);
+        if (!s || !before.ships[e.shipId] || note?.kind !== "medal") break;
+        rememberDecor(e.shipId);
+        cues.push({ ...note, at: (lastImpact ?? cursor) + T(EFFECT_TIMES.medalDelay), dur: T(EFFECT_TIMES.medal), tile: s.pos });
+        break;
+      }
+      case "ShipRefitted": {
+        const s = after.ships[e.shipId];
+        const note = shipNoteOf(e);
+        if (!s || !before.ships[e.shipId] || note?.kind !== "refit") break;
+        rememberDecor(e.shipId);
+        cues.push({ ...note, at: cursor, dur: T(EFFECT_TIMES.refit), tile: s.pos });
+        cursor += T(EFFECT_TIMES.refit) * 0.6;
+        break;
+      }
       case "ShipLaunched": {
         // 就役: 母港のそばの水面から、水しぶきとともに艦が現れる(見えている艦だけ)
         if (!after.ships[e.shipId]) break;
@@ -226,5 +277,5 @@ export function planEffects(events: readonly GameEvent[], before: GameState, aft
     }
   }
   const total = cues.reduce((m, c) => Math.max(m, c.at + c.dur), 0);
-  return cues.length === 0 ? EMPTY_PLAN : { cues, total, afterMoves, held, hpBefore, hqHpBefore, persistAfter };
+  return cues.length === 0 ? EMPTY_PLAN : { cues, total, afterMoves, held, hpBefore, hqHpBefore, decorBefore, persistAfter };
 }
